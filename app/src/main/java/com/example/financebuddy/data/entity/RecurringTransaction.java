@@ -7,8 +7,8 @@ import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 @Entity(tableName = "recurring_transactions",
-        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL)},
-        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId")})
+        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT)},
+        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index("accountId")})
 public class RecurringTransaction {
     @PrimaryKey(autoGenerate = true) public long id;
     public long createdAt = System.currentTimeMillis();
@@ -27,5 +27,6 @@ public class RecurringTransaction {
     @NonNull @androidx.room.ColumnInfo(defaultValue = "") public String anchorDate = "";
     public boolean enabled = true;
     @NonNull public String status = "ACTIVE";
+    /** Wallet the money moved through (v5). Null only for rows the repository has not yet assigned. */
+    public Long accountId;
 }
-

@@ -18,7 +18,7 @@ public final class FinanceRepository {
 
     public FinanceRepository(Context context) {
         database = Room.databaseBuilder(context.getApplicationContext(), FinanceDatabase.class,
-                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4).build();
+                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5).build();
         dao = database.dao();
     }
 

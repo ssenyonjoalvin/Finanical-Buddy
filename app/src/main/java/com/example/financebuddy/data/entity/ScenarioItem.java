@@ -4,7 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.room.*;
 
 @Entity(tableName = "scenario_items", foreignKeys = @ForeignKey(entity = ScenarioPlan.class,
-        parentColumns = "id", childColumns = "scenarioId", onDelete = ForeignKey.CASCADE), indices = @Index("scenarioId"))
+        parentColumns = "id", childColumns = "scenarioId", onDelete = ForeignKey.CASCADE), indices = {@Index("scenarioId"), @Index(value = "itemKey", unique = true)})
 public class ScenarioItem {
     @PrimaryKey(autoGenerate = true) public long id;
     public long scenarioId;
@@ -18,4 +18,8 @@ public class ScenarioItem {
     public long realisticMinor;
     public long worstMinor;
     public boolean removed;
+    /** Stable identity across revisions, used by what-if changes (v5). */
+    @androidx.annotation.NonNull @androidx.room.ColumnInfo(defaultValue = "") public String itemKey = java.util.UUID.randomUUID().toString();
+    /** MONTHLY only: 1–31 for that day (clamped to short months), -1 for the last day, 0 = first applicable day (v5). */
+    @androidx.room.ColumnInfo(defaultValue = "0") public int byMonthDay;
 }

@@ -17,7 +17,7 @@ import static org.junit.Assert.*;
  * schemas in app/schemas, seeded with raw SQL (the entities only describe the current version),
  * migrated, then validated by Room against the exported schema of the target version.
  *
- * Every future version bump must add its paths here (e.g. 1→4, 2→4, 3→4).
+ * Every future version bump must add its paths here (e.g. 1→5, 3→5, 4→5).
  */
 @RunWith(AndroidJUnit4.class)
 public class MigrationTest {
@@ -87,12 +87,95 @@ public class MigrationTest {
         }
     }
 
+    // ---- v5: wallets, income sources, void, audit ----------------------------------------------------
+    private static final androidx.room.migration.Migration[] ALL = {FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3,
+            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5};
+
+    @Test public void migrate4To5CreatesWalletsAndKeepsEveryTotal() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
+        helper.runMigrationsAndValidate(DB, 4, true, FinanceDatabase.MIGRATION_3_4).close();   // a real v4 file
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 5, true, SchemaV5.MIGRATION_4_5)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            assertWalletBackfill(db);
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate1To5() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) { seedVersion1(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 5, true, ALL)) {
+            assertVersion1DataIntact(db);
+            assertWalletBackfill(db);
+            assertEquals("2026-01-31", text(db, "SELECT anchorDate FROM recurring_transactions WHERE id = 1"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate2To5() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 2)) { seedVersion1(db); seedVersion2(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 5, true,
+                FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            assertForeignKeysValid(db);
+        }
+    }
+
+    /** An orphan row aborts the upgrade and leaves the v4 database exactly as it was. */
+    @Test public void orphanRowRollsBackTheWholeUpgrade() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 4, true, FinanceDatabase.MIGRATION_3_4)) {
+            db.execSQL("PRAGMA foreign_keys = OFF");
+            db.execSQL("INSERT INTO ledger_transactions (id, clientReference, createdAt, updatedAt, categoryId, amountMinor, currency, description, date, paymentMethod, notes, recurring, status)"
+                    + " VALUES (99, 'orphan', 1, 1, 777, 1000, 'UGX', 'Orphan', '2026-12-08', 'Cash', '', 0, 'POSTED')");
+        }
+        try {
+            helper.runMigrationsAndValidate(DB, 5, true, SchemaV5.MIGRATION_4_5).close();
+            fail("The upgrade must stop on an orphan row");
+        } catch (IllegalStateException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("ledger_transactions"));
+        }
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        try (android.database.sqlite.SQLiteDatabase raw = android.database.sqlite.SQLiteDatabase.openDatabase(
+                context.getDatabasePath(DB).getPath(), null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            assertEquals(4, raw.getVersion());
+            try (Cursor c = raw.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE name = 'accounts'", null)) { c.moveToFirst(); assertEquals(0, c.getInt(0)); }
+            try (Cursor c = raw.rawQuery("SELECT COUNT(*), SUM(amountMinor) FROM ledger_transactions WHERE currency = 'UGX'", null)) {
+                c.moveToFirst(); assertEquals(4, c.getInt(0)); assertEquals(62500, c.getLong(1));
+            }
+        }
+    }
+
+    /** Wallets per currency from payment methods, opening balance 0; history snapshots; income sources. */
+    private static void assertWalletBackfill(SupportSQLiteDatabase db) {
+        assertEquals(4, count(db, "accounts"));        // UGX Cash, UGX Mobile Money, USD Cash, USD Bank
+        assertEquals(0, longValue(db, "SELECT COALESCE(SUM(openingBalanceMinor), 0) FROM accounts"));
+        String wallet = "SELECT a.name || '/' || a.currency FROM ledger_transactions t JOIN accounts a ON a.id = t.accountId WHERE t.id = ";
+        assertEquals("Cash/UGX", text(db, wallet + 1));
+        assertEquals("Mobile Money/UGX", text(db, wallet + 2));
+        assertEquals("Mobile Money/UGX", text(db, wallet + 3));
+        assertEquals("Bank/USD", text(db, wallet + 4));
+        for (String table : new String[]{"ledger_transactions", "income", "debt_payments", "savings_contributions", "recurring_transactions"})
+            assertEquals(table + " rows without a wallet", 0, longValue(db, "SELECT COUNT(*) FROM " + table + " WHERE accountId IS NULL"));
+        assertEquals("Cash/USD", text(db, "SELECT a.name || '/' || a.currency FROM income i JOIN accounts a ON a.id = i.accountId WHERE i.id = 2"));
+        assertEquals("2026-12-01", text(db, "SELECT openingDate FROM accounts WHERE name = 'Cash' AND currency = 'UGX'"));   // first real money row
+        assertEquals("Transport", text(db, "SELECT categoryNameSnapshot FROM ledger_transactions WHERE id = 1"));
+        assertEquals("", text(db, "SELECT categoryNameSnapshot FROM ledger_transactions WHERE id = 3"));
+        assertEquals(2, count(db, "income_sources"));
+        assertEquals("Salary", text(db, "SELECT s.name FROM income i JOIN income_sources s ON s.id = i.incomeSourceId WHERE i.id = 1"));
+        assertEquals(0, longValue(db, "SELECT COALESCE(SUM(expectedTypicalMinor), 0) FROM income_sources"));   // nothing invented
+        assertEquals("POSTED", text(db, "SELECT status FROM income WHERE id = 1"));
+        assertEquals(0, count(db, "transfers"));
+        assertEquals(0, count(db, "audit_log"));
+    }
+
     /** The real app database (Room's identity hash and DAO queries) opens on a migrated file. */
     @Test public void roomOpensMigratedDatabase() throws Exception {
         try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) { seedVersion1(db); }
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         FinanceDatabase room = Room.databaseBuilder(context, FinanceDatabase.class, DB)
-                .addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4)
+                .addMigrations(ALL)
                 .allowMainThreadQueries().build();
         try {
             assertNotNull(room.dao().getRecurringTransaction(1));
@@ -100,6 +183,8 @@ public class MigrationTest {
             assertEquals("2026-01-31", room.dao().getRecurringTransaction(1).anchorDate);
             assertNotNull(room.dao().getBudget(2));
             assertEquals("ARCHIVED", room.dao().getBudget(2).status);
+            assertNotNull(room.dao().getTransaction(2).accountId);
+            assertEquals("Groceries", room.dao().getTransaction(2).description);
         } finally {
             room.close();
         }

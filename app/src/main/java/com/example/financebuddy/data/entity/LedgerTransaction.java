@@ -7,8 +7,8 @@ import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 @Entity(tableName = "ledger_transactions",
-        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL)},
-        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index(value = "clientReference", unique = true)})
+        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT)},
+        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index(value = "clientReference", unique = true), @Index("accountId"), @Index({"currency", "date"})})
 public class LedgerTransaction {
     @PrimaryKey(autoGenerate = true) public long id;
     @NonNull public String clientReference = java.util.UUID.randomUUID().toString();
@@ -25,5 +25,11 @@ public class LedgerTransaction {
     @NonNull public String notes = "";
     public boolean recurring;
     @NonNull public String status = "POSTED";
+    /** Wallet the money moved through (v5). Null only for rows the repository has not yet assigned. */
+    public Long accountId;
+    /** Category name when recorded, so renaming or archiving a category never rewrites history (v5). */
+    @NonNull @androidx.room.ColumnInfo(defaultValue = "") public String categoryNameSnapshot = "";
+    /** Set with status VOID: the row stays for history but counts in no total (v5). */
+    public Long voidedAt;
+    @NonNull @androidx.room.ColumnInfo(defaultValue = "") public String voidReason = "";
 }
-

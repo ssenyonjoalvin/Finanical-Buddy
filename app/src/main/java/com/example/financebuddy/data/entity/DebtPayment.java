@@ -7,8 +7,8 @@ import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 @Entity(tableName = "debt_payments",
-        foreignKeys = {@ForeignKey(entity = Debt.class, parentColumns = "id", childColumns = "debtId", onDelete = ForeignKey.RESTRICT), @ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL)},
-        indices = {@Index("debtId"), @Index("budgetId"), @Index(value = "clientReference", unique = true)})
+        foreignKeys = {@ForeignKey(entity = Debt.class, parentColumns = "id", childColumns = "debtId", onDelete = ForeignKey.RESTRICT), @ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT)},
+        indices = {@Index("debtId"), @Index("budgetId"), @Index(value = "clientReference", unique = true), @Index("accountId")})
 public class DebtPayment {
     @PrimaryKey(autoGenerate = true) public long id;
     @NonNull public String clientReference = java.util.UUID.randomUUID().toString();
@@ -20,5 +20,6 @@ public class DebtPayment {
     @NonNull public String currency = "UGX";
     @NonNull public String date = "";
     @NonNull public String notes = "";
+    /** Wallet the money moved through (v5). Null only for rows the repository has not yet assigned. */
+    public Long accountId;
 }
-
