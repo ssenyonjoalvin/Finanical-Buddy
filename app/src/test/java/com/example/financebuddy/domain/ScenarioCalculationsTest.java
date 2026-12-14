@@ -67,4 +67,44 @@ public class ScenarioCalculationsTest {
     @Test(expected = IllegalArgumentException.class) public void invalidIntervalIsRejected() { dates(schedule("2026-11-01", 31, 0), "CUSTOM", 0, "2026-11-01", "2026-11-30"); }
     @Test(expected = IllegalArgumentException.class) public void reversedRangeIsRejected() { dates(schedule("2026-11-01", 31, 0), "DAILY", 1, "2026-11-30", "2026-11-01"); }
     @Test(expected = ArithmeticException.class) public void unsupportedMinorUnitPrecisionIsRejected() { FinanceMath.parseMoney("12.34", "UGX"); }
+
+    // ---- Phase 1 regressions (D10, D17, no five-year limit) ----------------------------------------
+    /** D10: a weekly item starting mid-week is counted once in any 7-day window. */
+    @Test public void weeklyItemCountsOnceInSevenDayWindowCrossingTwoIsoWeeks() {
+        ScenarioCalculations.Schedule s = schedule("2026-12-02", 31, 0);   // Wednesday
+        assertEquals(Collections.singletonList(LocalDate.parse("2026-12-02")), dates(s, "WEEKLY", 1, "2026-12-02", "2026-12-08"));
+        assertEquals(Collections.singletonList(LocalDate.parse("2026-12-09")), dates(s, "WEEKLY", 1, "2026-12-05", "2026-12-11"));
+    }
+    /** D17: the monthly day cap limits DAILY items only. */
+    @Test public void monthlyCapDoesNotChangeWeeklyOrCustomItems() {
+        ScenarioCalculations.Schedule s = schedule("2026-11-01", 127, 4);
+        assertEquals(5, dates(s, "WEEKLY", 1, "2026-11-01", "2026-11-30").size());
+        assertEquals(10, dates(s, "CUSTOM", 3, "2026-11-01", "2026-11-30").size());
+        assertEquals(4, dates(s, "DAILY", 1, "2026-11-01", "2026-11-30").size());
+        assertEquals(2, dates(s, "DAILY", 1, "2026-11-03", "2026-11-30").size());   // 1–2 Nov already used two of the four
+    }
+    @Test public void oldPlansProjectWithoutAFiveYearLimit() {
+        ScenarioCalculations.Schedule s = schedule("2015-01-01", 127, 0);
+        assertEquals(365, dates(s, "DAILY", 1, "2027-01-01", "2027-12-31").size());
+        assertEquals(12, dates(s, "MONTHLY", 1, "2027-01-01", "2027-12-31").size());
+        assertTrue(dates(s, "ONCE", 1, "2027-01-01", "2027-12-31").isEmpty());
+    }
+    @Test public void customIntervalIsStableWhenTheWindowStartsLater() {
+        ScenarioCalculations.Schedule s = schedule("2026-01-05", 31, 0);
+        List<LocalDate> all = dates(s, "CUSTOM", 4, "2026-01-05", "2026-12-31");
+        List<LocalDate> december = dates(s, "CUSTOM", 4, "2026-12-01", "2026-12-31");
+        List<LocalDate> expected = new ArrayList<>();
+        for (LocalDate x : all) if (!x.isBefore(LocalDate.parse("2026-12-01"))) expected.add(x);
+        assertEquals(expected, december);
+    }
+    @Test public void explicitDatesWeeklyKeepsSevenDaysApart() {
+        ScenarioCalculations.Schedule s = schedule("2026-11-01", 31, 0);
+        for (String x : new String[]{"2026-11-02", "2026-11-04", "2026-11-09", "2026-11-12", "2026-11-17"}) s.dates.add(LocalDate.parse(x));
+        assertEquals(Arrays.asList(LocalDate.parse("2026-11-02"), LocalDate.parse("2026-11-09"), LocalDate.parse("2026-11-17")),
+                dates(s, "WEEKLY", 1, "2026-11-01", "2026-11-30"));
+    }
+    @Test public void monthlyRespectsPlanStartInItsFirstMonth() {
+        ScenarioCalculations.Schedule s = schedule("2026-11-18", 31, 0);
+        assertEquals(Arrays.asList(LocalDate.parse("2026-11-18"), LocalDate.parse("2026-12-01")), dates(s, "MONTHLY", 1, "2026-11-01", "2026-12-31"));
+    }
 }
