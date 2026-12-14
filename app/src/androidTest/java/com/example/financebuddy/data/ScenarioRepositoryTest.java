@@ -1,0 +1,91 @@
+package com.example.financebuddy.data;
+
+import android.content.Context;
+import androidx.room.Room;
+import androidx.test.core.app.ApplicationProvider;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import com.example.financebuddy.data.entity.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class ScenarioRepositoryTest {
+    private FinanceDatabase db;
+    private ScenarioRepository repository;
+    private ScenarioPlan plan;
+    private ScenarioItem item;
+    @Before public void open() {
+        Context context = ApplicationProvider.getApplicationContext();
+        db = Room.inMemoryDatabaseBuilder(context, FinanceDatabase.class).allowMainThreadQueries().build();
+        repository = new ScenarioRepository(db);
+        plan = new ScenarioPlan(); plan.name = "Working days"; plan.startDate = "2026-07-01"; plan.weekdays = 31; plan.monthlyDays = 22;
+        repository.savePlan(plan);
+        item = new ScenarioItem(); item.scenarioId = plan.id; item.name = "User-defined journey"; item.category = "User-defined travel";
+        item.bestMinor = 12000; item.realisticMinor = 14000; item.worstMinor = 18000;
+        repository.saveItem(item);
+    }
+    @After public void close() { db.close(); }
+    @Test public void estimatesNeverCreateLedgerEntriesAndHistorySurvivesChanges() throws Exception {
+        assertTrue(db.dao().getTransactions().isEmpty());
+        assertEquals(2, repository.dao.revisions().size());
+        item.realisticMinor = 15000; repository.saveItem(item);
+        assertTrue(repository.dao.revisions().get(1).snapshot.contains("\"realisticMinor\":14000"));
+        assertTrue(repository.dao.revisions().get(2).snapshot.contains("\"realisticMinor\":15000"));
+        repository.remove(item.id);
+        assertTrue(repository.dao.activeItems(plan.id).isEmpty());
+        assertEquals(4, repository.dao.revisions().size());
+    }
+    @Test public void actualConfirmationIsAtomicIdempotentAndKeepsFrozenEstimate() {
+        repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
+        repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
+        assertEquals(1, db.dao().getTransactions().size());
+        assertEquals(1, repository.dao.actuals().size());
+        item.realisticMinor = 17000; repository.saveItem(item); repository.remove(item.id);
+        assertEquals(14000, repository.dao.actuals().get(0).estimatedMinor);
+        LedgerTransaction transaction = db.dao().getTransactions().get(0);
+        transaction.amountMinor = 15500;
+        new FinanceRepository(db).saveTransaction(transaction);
+        assertEquals(15500, db.dao().getTransaction(transaction.id).amountMinor);
+        db.dao().deleteTransaction(transaction);
+        assertTrue(repository.dao.actuals().isEmpty());
+    }
+    @Test public void changedEstimateRejectsPostingWithoutPartialLedgerWrites() {
+        item.realisticMinor = 15000; repository.saveItem(item);
+        try { repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "stale-token", repository.dao.latestRevision(plan.id)); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertTrue(db.dao().getTransactions().isEmpty()); assertTrue(repository.dao.actuals().isEmpty());
+    }
+    @Test public void budgetConversionUsesProjectionsWithoutPostingTransactions() {
+        repository.createBudget(plan.id, "REALISTIC", "2026-07-01", "2026-07-31", 500000, repository.dao.latestRevision(plan.id));
+        Budget budget = db.dao().getBudgets().get(0);
+        assertEquals(500000, budget.incomeMinor);
+        assertEquals(308000, db.dao().getCategories().get(0).limitMinor);
+        assertTrue(db.dao().getTransactions().isEmpty()); assertTrue(db.dao().getIncome().isEmpty());
+        try { repository.createBudget(plan.id, "WORST", "2026-07-01", "2026-07-31", 1, repository.dao.latestRevision(plan.id)); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals(1, db.dao().getBudgets().size());
+    }
+    @Test public void backupRoundTripIncludesPlansRevisionsAndActualLinks() {
+        repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "backup-token", repository.dao.latestRevision(plan.id));
+        String backup = FinanceBackup.exportData(db);
+        FinanceBackup.restoreData(db, backup);
+        assertEquals(1, repository.dao.plans().size()); assertEquals(1, repository.dao.items().size());
+        assertEquals(2, repository.dao.revisions().size()); assertEquals(1, repository.dao.actuals().size());
+        assertEquals(1, db.dao().getTransactions().size());
+    }
+    @Test public void reorderingAndRemovalPreserveSequentialPositions() {
+        ScenarioItem second = new ScenarioItem(); second.scenarioId = plan.id; second.name = "Second expense"; second.category = "Category";
+        repository.saveItem(second); repository.move(second.id, -1);
+        assertEquals(second.id, repository.dao.activeItems(plan.id).get(0).id);
+        repository.remove(second.id);
+        assertEquals(0, repository.dao.activeItems(plan.id).get(0).position);
+    }
+    @Test public void staleBudgetConfirmationIsRejectedWithoutCreatingABudget() {
+        long revision = repository.dao.latestRevision(plan.id);
+        item.worstMinor = 19000; repository.saveItem(item);
+        try { repository.createBudget(plan.id, "REALISTIC", "2026-07-01", "2026-07-31", 500000, revision); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertTrue(db.dao().getBudgets().isEmpty());
+    }
+}

@@ -1,0 +1,86 @@
+package com.example.financebuddy.ui;
+
+import android.content.Context;
+import android.view.WindowManager;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import com.example.financebuddy.MainActivity;
+import com.example.financebuddy.R;
+import com.example.financebuddy.data.FinanceRepository;
+import com.example.financebuddy.platform.AppSecurity;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.*;
+import static org.hamcrest.Matchers.allOf;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assume.assumeFalse;
+
+/** Device smoke checks. They run against an in-memory database, never the user's real records. */
+@RunWith(AndroidJUnit4.class)
+public class NavigationSmokeTest {
+    // MainActivity adds bottom-navigation items with ids 1..5 (screen index + 1). Matching the item by id
+    // is unambiguous; matching by label text hits both the small and large label views of the item.
+    private static final int BUDGETS = 2, ACTIVITY = 3, GOALS = 4;
+    private Context context;
+
+    private static org.hamcrest.Matcher<android.view.View> tab(int itemId) {
+        return allOf(withId(itemId), isDescendantOfA(withId(R.id.navigation)));
+    }
+
+    @Before public void isolateDatabase() {
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        FinanceRepository.useInMemoryDatabaseForTesting(context);
+    }
+
+    @Test public void navigationAndInvalidBudgetEntryRemainUsable() {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(tab(BUDGETS)).perform(click());
+            onView(withText("Make room for what matters")).check(matches(isDisplayed()));
+            onView(withId(R.id.addButton)).perform(click());
+            onView(withText("Create budget")).check(matches(isDisplayed()));
+            onView(withText("Save")).perform(click());
+            onView(withText("Check your entry")).check(matches(isDisplayed()));
+            onView(withText("OK")).perform(click());
+            onView(withText("Cancel")).perform(click());
+            onView(tab(GOALS)).perform(click());
+            onView(withText("Save with a purpose")).check(matches(isDisplayed()));
+            onView(tab(ACTIVITY)).perform(click());
+            onView(withId(R.id.addButton)).perform(click());
+            onView(withText("Add to your finances")).check(matches(isDisplayed()));
+        }
+    }
+
+    /** With the lock off, screens must stay capturable (no FLAG_SECURE), so the flag is tied to the setting. */
+    @Test public void windowIsNotSecureWhenLockDisabled() {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> assertEquals(0,
+                    activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE));
+        }
+    }
+
+    /** Lock on → Recents thumbnail and screenshots are blocked. The preference is set after launch
+     *  so no credential prompt appears; it is always restored afterwards. */
+    @Test public void windowIsSecureWhenLockEnabled() {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                context.getSharedPreferences("preferences", 0).edit().putBoolean("app_lock", true).commit();
+                try {
+                    AppSecurity.applyWindowProtection(activity);
+                    assertEquals(WindowManager.LayoutParams.FLAG_SECURE,
+                            activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE);
+                } finally {
+                    context.getSharedPreferences("preferences", 0).edit().putBoolean("app_lock", false).commit();
+                    AppSecurity.applyWindowProtection(activity);
+                }
+            });
+        }
+    }
+}

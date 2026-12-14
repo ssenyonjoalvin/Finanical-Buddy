@@ -1,0 +1,49 @@
+package com.example.financebuddy.ui;
+
+import android.app.Application;
+import androidx.annotation.NonNull;
+import androidx.lifecycle.AndroidViewModel;
+import androidx.lifecycle.MediatorLiveData;
+import com.example.financebuddy.data.FinanceRepository;
+import com.example.financebuddy.data.entity.*;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Room is the only source of truth. Every affected screen observes one combined state. */
+public class FinanceViewModel extends AndroidViewModel {
+    public final FinanceRepository repository;
+    public final MediatorLiveData<State> state = new MediatorLiveData<>();
+    private final State current = new State();
+    /** Report text waiting for the document picker. Kept here, not in the saved-state Bundle:
+     *  large reports would exceed the Binder limit (TransactionTooLargeException), and the Bundle
+     *  would hold financial data outside the app's database. */
+    public String pendingExport;
+    public boolean pendingExportPdf;
+    public FinanceViewModel(@NonNull Application application) {
+        super(application);
+        repository = FinanceRepository.getInstance(application);
+        state.setValue(current);
+        state.addSource(repository.dao.observeBudgets(), value -> { current.budgets = value; state.setValue(current); });
+        state.addSource(repository.dao.observeCategories(), value -> { current.categories = value; state.setValue(current); });
+        state.addSource(repository.dao.observeIncome(), value -> { current.income = value; state.setValue(current); });
+        state.addSource(repository.dao.observeTransactions(), value -> { current.transactions = value; state.setValue(current); });
+        state.addSource(repository.dao.observeDebts(), value -> { current.debts = value; state.setValue(current); });
+        state.addSource(repository.dao.observeDebtPayments(), value -> { current.payments = value; state.setValue(current); });
+        state.addSource(repository.dao.observeGoals(), value -> { current.goals = value; state.setValue(current); });
+        state.addSource(repository.dao.observeContributions(), value -> { current.contributions = value; state.setValue(current); });
+        state.addSource(repository.dao.observeRecurringTransactions(), value -> { current.recurring = value; state.setValue(current); });
+        state.addSource(repository.dao.observeReminders(), value -> { current.reminders = value; state.setValue(current); });
+    }
+    public static class State {
+        public List<Budget> budgets = new ArrayList<>();
+        public List<BudgetCategory> categories = new ArrayList<>();
+        public List<Income> income = new ArrayList<>();
+        public List<LedgerTransaction> transactions = new ArrayList<>();
+        public List<Debt> debts = new ArrayList<>();
+        public List<DebtPayment> payments = new ArrayList<>();
+        public List<SavingsGoal> goals = new ArrayList<>();
+        public List<SavingsContribution> contributions = new ArrayList<>();
+        public List<RecurringTransaction> recurring = new ArrayList<>();
+        public List<FinancialReminder> reminders = new ArrayList<>();
+    }
+}

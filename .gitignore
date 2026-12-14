@@ -1,0 +1,18 @@
+.gradle/
+.build-cache/
+.test-build/
+**/build/
+local.properties
+*.log
+.analytics-test/
+.budget-test/
+.verification/
+.ui-verification/
+.android/
+
+# Machine-specific IDE state and Android Studio analytics ID
+.idea/
+analytics.settings
+# Generated release artifacts
+*.apk
+*.aab

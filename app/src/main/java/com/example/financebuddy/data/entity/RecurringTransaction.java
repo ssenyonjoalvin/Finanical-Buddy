@@ -1,0 +1,31 @@
+package com.example.financebuddy.data.entity;
+
+import androidx.annotation.NonNull;
+import androidx.room.Entity;
+import androidx.room.ForeignKey;
+import androidx.room.Index;
+import androidx.room.PrimaryKey;
+
+@Entity(tableName = "recurring_transactions",
+        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL)},
+        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId")})
+public class RecurringTransaction {
+    @PrimaryKey(autoGenerate = true) public long id;
+    public long createdAt = System.currentTimeMillis();
+    public long updatedAt = System.currentTimeMillis();
+    public Long userId;
+    public Long budgetId;
+    public Long categoryId;
+    @NonNull public String name = "";
+    @NonNull public String type = "EXPENSE";
+    public long amountMinor;
+    @NonNull public String currency = "UGX";
+    @NonNull public String frequency = "MONTHLY";
+    @NonNull public String nextDate = "";
+    /** First date of the schedule (schema v4). Later dates are anchor + k periods, so a 31st schedule
+     *  returns to the 31st after February. Empty only for rows created before v4: nextDate is used. */
+    @NonNull @androidx.room.ColumnInfo(defaultValue = "") public String anchorDate = "";
+    public boolean enabled = true;
+    @NonNull public String status = "ACTIVE";
+}
+

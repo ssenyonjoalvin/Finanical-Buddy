@@ -1,0 +1,63 @@
+package com.example.financebuddy.ui;
+
+import android.app.Application;
+import androidx.annotation.NonNull;
+import androidx.lifecycle.*;
+import com.example.financebuddy.data.*;
+import com.example.financebuddy.data.entity.*;
+import java.util.*;
+
+public class ScenarioViewModel extends AndroidViewModel {
+    public final ScenarioRepository repository;
+    public final DailyScenarioRepository dailyRepository;
+    public final MutableLiveData<Long> openDailySession = new MutableLiveData<>();
+    public final MediatorLiveData<Integer> changes = new MediatorLiveData<>();
+    public final MutableLiveData<String> message = new MutableLiveData<>();
+    public List<ScenarioPlan> plans = new ArrayList<>();
+    public List<ScenarioItem> items = new ArrayList<>();
+    public List<ScenarioRevision> revisions = new ArrayList<>();
+    public List<ScenarioActual> actuals = new ArrayList<>();
+    public List<LedgerTransaction> transactions = new ArrayList<>();
+    public List<DailyScenarioSession> dailySessions = new ArrayList<>();
+    public List<DailyScenarioItem> dailyItems = new ArrayList<>();
+    public List<ActualExpenseRecord> dailyRecords = new ArrayList<>();
+    public List<ExpenseAdjustmentHistory> adjustments = new ArrayList<>();
+    private final FinanceRepository finance;
+    private int version;
+    public ScenarioViewModel(@NonNull Application application) {
+        super(application); finance = FinanceRepository.getInstance(application); repository = finance.scenarios(); dailyRepository = finance.dailyScenarios();
+        changes.addSource(repository.dao.observePlans(), v -> { plans = v; changed(); });
+        changes.addSource(repository.dao.observeItems(), v -> { items = v; changed(); });
+        changes.addSource(repository.dao.observeRevisions(), v -> { revisions = v; changed(); });
+        changes.addSource(repository.dao.observeActuals(), v -> { actuals = v; changed(); });
+        changes.addSource(finance.dao.observeTransactions(), v -> { transactions = v; changed(); });
+        changes.addSource(dailyRepository.dao.observeSessions(), v -> { dailySessions = v; changed(); });
+        changes.addSource(dailyRepository.dao.observeItems(), v -> { dailyItems = v; changed(); });
+        changes.addSource(dailyRepository.dao.observeRecords(), v -> { dailyRecords = v; changed(); });
+        changes.addSource(dailyRepository.dao.observeHistory(), v -> { adjustments = v; changed(); });
+    }
+    private void changed() { changes.setValue(++version); }
+    public void startDaily(long scenarioId, String date, String type, long revision) {
+        write(() -> openDailySession.postValue(dailyRepository.start(scenarioId, date, type, revision)));
+    }
+    public ActualExpenseRecord dailyRecord(long itemId) {
+        for (ActualExpenseRecord r : dailyRecords) if (r.dailyItemId == itemId) return r;
+        return null;
+    }
+    public List<DailyScenarioItem> dailyItems(long sessionId) {
+        List<DailyScenarioItem> result = new ArrayList<>();
+        for (DailyScenarioItem item : dailyItems) if (item.sessionId == sessionId) result.add(item);
+        return result;
+    }
+    public void write(Runnable action) {
+        finance.execute(() -> {
+            try { action.run(); message.postValue("Saved"); }
+            catch (Exception error) { message.postValue(error.getMessage() == null ? "Unable to save changes" : error.getMessage()); }
+        });
+    }
+    public List<ScenarioItem> items(long id) {
+        List<ScenarioItem> result = new ArrayList<>();
+        for (ScenarioItem i : items) if (i.scenarioId == id && !i.removed) result.add(i);
+        return result;
+    }
+}

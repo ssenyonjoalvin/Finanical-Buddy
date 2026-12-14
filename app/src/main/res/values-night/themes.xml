@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FinanceBuddy" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#74DDB0</item>
+        <item name="colorSecondary">#9ACBD7</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

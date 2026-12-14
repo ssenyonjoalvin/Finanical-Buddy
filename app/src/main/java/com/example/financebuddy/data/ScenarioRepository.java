@@ -1,0 +1,180 @@
+package com.example.financebuddy.data;
+
+import com.example.financebuddy.data.entity.*;
+import com.example.financebuddy.domain.ScenarioCalculations;
+import com.example.financebuddy.domain.FinanceMath;
+import org.json.*;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.time.LocalDate;
+import java.util.*;
+
+/** All multi-record mutations are atomic and run on FinanceRepository's serial executor. */
+public final class ScenarioRepository {
+    private final FinanceDatabase db;
+    public final ScenarioDao dao;
+    ScenarioRepository(FinanceDatabase db) { this.db = db; dao = db.scenarioDao(); }
+
+    public static ScenarioCalculations.Schedule schedule(ScenarioPlan p) {
+        ScenarioCalculations.Schedule s = new ScenarioCalculations.Schedule();
+        s.start = LocalDate.parse(p.startDate); s.weekdays = p.weekdays; s.monthlyDays = p.monthlyDays;
+        if (!p.customDates.trim().isEmpty()) for (String date : p.customDates.split(",")) s.dates.add(LocalDate.parse(date.trim()));
+        ScenarioCalculations.validate(s);
+        return s;
+    }
+    public static void validatePlan(ScenarioPlan p) {
+        if (p.name.trim().isEmpty()) throw new IllegalArgumentException("Scenario name is required");
+        FinanceMath.precision(p.currency);
+        if (p.incomeMinor < 0) throw new IllegalArgumentException("Income must not be negative");
+        schedule(p);
+    }
+    public static void validateItem(ScenarioItem i) {
+        if (i.name.trim().isEmpty() || i.category.trim().isEmpty()) throw new IllegalArgumentException("Expense name and category are required");
+        if (i.bestMinor < 0 || i.realisticMinor < 0 || i.worstMinor < 0)
+            throw new IllegalArgumentException("Estimates must not be negative");
+        if (!Arrays.asList("ONCE", "DAILY", "WEEKLY", "MONTHLY", "CUSTOM").contains(i.frequency) || i.customInterval < 1 || i.customInterval > 366)
+            throw new IllegalArgumentException("Check frequency and custom interval (1–366)");
+    }
+    public static long estimate(ScenarioItem i, String type) {
+        switch (type) {
+            case "BEST": return i.bestMinor;
+            case "REALISTIC": return i.realisticMinor;
+            case "WORST": return i.worstMinor;
+            default: throw new IllegalArgumentException("Choose an estimation type");
+        }
+    }
+    public static long projected(ScenarioPlan p, ScenarioItem i, String type, LocalDate from, LocalDate to) {
+        return ScenarioCalculations.project(estimate(i, type), ScenarioCalculations.occurrences(schedule(p), i.frequency, i.customInterval, from, to).size());
+    }
+    public long savePlan(ScenarioPlan p) {
+        validatePlan(p);
+        final long[] id = new long[1];
+        db.runInTransaction(() -> {
+            if (p.id != 0) {
+                ScenarioPlan old = requiredPlan(p.id);
+                if (!old.currency.equals(p.currency)) throw new IllegalArgumentException("Create a new scenario to change currency and preserve history");
+            }
+            p.updatedAt = System.currentTimeMillis();
+            if (p.id == 0) p.id = dao.insertPlan(p); else dao.updatePlan(p);
+            snapshot(p.id); id[0] = p.id;
+        });
+        return id[0];
+    }
+    public void saveItem(ScenarioItem i) {
+        validateItem(i);
+        db.runInTransaction(() -> {
+            editablePlan(i.scenarioId);
+            if (i.id == 0) {
+                List<ScenarioItem> existing = dao.activeItems(i.scenarioId);
+                i.position = existing.size();
+                i.id = dao.insertItem(i);
+            } else {
+                ScenarioItem old = dao.item(i.id);
+                if (old == null || old.scenarioId != i.scenarioId || old.removed) throw new IllegalArgumentException("Expense item no longer exists");
+                dao.updateItem(i);
+            }
+            snapshot(i.scenarioId);
+        });
+    }
+    public void remove(long itemId) {
+        db.runInTransaction(() -> {
+            ScenarioItem i = dao.item(itemId);
+            if (i == null) throw new IllegalArgumentException("Expense item no longer exists");
+            editablePlan(i.scenarioId); i.removed = true; dao.updateItem(i);
+            List<ScenarioItem> remaining = dao.activeItems(i.scenarioId);
+            for (int n = 0; n < remaining.size(); n++) { remaining.get(n).position = n; dao.updateItem(remaining.get(n)); }
+            snapshot(i.scenarioId);
+        });
+    }
+    public void move(long itemId, int direction) {
+        if (direction != -1 && direction != 1) throw new IllegalArgumentException("Move one position up or down");
+        db.runInTransaction(() -> {
+            ScenarioItem item = dao.item(itemId);
+            if (item == null) throw new IllegalArgumentException("Expense item no longer exists");
+            editablePlan(item.scenarioId);
+            List<ScenarioItem> items = dao.activeItems(item.scenarioId);
+            int index = -1;
+            for (int n = 0; n < items.size(); n++) if (items.get(n).id == itemId) index = n;
+            int target = index + direction;
+            if (index < 0 || target < 0 || target >= items.size()) return;
+            Collections.swap(items, index, target);
+            for (int n = 0; n < items.size(); n++) { items.get(n).position = n; dao.updateItem(items.get(n)); }
+            snapshot(item.scenarioId);
+        });
+    }
+    /** Call only after the user confirms this exact actual amount, date and estimate. */
+    public void recordActual(long itemId, String type, long expected, long amount, String date, String notes, String reference, long expectedRevision) {
+        if (amount <= 0) throw new IllegalArgumentException("Actual expense must be positive");
+        LocalDate.parse(date);
+        db.runInTransaction(() -> {
+            // A repeated confirmation with the same token cannot create a duplicate expense.
+            if (db.dao().getTransactionByReference(reference) != null) return;
+            ScenarioItem i = dao.item(itemId);
+            if (i == null || i.removed) throw new IllegalArgumentException("Expense item no longer exists");
+            ScenarioPlan p = editablePlan(i.scenarioId);
+            if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; reopen the actual expense form before confirming");
+            if (estimate(i, type) != expected) throw new IllegalArgumentException("Estimate changed; reopen the actual expense form");
+            LedgerTransaction t = new LedgerTransaction();
+            t.amountMinor = amount; t.currency = p.currency; t.date = date; t.description = i.name;
+            t.notes = notes; t.clientReference = reference;
+            long transactionId = db.dao().insertTransaction(t);
+            ScenarioActual a = new ScenarioActual();
+            a.itemId = i.id; a.transactionId = transactionId; a.estimatedMinor = expected;
+            a.estimateType = type; a.category = i.category; a.itemName = i.name;
+            dao.insertActual(a);
+        });
+    }
+    /** Conversion creates a budget and category allocations; never income or expense transactions. */
+    public void createBudget(long planId, String type, String from, String to, long income, long expectedRevision) {
+        db.runInTransaction(() -> {
+            ScenarioPlan p = editablePlan(planId);
+            if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; review the proposed budget again");
+            LocalDate start = LocalDate.parse(from), end = LocalDate.parse(to);
+            if (start.isBefore(LocalDate.parse(p.startDate)) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
+            Map<String, Long> categories = new LinkedHashMap<>();
+            long total = 0;
+            for (ScenarioItem i : dao.activeItems(p.id)) {
+                long amount = projected(p, i, type, start, end);
+                categories.put(i.category, Math.addExact(categories.getOrDefault(i.category, 0L), amount));
+                total = Math.addExact(total, amount);
+            }
+            if (categories.isEmpty()) throw new IllegalArgumentException("Add expense items first");
+            if (income < total) throw new IllegalArgumentException("Planned income must cover category allocations (" + FinanceMath.formatMoney(total, p.currency) + ")");
+            Budget budget = new Budget(); budget.name = p.name + " · " + type;
+            budget.description = "Scenario spending plan; estimates only. No transactions created.";
+            budget.currency = p.currency; budget.startDate = from; budget.endDate = to;
+            budget.period = "CUSTOM"; budget.incomeMinor = income;
+            long budgetId = db.dao().insertBudget(budget);
+            for (Map.Entry<String, Long> entry : categories.entrySet()) {
+                BudgetCategory category = new BudgetCategory(); category.budgetId = budgetId;
+                category.name = entry.getKey(); category.limitMinor = entry.getValue(); db.dao().insertCategory(category);
+            }
+        });
+    }
+    private ScenarioPlan requiredPlan(long id) {
+        ScenarioPlan p = dao.plan(id);
+        if (p == null) throw new IllegalArgumentException("Scenario no longer exists");
+        return p;
+    }
+    private ScenarioPlan editablePlan(long id) {
+        ScenarioPlan p = requiredPlan(id);
+        if (p.archived) throw new IllegalArgumentException("Restore this scenario before making changes");
+        return p;
+    }
+    private void snapshot(long id) {
+        try {
+            ScenarioPlan p = requiredPlan(id); p.updatedAt = System.currentTimeMillis(); dao.updatePlan(p);
+            JSONObject root = new JSONObject(); root.put("plan", encode(p));
+            JSONArray items = new JSONArray();
+            for (ScenarioItem item : dao.activeItems(id)) items.put(encode(item));
+            root.put("items", items);
+            ScenarioRevision revision = new ScenarioRevision(); revision.scenarioId = id; revision.snapshot = root.toString();
+            dao.insertRevision(revision);
+        } catch (Exception error) { throw new IllegalArgumentException("Unable to preserve estimate history", error); }
+    }
+    private JSONObject encode(Object value) throws Exception {
+        JSONObject json = new JSONObject();
+        for (Field field : value.getClass().getFields()) if (!Modifier.isStatic(field.getModifiers())) json.put(field.getName(), field.get(value));
+        return json;
+    }
+}

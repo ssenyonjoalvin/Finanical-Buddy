@@ -1,0 +1,13 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/splash_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#082C23">
+    <ImageView android:id="@+id/splash_photo" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:src="@drawable/splash_photo" android:importantForAccessibility="no" />
+    <View android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/splash_shade" />
+    <LinearLayout android:id="@+id/splash_content" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="28dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/app_name" android:textColor="#D1F5DF" android:textSize="22sp" android:fontFamily="sans-serif-medium" />
+        <Space android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/splash_tagline" android:textColor="#FFFFFF" android:textSize="36sp" android:fontFamily="sans-serif-medium" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/splash_description" android:textColor="#D1E5DD" android:textSize="16sp" />
+        <Button android:id="@+id/splash_continue" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="28dp" android:text="@string/splash_continue" android:textAllCaps="false" android:textColor="#082C23" android:backgroundTint="#A9E9BF" />
+        <TextView android:id="@+id/splash_credit" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/splash_credit" android:textColor="#CBDDD5" android:textSize="11sp" android:gravity="center" />
+    </LinearLayout>
+</FrameLayout>

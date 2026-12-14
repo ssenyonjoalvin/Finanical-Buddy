@@ -1,0 +1,124 @@
+package com.example.financebuddy.data;
+
+import androidx.room.Room;
+import androidx.test.core.app.ApplicationProvider;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import com.example.financebuddy.data.entity.*;
+import org.json.JSONObject;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import java.util.*;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class DailyScenarioRepositoryTest {
+    private FinanceDatabase db;
+    private ScenarioRepository scenarios;
+    private DailyScenarioRepository daily;
+    private ScenarioPlan plan;
+    private ScenarioItem template;
+    private long sessionId;
+    @Before public void open() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), FinanceDatabase.class).allowMainThreadQueries().build();
+        scenarios = new ScenarioRepository(db); daily = new DailyScenarioRepository(db);
+        plan = new ScenarioPlan(); plan.name = "User's working day"; plan.startDate = "2026-07-01"; scenarios.savePlan(plan);
+        template = new ScenarioItem(); template.scenarioId = plan.id; template.name = "User's journey"; template.category = "Travel";
+        template.bestMinor = 1000; template.realisticMinor = 2000; template.worstMinor = 3000; scenarios.saveItem(template);
+        sessionId = daily.start(plan.id, "2026-07-02", "REALISTIC", scenarios.dao.latestRevision(plan.id));
+    }
+    @After public void close() { db.close(); }
+    private DailyScenarioItem item() { return daily.dao.items(sessionId).get(0); }
+    private void outcome(DailyScenarioItem item, String status, long amount, Long transaction, boolean separate) {
+        DailyScenarioItem current = daily.dao.item(item.id); ActualExpenseRecord r = daily.dao.record(item.id);
+        daily.outcome(item.id, current.version, r.version, status, amount, status.equals("OTHER") ? "Custom outcome" : "", "User confirmed correction", false, transaction, separate);
+    }
+    private LedgerTransaction manual(long amount) {
+        LedgerTransaction t = new LedgerTransaction(); t.description = template.name; t.currency = plan.currency; t.date = "2026-07-02"; t.amountMinor = amount;
+        t.id = new FinanceRepository(db).saveTransaction(t); return t;
+    }
+    @Test public void sessionIsAnImmutableSnapshotAndSameDateReopensIt() {
+        String snapshot = daily.dao.session(sessionId).sourceSnapshot;
+        template.realisticMinor = 9000; template.name = "Changed template"; scenarios.saveItem(template);
+        assertEquals(2000, item().plannedMinor); assertEquals("User's journey", item().name);
+        assertEquals(snapshot, daily.dao.session(sessionId).sourceSnapshot);
+        assertEquals(sessionId, daily.start(plan.id, "2026-07-02", "WORST", scenarios.dao.latestRevision(plan.id)));
+        assertEquals(1, daily.dao.sessions().size()); assertTrue(db.dao().getTransactions().isEmpty());
+    }
+    @Test public void dayOnlyEditsAndUnplannedExpensesNeverChangeTemplate() {
+        DailyScenarioItem i = item(); daily.editItem(i.id, i.version, "Different journey", "Daily category", 2500, "", "Route changed today");
+        daily.addUnplanned(sessionId, "Unexpected purchase", "User category", "");
+        assertEquals(2000, scenarios.dao.item(template.id).realisticMinor); assertEquals(2000, daily.dao.item(i.id).originalPlannedMinor);
+        assertEquals(2500, daily.dao.item(i.id).plannedMinor); assertEquals(2, daily.dao.items(sessionId).size());
+        DailyScenarioItem extra = daily.dao.items(sessionId).get(1); assertTrue(extra.unplanned); assertEquals(0, extra.plannedMinor);
+        outcome(extra, "PAID_MORE", 500, null, false); assertEquals(1, db.dao().getTransactions().size());
+    }
+    @Test public void pendingFreeSkippedCancelledAndOtherZeroCreateNoPayments() {
+        for (String status : Arrays.asList("PENDING", "FREE_OR_AVOIDED", "SKIPPED", "CANCELLED", "OTHER")) {
+            outcome(item(), status, 0, null, false);
+            assertTrue(db.dao().getTransactions().isEmpty()); assertNull(daily.dao.record(item().id).transactionId);
+        }
+    }
+    @Test public void paymentCorrectionsUpdateOneTransactionAndAuditOldAmount() {
+        outcome(item(), "PAID_LESS", 1000, null, false);
+        long transactionId = daily.dao.record(item().id).transactionId;
+        outcome(item(), "PAID_MORE", 3000, transactionId, false);
+        assertEquals(1, db.dao().getTransactions().size()); assertEquals(3000, db.dao().getTransaction(transactionId).amountMinor);
+        List<ExpenseAdjustmentHistory> history = daily.dao.history();
+        assertTrue(history.get(history.size() - 1).beforeSnapshot.contains("\"actualMinor\":1000"));
+        outcome(item(), "PENDING", 0, null, false);
+        assertTrue(db.dao().getTransactions().isEmpty()); assertEquals("PENDING", daily.dao.record(item().id).status);
+        assertEquals(4, daily.dao.history().size());
+    }
+    @Test public void manualPaymentLinksWithoutDuplicationAndIsRetainedWhenDetached() {
+        LedgerTransaction t = manual(2000); outcome(item(), "PAID_AS_PLANNED", 2000, t.id, false);
+        assertEquals(1, db.dao().getTransactions().size()); assertFalse(daily.dao.record(item().id).ownsTransaction);
+        outcome(item(), "PAID_LESS", 1500, t.id, false);
+        assertEquals(1500, db.dao().getTransaction(t.id).amountMinor);
+        outcome(item(), "FREE_OR_AVOIDED", 0, null, false);
+        assertEquals(1, db.dao().getTransactions().size()); assertNull(daily.dao.record(item().id).transactionId);
+    }
+    @Test public void potentialDuplicateRequiresLinkOrExplicitAdditionalPaymentConfirmation() {
+        manual(2000);
+        try { outcome(item(), "PAID_AS_PLANNED", 2000, null, false); fail(); } catch (IllegalArgumentException expected) { }
+        assertEquals(1, db.dao().getTransactions().size()); assertEquals("PENDING", daily.dao.record(item().id).status);
+        outcome(item(), "PAID_AS_PLANNED", 2000, null, true); assertEquals(2, db.dao().getTransactions().size());
+    }
+    @Test public void samePaymentCannotResolveTwoDailyItems() {
+        LedgerTransaction t = manual(2000); outcome(item(), "PAID_AS_PLANNED", 2000, t.id, false);
+        daily.addUnplanned(sessionId, "Extra item", "Travel", ""); DailyScenarioItem extra = daily.dao.items(sessionId).get(1);
+        try { outcome(extra, "PAID_MORE", 2000, t.id, false); fail(); } catch (IllegalArgumentException expected) { }
+        assertEquals("PENDING", daily.dao.record(extra.id).status); assertEquals(1, db.dao().getTransactions().size());
+    }
+    @Test public void staleOutcomeCannotCreateDuplicatePayment() {
+        DailyScenarioItem i = item(); ActualExpenseRecord r = daily.dao.record(i.id);
+        outcome(i, "PAID_AS_PLANNED", 2000, null, false);
+        try { daily.outcome(i.id, i.version, r.version, "PAID_AS_PLANNED", 2000, "", "", false, null, false); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals(1, db.dao().getTransactions().size());
+    }
+    @Test public void linkedPaymentCannotBeEditedOrDeletedOutsideTheChecklist() {
+        outcome(item(), "PAID_AS_PLANNED", 2000, null, false); LedgerTransaction t = db.dao().getTransactions().get(0);
+        FinanceRepository finance = new FinanceRepository(db);
+        try { finance.deleteTransaction(t); fail(); } catch (IllegalArgumentException expected) { }
+        t.amountMinor = 3000;
+        try { finance.saveTransaction(t); fail(); } catch (IllegalArgumentException expected) { }
+        assertEquals(2000, db.dao().getTransaction(t.id).amountMinor); assertEquals(2000, daily.dao.record(item().id).actualMinor);
+    }
+    @Test public void closedSessionCanBeCorrectedWithAReasonAndHistory() {
+        daily.setClosed(sessionId, 0, true, "Reviewed day"); outcome(item(), "SKIPPED", 0, null, false);
+        assertEquals("CLOSED", daily.dao.session(sessionId).status); assertEquals("SKIPPED", daily.dao.record(item().id).status);
+        assertEquals(3, daily.dao.history().size());
+        ActualExpenseRecord r = daily.dao.record(item().id);
+        try { daily.outcome(item().id, item().version, r.version, "FREE_OR_AVOIDED", 0, "", "", false, null, false); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals("SKIPPED", daily.dao.record(item().id).status);
+    }
+    @Test public void backupRoundTripPreservesSnapshotPaymentAndAuditAndRejectsInvalidLinks() throws Exception {
+        outcome(item(), "PAID_AS_PLANNED", 2000, null, false);
+        String backup = FinanceBackup.exportData(db); FinanceBackup.restoreData(db, backup);
+        assertEquals(1, daily.dao.sessions().size()); assertEquals(2000, daily.dao.record(item().id).actualMinor); assertEquals(2, daily.dao.history().size());
+        JSONObject corrupt = new JSONObject(backup); corrupt.getJSONArray("DailyRecords").getJSONObject(0).put("actualMinor", 1999);
+        try { FinanceBackup.restoreData(db, corrupt.toString()); fail(); } catch (IllegalArgumentException expected) { }
+        assertEquals(2000, daily.dao.record(item().id).actualMinor); assertEquals(1, db.dao().getTransactions().size());
+    }
+}

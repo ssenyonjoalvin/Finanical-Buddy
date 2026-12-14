@@ -1,0 +1,11 @@
+# Architecture
+
+FinanceBuddy is an offline Android application. Java Activity + XML ViewBinding renders state from an AndroidViewModel. Room LiveData updates a combined observable state; Room is the source of truth. FinanceRepository serializes writes on a background executor. Database transactions atomically append repayment/contribution history and change cached balances.
+
+Packages: `ui` presentation and ViewModel; `domain` pure financial calculations; `data` Room database, DAO, repository; `data.entity` normalized persistence records. Future sync/auth should sit behind the repository; no financial data leaves the app automatically.
+
+Money is signed 64-bit currency minor units. Parsing and percentage calculations use BigDecimal and explicit currency scale, rejecting excess precision and checked arithmetic overflow. ISO local dates represent financial dates; epoch milliseconds represent audit timestamps. Reports use inclusive date boundaries and one currency at a time.
+
+Budget income is a plan, distinct from actual recorded income. Category allocations are plans, distinct from actual expenses. Debt/savings movements have their own history. Budgets are archived for historical reporting. Parent deletion is restricted or nullable references are set null to preserve ledgers.
+
+The database schema is version 4. Exported schemas are retained under app/schemas and packaged into the test APK. Every version change needs an explicit migration, a `MigrationTest` path from every older version, and backup-format handling (`FinanceBackup.FIELD_INTRODUCED_IN`); destructive fallback is prohibited. Recurrence dates come from `domain/RecurrenceEngine` (anchor-based). UI tests use `FinanceRepository.useInMemoryDatabaseForTesting` and never touch real records. Improvement plans live in docs/strategy/.
