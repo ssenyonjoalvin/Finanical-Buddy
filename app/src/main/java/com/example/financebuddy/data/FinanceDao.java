@@ -41,21 +41,27 @@ public interface FinanceDao {
             + " (SELECT COALESCE(SUM(p.amountMinor), 0) FROM debt_payments p WHERE p.debtId = d.id)")
     List<Long> debtsWithBalanceMismatch();
 
-    @Query("SELECT * FROM income ORDER BY id DESC") LiveData<List<Income>> observeIncome();
-    @Query("SELECT * FROM income ORDER BY id DESC") List<Income> getIncome();
+    /** Posted income only: voided rows stay in the table for history but count in no total (v5). */
+    @Query("SELECT * FROM income WHERE status = 'POSTED' ORDER BY id DESC") LiveData<List<Income>> observeIncome();
+    @Query("SELECT * FROM income WHERE status = 'POSTED' ORDER BY id DESC") List<Income> getIncome();
+    @Query("SELECT * FROM income WHERE status = 'VOID' ORDER BY voidedAt DESC") LiveData<List<Income>> observeVoidedIncome();
+    /** Every row including voided ones: backups only. */
+    @Query("SELECT * FROM income ORDER BY id DESC") List<Income> getAllIncome();
     @Query("SELECT * FROM income WHERE id = :id") Income getIncome(long id);
     @Query("SELECT * FROM income WHERE clientReference = :reference LIMIT 1") Income getIncomeByReference(String reference);
     @Insert(onConflict = OnConflictStrategy.ABORT) long insertIncome(Income value);
     @Update void updateIncome(Income value);
-    @Delete void deleteIncome(Income value);
 
-    @Query("SELECT * FROM ledger_transactions ORDER BY id DESC") LiveData<List<LedgerTransaction>> observeTransactions();
-    @Query("SELECT * FROM ledger_transactions ORDER BY id DESC") List<LedgerTransaction> getTransactions();
+    /** Posted expenses only: voided rows stay in the table for history but count in no total (v5). */
+    @Query("SELECT * FROM ledger_transactions WHERE status = 'POSTED' ORDER BY id DESC") LiveData<List<LedgerTransaction>> observeTransactions();
+    @Query("SELECT * FROM ledger_transactions WHERE status = 'POSTED' ORDER BY id DESC") List<LedgerTransaction> getTransactions();
+    @Query("SELECT * FROM ledger_transactions WHERE status = 'VOID' ORDER BY voidedAt DESC") LiveData<List<LedgerTransaction>> observeVoidedTransactions();
+    /** Every row including voided ones: backups only. */
+    @Query("SELECT * FROM ledger_transactions ORDER BY id DESC") List<LedgerTransaction> getAllTransactions();
     @Query("SELECT * FROM ledger_transactions WHERE id = :id") LedgerTransaction getTransaction(long id);
     @Query("SELECT * FROM ledger_transactions WHERE clientReference = :reference LIMIT 1") LedgerTransaction getTransactionByReference(String reference);
     @Insert(onConflict = OnConflictStrategy.ABORT) long insertTransaction(LedgerTransaction value);
     @Update void updateTransaction(LedgerTransaction value);
-    @Delete void deleteTransaction(LedgerTransaction value);
 
     @Query("SELECT * FROM debts ORDER BY id DESC") LiveData<List<Debt>> observeDebts();
     @Query("SELECT * FROM debts ORDER BY id DESC") List<Debt> getDebts();
@@ -97,5 +103,41 @@ public interface FinanceDao {
     @Update void updateReminder(FinancialReminder value);
     @Delete void deleteReminder(FinancialReminder value);
 
-}
+    // ---- v5: wallets, transfers, fee bands, income sources, audit log --------------------------------
+    @Query("SELECT * FROM accounts ORDER BY currency, status, name") LiveData<List<Account>> observeAccounts();
+    @Query("SELECT * FROM accounts ORDER BY currency, status, name") List<Account> getAccounts();
+    @Query("SELECT * FROM accounts WHERE id = :id") Account getAccount(long id);
+    @Query("SELECT * FROM accounts WHERE name = :name AND currency = :currency") Account getAccountByName(String name, String currency);
+    @Insert long insertAccount(Account value);
+    @Update void updateAccount(Account value);
+    /** Rows of any money table pointing at the account; an account in use is archived, never deleted. */
+    @Query("SELECT (SELECT COUNT(*) FROM ledger_transactions WHERE accountId = :id) + (SELECT COUNT(*) FROM income WHERE accountId = :id)"
+            + " + (SELECT COUNT(*) FROM debt_payments WHERE accountId = :id) + (SELECT COUNT(*) FROM savings_contributions WHERE accountId = :id)"
+            + " + (SELECT COUNT(*) FROM recurring_transactions WHERE accountId = :id) + (SELECT COUNT(*) FROM income_sources WHERE accountId = :id)"
+            + " + (SELECT COUNT(*) FROM transfers WHERE fromAccountId = :id OR toAccountId = :id)") int countAccountUsage(long id);
+    @Delete void deleteAccount(Account value);
 
+    @Query("SELECT * FROM transfers ORDER BY date DESC, id DESC") LiveData<List<Transfer>> observeTransfers();
+    @Query("SELECT * FROM transfers ORDER BY date DESC, id DESC") List<Transfer> getTransfers();
+    @Query("SELECT * FROM transfers WHERE id = :id") Transfer getTransfer(long id);
+    @Query("SELECT * FROM transfers WHERE clientReference = :reference LIMIT 1") Transfer getTransferByReference(String reference);
+    @Query("SELECT * FROM transfers WHERE feeTransactionId = :transactionId LIMIT 1") Transfer getTransferByFee(long transactionId);
+    @Insert long insertTransfer(Transfer value);
+    @Update void updateTransfer(Transfer value);
+
+    @Query("SELECT * FROM mobile_money_fee_bands ORDER BY provider, operation, currency, minAmountMinor") LiveData<List<MobileMoneyFeeBand>> observeFeeBands();
+    @Query("SELECT * FROM mobile_money_fee_bands ORDER BY provider, operation, currency, minAmountMinor") List<MobileMoneyFeeBand> getFeeBands();
+    @Insert long insertFeeBand(MobileMoneyFeeBand value);
+    @Delete void deleteFeeBand(MobileMoneyFeeBand value);
+
+    @Query("SELECT * FROM income_sources ORDER BY currency, name") LiveData<List<IncomeSource>> observeIncomeSources();
+    @Query("SELECT * FROM income_sources ORDER BY currency, name") List<IncomeSource> getIncomeSources();
+    @Query("SELECT * FROM income_sources WHERE id = :id") IncomeSource getIncomeSource(long id);
+    @Query("SELECT * FROM income_sources WHERE name = :name AND currency = :currency") IncomeSource getIncomeSourceByName(String name, String currency);
+    @Insert long insertIncomeSource(IncomeSource value);
+    @Update void updateIncomeSource(IncomeSource value);
+
+    @Query("SELECT * FROM audit_log ORDER BY id DESC") List<AuditEntry> getAuditLog();
+    @Query("SELECT * FROM audit_log WHERE entityTable = :table AND entityId = :id ORDER BY id") List<AuditEntry> getAuditFor(String table, long id);
+    @Insert long insertAudit(AuditEntry value);
+}

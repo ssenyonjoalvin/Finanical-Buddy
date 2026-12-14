@@ -79,8 +79,9 @@ public final class SchemaV5 {
      */
     static void backfill(SupportSQLiteDatabase db) {
         long now = System.currentTimeMillis();
-        String moneyRows = "SELECT currency, date FROM income UNION ALL SELECT currency, date FROM ledger_transactions"
-                + " UNION ALL SELECT currency, date FROM debt_payments UNION ALL SELECT currency, date FROM savings_contributions";
+        // Only rows still without a wallet create one, so a restore of a v5 backup adds nothing.
+        String moneyRows = "SELECT currency, date FROM income WHERE accountId IS NULL UNION ALL SELECT currency, date FROM ledger_transactions WHERE accountId IS NULL"
+                + " UNION ALL SELECT currency, date FROM debt_payments WHERE accountId IS NULL UNION ALL SELECT currency, date FROM savings_contributions WHERE accountId IS NULL";
         // Cash for every currency used, opened on its first money movement; Mobile Money / Bank only where the
         // payment method already says so. A currency used only by a schedule opens on the schedule's next date.
         db.execSQL("INSERT OR IGNORE INTO accounts (clientReference, name, type, currency, openingDate, createdAt, updatedAt)"
@@ -88,13 +89,13 @@ public final class SchemaV5 {
                 + " FROM (" + moneyRows + ") GROUP BY currency");
         db.execSQL("INSERT OR IGNORE INTO accounts (clientReference, name, type, currency, openingDate, createdAt, updatedAt)"
                 + " SELECT 'v5:Cash:' || currency, 'Cash', 'CASH', currency, MIN(nextDate), " + now + ", " + now
-                + " FROM recurring_transactions GROUP BY currency");
+                + " FROM recurring_transactions WHERE accountId IS NULL GROUP BY currency");
         db.execSQL("INSERT OR IGNORE INTO accounts (clientReference, name, type, currency, openingDate, createdAt, updatedAt)"
                 + " SELECT 'v5:Mobile Money:' || currency, 'Mobile Money', 'MOBILE_MONEY', currency, MIN(date), " + now + ", " + now
-                + " FROM ledger_transactions WHERE paymentMethod = 'Mobile Money' GROUP BY currency");
+                + " FROM ledger_transactions WHERE paymentMethod = 'Mobile Money' AND accountId IS NULL GROUP BY currency");
         db.execSQL("INSERT OR IGNORE INTO accounts (clientReference, name, type, currency, openingDate, createdAt, updatedAt)"
                 + " SELECT 'v5:Bank:' || currency, 'Bank', 'BANK', currency, MIN(date), " + now + ", " + now
-                + " FROM ledger_transactions WHERE paymentMethod IN ('Bank transfer', 'Debit card') GROUP BY currency");
+                + " FROM ledger_transactions WHERE paymentMethod IN ('Bank transfer', 'Debit card') AND accountId IS NULL GROUP BY currency");
         db.execSQL("UPDATE ledger_transactions SET accountId = (SELECT a.id FROM accounts a WHERE a.currency = ledger_transactions.currency AND a.name ="
                 + " CASE WHEN paymentMethod = 'Mobile Money' THEN 'Mobile Money' WHEN paymentMethod IN ('Bank transfer', 'Debit card') THEN 'Bank' ELSE 'Cash' END)"
                 + " WHERE accountId IS NULL");

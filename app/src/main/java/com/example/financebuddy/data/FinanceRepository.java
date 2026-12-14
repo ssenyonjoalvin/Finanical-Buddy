@@ -200,6 +200,7 @@ public final class FinanceRepository {
                         income.source = schedule.name;
                         income.date = due.toString();
                         income.frequency = schedule.frequency;
+                        income.accountId = schedule.accountId;
                         if (dao.getIncomeByReference(reference) == null) saveIncome(income);
                     } else if ("EXPENSE".equals(schedule.type)) {
                         LedgerTransaction expense = new LedgerTransaction();
@@ -211,6 +212,7 @@ public final class FinanceRepository {
                         expense.description = schedule.name;
                         expense.date = due.toString();
                         expense.recurring = true;
+                        expense.accountId = schedule.accountId;
                         if (dao.getTransactionByReference(reference) == null) saveTransaction(expense);
                     } else throw new IllegalArgumentException("Unknown recurring entry type");
                     due = RecurrenceEngine.nextAfter(anchor, schedule.frequency, due);
@@ -254,10 +256,9 @@ public final class FinanceRepository {
         database.runInTransaction(() -> {
             validateBudgetRecord(income.budgetId, income.currency, income.date);
             income.updatedAt = System.currentTimeMillis();
-            if (income.id == 0) id[0] = dao.insertIncome(income);
+            if (income.id == 0) id[0] = LedgerWriter.insertIncome(database, income);
             else {
-                if (dao.getIncome(income.id) == null) throw new IllegalArgumentException("Income no longer exists");
-                dao.updateIncome(income);
+                LedgerWriter.updateIncome(database, income, "Edited");
                 id[0] = income.id;
             }
         });
@@ -302,29 +303,288 @@ public final class FinanceRepository {
                 if (category == null || expense.budgetId == null || category.budgetId != expense.budgetId)
                     throw new IllegalArgumentException("Choose a category from this budget");
             }
-            expense.updatedAt = System.currentTimeMillis();
-            if (expense.id == 0) id[0] = dao.insertTransaction(expense);
+            if (expense.id == 0) id[0] = LedgerWriter.insertExpense(database, expense);
             else {
                 if (dao.getTransaction(expense.id) == null) throw new IllegalArgumentException("Expense no longer exists");
+                if (dao.getTransferByFee(expense.id) != null) throw new IllegalArgumentException("This is a transfer fee. Void the transfer instead");
                 ScenarioActual linked = database.scenarioDao().actualForTransaction(expense.id);
                 if (linked != null) {
                     ScenarioItem item = database.scenarioDao().item(linked.itemId);
                     ScenarioPlan plan = database.scenarioDao().plan(item.scenarioId);
                     if (!plan.currency.equals(expense.currency)) throw new IllegalArgumentException("A scenario actual must keep its original currency");
                 }
-                dao.updateTransaction(expense);
+                LedgerWriter.updateExpense(database, expense, "Edited");
                 id[0] = expense.id;
             }
         });
         return id[0];
     }
-    public void deleteTransaction(LedgerTransaction expense) {
+    /**
+     * Void instead of delete: the expense stays in history with its reason and leaves every total. Expenses
+     * owned by a daily checklist or a transfer are corrected there, so their links stay consistent.
+     */
+    public void voidTransaction(long id, String reason) {
+        String why = requireReason(reason);
         database.runInTransaction(() -> {
-            if (database.dailyScenarioDao().linked(expense.id) != null)
-                throw new IllegalArgumentException("Correct or reset this expense in its daily checklist before deleting it");
-            dao.deleteTransaction(expense);
+            LedgerTransaction expense = dao.getTransaction(id);
+            if (expense == null) throw new IllegalArgumentException("Expense no longer exists");
+            if ("VOID".equals(expense.status)) return;
+            if (database.dailyScenarioDao().linked(id) != null)
+                throw new IllegalArgumentException("Correct or reset this expense in its daily checklist instead");
+            if (dao.getTransferByFee(id) != null) throw new IllegalArgumentException("This is a transfer fee. Void the transfer instead");
+            LedgerTransaction before = dao.getTransaction(id);
+            markVoid(expense, why);
+            dao.updateTransaction(expense);
+            LedgerWriter.audit(database, LedgerWriter.EXPENSES, id, "VOID", before, expense, why);
         });
     }
+
+    public void voidIncome(long id, String reason) {
+        String why = requireReason(reason);
+        database.runInTransaction(() -> {
+            Income income = dao.getIncome(id);
+            if (income == null) throw new IllegalArgumentException("Income no longer exists");
+            if ("VOID".equals(income.status)) return;
+            Income before = dao.getIncome(id);
+            income.status = "VOID"; income.voidedAt = System.currentTimeMillis(); income.voidReason = why; income.updatedAt = income.voidedAt;
+            dao.updateIncome(income);
+            LedgerWriter.audit(database, LedgerWriter.INCOME, id, "VOID", before, income, why);
+        });
+    }
+
+    private static void markVoid(LedgerTransaction t, String reason) {
+        t.status = "VOID"; t.voidedAt = System.currentTimeMillis(); t.voidReason = reason; t.updatedAt = t.voidedAt;
+    }
+
+    private static String requireReason(String reason) {
+        if (reason == null || reason.trim().isEmpty()) throw new IllegalArgumentException("Give a reason, for example \"entered twice\"");
+        return reason.trim();
+    }
+
+    // ---- Wallets, transfers, fee bands, income sources (v5) ------------------------------------------
+
+    public long saveAccount(Account account) {
+        if (account.name == null || account.name.trim().isEmpty()) throw new IllegalArgumentException("Wallet name is required");
+        validateCurrency(account.currency);
+        validateDate(account.openingDate);
+        if (!java.util.Arrays.asList(Account.CASH, Account.MOBILE_MONEY, Account.BANK, Account.SACCO, Account.OTHER).contains(account.type))
+            throw new IllegalArgumentException("Choose a wallet type");
+        account.name = account.name.trim();
+        account.provider = account.provider == null ? "" : account.provider.trim();
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            Account sameName = dao.getAccountByName(account.name, account.currency);
+            if (sameName != null && sameName.id != account.id) throw new IllegalArgumentException("You already have a " + account.currency + " wallet called " + account.name);
+            account.updatedAt = System.currentTimeMillis();
+            if (account.id == 0) { id[0] = dao.insertAccount(account); return; }
+            Account before = dao.getAccount(account.id);
+            if (before == null) throw new IllegalArgumentException("Wallet no longer exists");
+            if (!before.currency.equals(account.currency)) throw new IllegalArgumentException("A wallet's currency cannot change");
+            account.status = before.status; account.clientReference = before.clientReference; account.createdAt = before.createdAt;
+            dao.updateAccount(account);
+            LedgerWriter.audit(database, LedgerWriter.ACCOUNTS, account.id, "UPDATE", before, account, "Edited");
+            id[0] = account.id;
+        });
+        return id[0];
+    }
+
+    /** A wallet with history is archived (kept, takes no new entries); an unused one is deleted. */
+    public void archiveOrDeleteAccount(long accountId) {
+        database.runInTransaction(() -> {
+            Account account = dao.getAccount(accountId);
+            if (account == null) return;
+            if (dao.countAccountUsage(accountId) == 0) { dao.deleteAccount(account); return; }
+            Account before = dao.getAccount(accountId);
+            account.status = "ARCHIVED"; account.updatedAt = System.currentTimeMillis();
+            dao.updateAccount(account);
+            LedgerWriter.audit(database, LedgerWriter.ACCOUNTS, accountId, "ARCHIVE", before, account, "Archived by user");
+        });
+    }
+
+    public void restoreAccount(long accountId) {
+        database.runInTransaction(() -> {
+            Account account = dao.getAccount(accountId);
+            if (account == null || "ACTIVE".equals(account.status)) return;
+            Account before = dao.getAccount(accountId);
+            account.status = "ACTIVE"; account.updatedAt = System.currentTimeMillis();
+            dao.updateAccount(account);
+            LedgerWriter.audit(database, LedgerWriter.ACCOUNTS, accountId, "RESTORE", before, account, "Restored by user");
+        });
+    }
+
+    /**
+     * Moves money between two of the user's wallets. The transfer is neither income nor expense; a fee is a
+     * separate expense from the sending wallet. Transfer and fee commit together or not at all, and the same
+     * reference can never record twice.
+     */
+    public long recordTransfer(long fromAccountId, long toAccountId, long amountMinor, long feeMinor, String date, String notes, String clientReference) {
+        validateDate(date);
+        if (fromAccountId == toAccountId) throw new IllegalArgumentException("Choose two different wallets");
+        if (amountMinor <= 0) throw new IllegalArgumentException("Transfer amount must be positive");
+        if (feeMinor < 0) throw new IllegalArgumentException("Fee must not be negative");
+        if (clientReference == null || clientReference.trim().isEmpty()) throw new IllegalArgumentException("Financial event reference is required");
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            Transfer existing = dao.getTransferByReference(clientReference);
+            if (existing != null) { id[0] = existing.id; return; }
+            Account from = dao.getAccount(fromAccountId), to = dao.getAccount(toAccountId);
+            if (from == null || to == null) throw new IllegalArgumentException("Wallet no longer exists");
+            if (!"ACTIVE".equals(from.status) || !"ACTIVE".equals(to.status)) throw new IllegalArgumentException("Restore archived wallets before moving money");
+            if (!from.currency.equals(to.currency)) throw new IllegalArgumentException("Both wallets must use the same currency");
+            Transfer transfer = new Transfer();
+            transfer.clientReference = clientReference; transfer.fromAccountId = fromAccountId; transfer.toAccountId = toAccountId;
+            transfer.amountMinor = amountMinor; transfer.feeMinor = feeMinor; transfer.currency = from.currency; transfer.date = date;
+            transfer.notes = notes == null ? "" : notes.trim();
+            if (feeMinor > 0) {
+                LedgerTransaction fee = new LedgerTransaction();
+                fee.clientReference = "transfer-fee:" + clientReference; fee.accountId = fromAccountId; fee.amountMinor = feeMinor;
+                fee.currency = from.currency; fee.date = date; fee.description = "Transfer fee · " + from.name + " → " + to.name;
+                transfer.feeTransactionId = LedgerWriter.insertExpense(database, fee);
+            }
+            id[0] = dao.insertTransfer(transfer);
+        });
+        return id[0];
+    }
+
+    /** Voids the transfer and its fee together. */
+    public void voidTransfer(long transferId, String reason) {
+        String why = requireReason(reason);
+        database.runInTransaction(() -> {
+            Transfer transfer = dao.getTransfer(transferId);
+            if (transfer == null) throw new IllegalArgumentException("Transfer no longer exists");
+            if ("VOID".equals(transfer.status)) return;
+            Transfer before = dao.getTransfer(transferId);
+            transfer.status = "VOID"; transfer.voidedAt = System.currentTimeMillis(); transfer.voidReason = why; transfer.updatedAt = transfer.voidedAt;
+            dao.updateTransfer(transfer);
+            LedgerWriter.audit(database, LedgerWriter.TRANSFERS, transferId, "VOID", before, transfer, why);
+            if (transfer.feeTransactionId != null) {
+                LedgerTransaction fee = dao.getTransaction(transfer.feeTransactionId), feeBefore = dao.getTransaction(transfer.feeTransactionId);
+                if (fee != null && "POSTED".equals(fee.status)) {
+                    markVoid(fee, why);
+                    dao.updateTransaction(fee);
+                    LedgerWriter.audit(database, LedgerWriter.EXPENSES, fee.id, "VOID", feeBefore, fee, why);
+                }
+            }
+        });
+    }
+
+    public long saveFeeBand(MobileMoneyFeeBand band) {
+        if (band.provider == null || band.provider.trim().isEmpty()) throw new IllegalArgumentException("Provider is required");
+        validateCurrency(band.currency);
+        validateDate(band.effectiveFrom);
+        if (band.minAmountMinor < 0 || band.maxAmountMinor < band.minAmountMinor) throw new IllegalArgumentException("Check the band's from and to amounts");
+        if (band.feeMinor < 0) throw new IllegalArgumentException("Fee must not be negative");
+        band.provider = band.provider.trim();
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            for (MobileMoneyFeeBand other : dao.getFeeBands())
+                if (other.provider.equalsIgnoreCase(band.provider) && other.operation.equals(band.operation) && other.currency.equals(band.currency)
+                        && other.effectiveFrom.equals(band.effectiveFrom) && other.minAmountMinor <= band.maxAmountMinor && band.minAmountMinor <= other.maxAmountMinor)
+                    throw new IllegalArgumentException("This band overlaps an existing " + other.provider + " band");
+            id[0] = dao.insertFeeBand(band);
+        });
+        return id[0];
+    }
+
+    public void deleteFeeBand(MobileMoneyFeeBand band) { dao.deleteFeeBand(band); }
+
+    /** Expected range for an income source; 0 means "not set". Minimum ≤ typical ≤ maximum when set. */
+    public void saveIncomeSourceExpectations(long sourceId, String kind, long min, long typical, long max) {
+        if (min < 0 || typical < 0 || max < 0) throw new IllegalArgumentException("Amounts must not be negative");
+        if ((typical > 0 && min > typical) || (max > 0 && typical > max) || (max > 0 && min > max))
+            throw new IllegalArgumentException("Use minimum ≤ typical ≤ maximum");
+        database.runInTransaction(() -> {
+            IncomeSource source = dao.getIncomeSource(sourceId);
+            if (source == null) throw new IllegalArgumentException("Income source no longer exists");
+            source.kind = kind; source.expectedMinMinor = min; source.expectedTypicalMinor = typical; source.expectedMaxMinor = max;
+            source.updatedAt = System.currentTimeMillis();
+            dao.updateIncomeSource(source);
+        });
+    }
+
+    // ---- Plans and schedules: the only write path for the UI (no direct DAO calls) -----------------
+
+    public long saveBudget(Budget budget) {
+        if (budget.name == null || budget.name.trim().isEmpty()) throw new IllegalArgumentException("Budget name is required");
+        validateCurrency(budget.currency);
+        validateDate(budget.startDate); validateDate(budget.endDate);
+        if (budget.endDate.compareTo(budget.startDate) < 0) throw new IllegalArgumentException("Budget end must not be before its start");
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            budget.updatedAt = System.currentTimeMillis();
+            if (budget.id == 0) id[0] = dao.insertBudget(budget);
+            else {
+                Budget before = dao.getBudget(budget.id);
+                if (before == null) throw new IllegalArgumentException("Budget no longer exists");
+                if (!before.currency.equals(budget.currency)) throw new IllegalArgumentException("A budget's currency cannot change");
+                dao.updateBudget(budget); id[0] = budget.id;
+            }
+        });
+        return id[0];
+    }
+
+    public long saveCategory(BudgetCategory category) {
+        if (category.name == null || category.name.trim().isEmpty()) throw new IllegalArgumentException("Category name is required");
+        if (category.allocationPercentBasisPoints < 0 || category.allocationPercentBasisPoints > 10000 || category.limitMinor < 0)
+            throw new IllegalArgumentException("Check the category's allocation");
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            if (dao.getBudget(category.budgetId) == null) throw new IllegalArgumentException("Budget no longer exists");
+            category.updatedAt = System.currentTimeMillis();
+            if (category.id == 0) id[0] = dao.insertCategory(category);
+            else { dao.updateCategory(category); id[0] = category.id; }   // past expenses keep their categoryNameSnapshot
+        });
+        return id[0];
+    }
+
+    public long createGoal(SavingsGoal goal) {
+        if (goal.name == null || goal.name.trim().isEmpty() || goal.targetMinor <= 0) throw new IllegalArgumentException("Goal name and a positive target are required");
+        validateCurrency(goal.currency);
+        if (goal.currentMinor != 0) throw new IllegalArgumentException("Record savings as contributions so the balance has history");
+        final long[] id = new long[1];
+        database.runInTransaction(() -> id[0] = dao.insertGoal(goal));
+        return id[0];
+    }
+
+    public long createDebt(Debt debt) {
+        if (debt.creditor == null || debt.creditor.trim().isEmpty() || debt.originalMinor <= 0) throw new IllegalArgumentException("Creditor and a positive amount are required");
+        validateCurrency(debt.currency);
+        if (debt.outstandingMinor != debt.originalMinor) throw new IllegalArgumentException("A new debt starts fully outstanding; record repayments separately");
+        final long[] id = new long[1];
+        database.runInTransaction(() -> id[0] = dao.insertDebt(debt));
+        return id[0];
+    }
+
+    public long saveRecurring(RecurringTransaction schedule) {
+        if (schedule.name == null || schedule.name.trim().isEmpty() || schedule.amountMinor <= 0) throw new IllegalArgumentException("Name and a positive amount are required");
+        validateCurrency(schedule.currency);
+        validateDate(schedule.nextDate);
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            schedule.accountId = LedgerWriter.accountFor(database, schedule.accountId, schedule.currency);
+            schedule.updatedAt = System.currentTimeMillis();
+            if (schedule.id == 0) id[0] = dao.insertRecurringTransaction(schedule);
+            else { dao.updateRecurringTransaction(schedule); id[0] = schedule.id; }
+        });
+        return id[0];
+    }
+
+    /** A schedule only creates future entries, so removing it changes no history. */
+    public void deleteRecurring(RecurringTransaction schedule) { dao.deleteRecurringTransaction(schedule); }
+
+    public long saveReminder(FinancialReminder reminder) {
+        if (reminder.title == null || reminder.title.trim().isEmpty()) throw new IllegalArgumentException("Reminder title is required");
+        validateDate(reminder.dueDate);
+        final long[] id = new long[1];
+        database.runInTransaction(() -> {
+            reminder.updatedAt = System.currentTimeMillis();
+            if (reminder.id == 0) id[0] = dao.insertReminder(reminder);
+            else { dao.updateReminder(reminder); id[0] = reminder.id; }
+        });
+        return id[0];
+    }
+
+    public void deleteReminder(FinancialReminder reminder) { dao.deleteReminder(reminder); }
 
     private void validateBudgetRecord(Long budgetId, String currency, String date) {
         if (budgetId == null) return;
@@ -342,6 +602,11 @@ public final class FinanceRepository {
     }
 
     public void recordDebtPayment(long debtId, long amountMinor, String date, String notes, String clientReference) {
+        recordDebtPayment(debtId, amountMinor, date, notes, clientReference, null);
+    }
+
+    /** @param accountId wallet paid from; null = the Cash wallet of the debt's currency */
+    public void recordDebtPayment(long debtId, long amountMinor, String date, String notes, String clientReference, Long accountId) {
         validateDate(date);
         if (amountMinor <= 0) throw new IllegalArgumentException("Payment must be positive");
         database.runInTransaction(() -> {
@@ -359,6 +624,7 @@ public final class FinanceRepository {
             payment.currency = debt.currency;
             payment.date = date;
             payment.notes = notes == null ? "" : notes;
+            payment.accountId = LedgerWriter.accountFor(database, accountId, debt.currency);
             dao.insertDebtPayment(payment);
             debt.outstandingMinor = Math.subtractExact(debt.outstandingMinor, amountMinor);
             debt.status = debt.outstandingMinor == 0 ? "COMPLETED" : "ACTIVE";
@@ -373,6 +639,11 @@ public final class FinanceRepository {
     }
 
     public void recordSavingsContribution(long goalId, long signedAmountMinor, String date, String notes, String clientReference) {
+        recordSavingsContribution(goalId, signedAmountMinor, date, notes, clientReference, null);
+    }
+
+    /** @param accountId wallet the money leaves (or returns to, for a withdrawal); null = Cash */
+    public void recordSavingsContribution(long goalId, long signedAmountMinor, String date, String notes, String clientReference, Long accountId) {
         validateDate(date);
         if (signedAmountMinor == 0) throw new IllegalArgumentException("Contribution cannot be zero");
         database.runInTransaction(() -> {
@@ -390,6 +661,7 @@ public final class FinanceRepository {
             contribution.currency = goal.currency;
             contribution.date = date;
             contribution.notes = notes == null ? "" : notes;
+            contribution.accountId = LedgerWriter.accountFor(database, accountId, goal.currency);
             dao.insertContribution(contribution);
             goal.currentMinor = balance;
             goal.status = balance >= goal.targetMinor ? "COMPLETED" : "ACTIVE";

@@ -127,7 +127,7 @@ public final class ScenarioRepository {
             LedgerTransaction t = new LedgerTransaction();
             t.amountMinor = amount; t.currency = p.currency; t.date = date; t.description = i.name;
             t.notes = notes; t.clientReference = reference;
-            long transactionId = db.dao().insertTransaction(t);
+            long transactionId = LedgerWriter.insertExpense(db, t);
             ScenarioActual a = new ScenarioActual();
             a.itemId = i.id; a.transactionId = transactionId; a.estimatedMinor = expected;
             a.estimateType = type; a.category = i.category; a.itemName = i.name;

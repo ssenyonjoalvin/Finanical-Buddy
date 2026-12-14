@@ -47,8 +47,10 @@ public class ScenarioRepositoryTest {
         transaction.amountMinor = 15500;
         new FinanceRepository(db).saveTransaction(transaction);
         assertEquals(15500, db.dao().getTransaction(transaction.id).amountMinor);
-        db.dao().deleteTransaction(transaction);
-        assertTrue(repository.dao.actuals().isEmpty());
+        new FinanceRepository(db).voidTransaction(transaction.id, "Recorded by mistake");
+        assertTrue(db.dao().getTransactions().isEmpty());                 // out of every total
+        assertEquals("VOID", db.dao().getTransaction(transaction.id).status);
+        assertEquals(1, repository.dao.actuals().size());                 // the link stays as history
     }
     @Test public void changedEstimateRejectsPostingWithoutPartialLedgerWrites() {
         item.realisticMinor = 15000; repository.saveItem(item);

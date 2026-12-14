@@ -120,7 +120,7 @@ public class DailyScenarioRepositoryTest {
     @Test public void linkedPaymentCannotBeEditedOrDeletedOutsideTheChecklist() {
         outcome(item(), "PAID_AS_PLANNED", 2000, null, false); LedgerTransaction t = db.dao().getTransactions().get(0);
         FinanceRepository finance = new FinanceRepository(db);
-        try { finance.deleteTransaction(t); fail(); } catch (IllegalArgumentException expected) { }
+        try { finance.voidTransaction(t.id, "Entered twice"); fail(); } catch (IllegalArgumentException expected) { }
         t.amountMinor = 3000;
         try { finance.saveTransaction(t); fail(); } catch (IllegalArgumentException expected) { }
         assertEquals(2000, db.dao().getTransaction(t.id).amountMinor); assertEquals(2000, daily.dao.record(item().id).actualMinor);

@@ -116,11 +116,11 @@ public final class DailyScenarioRepository {
                             Budget budget = db.dao().getBudget(target.budgetId);
                             if (budget == null || !budget.status.equals("ACTIVE")) throw new IllegalArgumentException("Restore the linked budget before changing its payment");
                         }
-                        target.amountMinor = actual; target.updatedAt = System.currentTimeMillis(); db.dao().updateTransaction(target);
+                        target.amountMinor = actual; LedgerWriter.updateExpense(db, target, "Daily checklist outcome");
                     }
                     targetId = target.id; owns = same && record.ownsTransaction;
                 } else if (old != null && record.ownsTransaction) {
-                    old.amountMinor = actual; old.notes = explanation; old.updatedAt = System.currentTimeMillis(); db.dao().updateTransaction(old);
+                    old.amountMinor = actual; old.notes = explanation; LedgerWriter.updateExpense(db, old, "Daily checklist outcome");
                     targetId = old.id; owns = true;
                 } else {
                     boolean possibleDuplicate = old != null;
@@ -130,14 +130,19 @@ public final class DailyScenarioRepository {
                     LedgerTransaction target = new LedgerTransaction(); target.date = session.date; target.currency = session.currency;
                     target.description = item.name; target.amountMinor = actual; target.notes = explanation;
                     target.clientReference = "daily:" + item.id + ":" + UUID.randomUUID();
-                    targetId = db.dao().insertTransaction(target); owns = true;
+                    targetId = LedgerWriter.insertExpense(db, target); owns = true;
                 }
             } else if (existingTransactionId != null) throw new IllegalArgumentException("Zero or pending outcomes cannot link a monetary transaction");
             Long previousId = record.transactionId; boolean deletePrevious = record.ownsTransaction && previousId != null && !Objects.equals(previousId, targetId);
             record.transactionId = targetId; record.ownsTransaction = owns; record.status = status; record.actualMinor = actual;
             record.explanation = explanation.trim(); record.customOutcome = custom.trim(); record.alternativeTransport = alternativeTransport; record.version++;
             dao.updateRecord(record);
-            if (deletePrevious && old != null) db.dao().deleteTransaction(old);
+            if (deletePrevious && old != null && "POSTED".equals(old.status)) { // void, not delete: the payment stays in history
+                LedgerTransaction voidedBefore = db.dao().getTransaction(old.id);
+                old.status = "VOID"; old.voidedAt = System.currentTimeMillis(); old.voidReason = "Daily checklist outcome changed"; old.updatedAt = old.voidedAt;
+                db.dao().updateTransaction(old);
+                LedgerWriter.audit(db, LedgerWriter.EXPENSES, old.id, "VOID", voidedBefore, old, old.voidReason);
+            }
             audit(item.sessionId, item.id, "OUTCOME", before, itemSnapshot(item), explanation);
         });
     }

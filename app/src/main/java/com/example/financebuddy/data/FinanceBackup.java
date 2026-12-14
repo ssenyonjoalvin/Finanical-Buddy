@@ -11,7 +11,7 @@ import java.util.*;
 final class FinanceBackup {
     private FinanceBackup() {}
     /** Format written by this version. Bump it in the same release as any schema (column) change. */
-    static final int CURRENT_FORMAT = 4;
+    static final int CURRENT_FORMAT = 5;
     /** Restore reads the whole file into memory, so export refuses anything restore could not read back. */
     static final int MAX_BACKUP_CHARS = 20 * 1024 * 1024;
     /**
@@ -24,6 +24,11 @@ final class FinanceBackup {
     static {
         FIELD_INTRODUCED_IN.put("RecurringTransaction.anchorDate", 4); // schema v4: recurrence anchors
         FIELD_INTRODUCED_IN.put("FinancialReminder.anchorDate", 4);
+        // schema v5: wallets, income sources, void, category snapshots, scenario item keys
+        for (String field : new String[]{"LedgerTransaction.accountId", "LedgerTransaction.categoryNameSnapshot", "LedgerTransaction.voidedAt",
+                "LedgerTransaction.voidReason", "Income.accountId", "Income.incomeSourceId", "Income.status", "Income.voidedAt", "Income.voidReason",
+                "DebtPayment.accountId", "SavingsContribution.accountId", "RecurringTransaction.accountId", "ScenarioItem.itemKey", "ScenarioItem.byMonthDay"})
+            FIELD_INTRODUCED_IN.put(field, 5);
     }
 
     static String exportData(FinanceDatabase database) {
@@ -37,10 +42,10 @@ final class FinanceBackup {
                 root.put("Users", encode(dao.getUsers()));
                 root.put("Budgets", encode(dao.getBudgets()));
                 root.put("Categories", encode(dao.getCategories()));
-                root.put("Income", encode(dao.getIncome()));
+                root.put("Income", encode(dao.getAllIncome()));
                 root.put("Debts", encode(dao.getDebts()));
                 root.put("Goals", encode(dao.getGoals()));
-                root.put("Transactions", encode(dao.getTransactions()));
+                root.put("Transactions", encode(dao.getAllTransactions()));
                 root.put("DebtPayments", encode(dao.getDebtPayments()));
                 root.put("Contributions", encode(dao.getContributions()));
                 root.put("RecurringTransactions", encode(dao.getRecurringTransactions()));
@@ -53,6 +58,11 @@ final class FinanceBackup {
                 root.put("DailyItems", encode(database.dailyScenarioDao().items()));
                 root.put("DailyRecords", encode(database.dailyScenarioDao().records()));
                 root.put("DailyHistory", encode(database.dailyScenarioDao().history()));
+                root.put("Accounts", encode(dao.getAccounts()));
+                root.put("Transfers", encode(dao.getTransfers()));
+                root.put("FeeBands", encode(dao.getFeeBands()));
+                root.put("IncomeSources", encode(dao.getIncomeSources()));
+                root.put("AuditLog", encode(dao.getAuditLog()));
                 output[0] = root.toString(); // compact: indentation added ~30 % to the file size
             } catch (Exception error) { throw new IllegalArgumentException("Unable to create backup", error); }
         });
@@ -88,6 +98,28 @@ final class FinanceBackup {
             List<DailyScenarioItem> dailyItems = decode(version < 3 ? new JSONArray() : root.getJSONArray("DailyItems"), DailyScenarioItem.class, version);
             List<ActualExpenseRecord> dailyRecords = decode(version < 3 ? new JSONArray() : root.getJSONArray("DailyRecords"), ActualExpenseRecord.class, version);
             List<ExpenseAdjustmentHistory> dailyHistory = decode(version < 3 ? new JSONArray() : root.getJSONArray("DailyHistory"), ExpenseAdjustmentHistory.class, version);
+            List<Account> accounts = decode(version < 5 ? new JSONArray() : root.getJSONArray("Accounts"), Account.class, version);
+            List<Transfer> transfers = decode(version < 5 ? new JSONArray() : root.getJSONArray("Transfers"), Transfer.class, version);
+            List<MobileMoneyFeeBand> feeBands = decode(version < 5 ? new JSONArray() : root.getJSONArray("FeeBands"), MobileMoneyFeeBand.class, version);
+            List<IncomeSource> incomeSources = decode(version < 5 ? new JSONArray() : root.getJSONArray("IncomeSources"), IncomeSource.class, version);
+            List<AuditEntry> auditLog = decode(version < 5 ? new JSONArray() : root.getJSONArray("AuditLog"), AuditEntry.class, version);
+            Map<Long, Account> accountMap = new HashMap<>();
+            Set<String> accountNames = new HashSet<>();
+            for (Account account : accounts) {
+                if (account.name.trim().isEmpty() || !accountNames.add(account.name + "|" + account.currency)) throw new IllegalArgumentException("Invalid or duplicate wallet");
+                requireChoice(account.type, Account.CASH, Account.MOBILE_MONEY, Account.BANK, Account.SACCO, Account.OTHER);
+                requireChoice(account.status, "ACTIVE", "ARCHIVED");
+                accountMap.put(account.id, account);
+            }
+            Map<Long, IncomeSource> sourceMap = new HashMap<>();
+            for (IncomeSource source : incomeSources) {
+                if (source.name.trim().isEmpty() || source.expectedMinMinor < 0 || source.expectedTypicalMinor < 0 || source.expectedMaxMinor < 0)
+                    throw new IllegalArgumentException("Invalid income source");
+                validateAccount(source.accountId, source.currency, accountMap);
+                sourceMap.put(source.id, source);
+            }
+            for (MobileMoneyFeeBand band : feeBands)
+                if (band.minAmountMinor < 0 || band.maxAmountMinor < band.minAmountMinor || band.feeMinor < 0) throw new IllegalArgumentException("Invalid mobile money fee band");
             Map<Long, ScenarioPlan> scenarioMap = new HashMap<>();
             for (ScenarioPlan plan : scenarioPlans) { ScenarioRepository.validatePlan(plan); scenarioMap.put(plan.id, plan); }
             Map<Long, ScenarioItem> itemMap = new HashMap<>();
@@ -187,22 +219,49 @@ final class FinanceBackup {
                         throw new IllegalArgumentException("Expense category belongs to another budget");
                 }
             }
-            for (Income item : income) validateBudgetCurrency(item.budgetId, item.currency, budgetMap);
+            for (LedgerTransaction item : transactions) {
+                validateAccount(item.accountId, item.currency, accountMap);
+                requireChoice(item.status, "POSTED", "VOID");
+            }
+            for (Income item : income) {
+                validateBudgetCurrency(item.budgetId, item.currency, budgetMap);
+                validateAccount(item.accountId, item.currency, accountMap);
+                requireChoice(item.status, "POSTED", "VOID");
+                if (item.incomeSourceId != null && (!sourceMap.containsKey(item.incomeSourceId) || !sourceMap.get(item.incomeSourceId).currency.equals(item.currency)))
+                    throw new IllegalArgumentException("Income source does not match income");
+            }
+            Set<Long> feeRows = new HashSet<>();
+            for (Transfer item : transfers) {
+                Account from = accountMap.get(item.fromAccountId), to = accountMap.get(item.toAccountId);
+                if (from == null || to == null || item.fromAccountId == item.toAccountId || !from.currency.equals(item.currency)
+                        || !to.currency.equals(item.currency) || item.amountMinor <= 0 || item.feeMinor < 0) throw new IllegalArgumentException("Invalid transfer");
+                requireChoice(item.status, "POSTED", "VOID");
+                FinanceRepository.validateDate(item.date);
+                if ((item.feeMinor > 0) != (item.feeTransactionId != null)) throw new IllegalArgumentException("Transfer fee link does not match its fee");
+                if (item.feeTransactionId != null) {
+                    LedgerTransaction fee = ledgerMap.get(item.feeTransactionId);
+                    if (fee == null || !feeRows.add(fee.id) || fee.amountMinor != item.feeMinor || !fee.currency.equals(item.currency)
+                            || !Objects.equals(fee.accountId, item.fromAccountId)) throw new IllegalArgumentException("Invalid transfer fee");
+                }
+            }
             for (Debt item : debts) validateBudgetCurrency(item.budgetId, item.currency, budgetMap);
             for (SavingsGoal item : goals) validateBudgetCurrency(item.budgetId, item.currency, budgetMap);
             for (DebtPayment item : debtpayments) {
+                validateAccount(item.accountId, item.currency, accountMap);
                 Debt parent = debtMap.get(item.debtId);
                 if (parent == null || !parent.currency.equals(item.currency))
                     throw new IllegalArgumentException("Debt payment currency does not match debt");
                 validateBudgetCurrency(item.budgetId, item.currency, budgetMap);
             }
             for (SavingsContribution item : contributions) {
+                validateAccount(item.accountId, item.currency, accountMap);
                 SavingsGoal parent = goalMap.get(item.goalId);
                 if (parent == null || !parent.currency.equals(item.currency))
                     throw new IllegalArgumentException("Savings currency does not match goal");
                 validateBudgetCurrency(item.budgetId, item.currency, budgetMap);
             }
             for (RecurringTransaction item : recurringtransactions) {
+                validateAccount(item.accountId, item.currency, accountMap);
                 if (item.name.trim().isEmpty() || item.amountMinor <= 0)
                     throw new IllegalArgumentException("Recurring transactions require a name and positive amount");
                 requireChoice(item.type, "INCOME", "EXPENSE");
@@ -239,6 +298,8 @@ final class FinanceBackup {
             }
             database.runInTransaction(() -> {
                 FinanceDao dao = database.dao();
+                androidx.sqlite.db.SupportSQLiteDatabase sql = database.getOpenHelper().getWritableDatabase();
+                for (String table : new String[]{"audit_log", "transfers", "mobile_money_fee_bands"}) sql.execSQL("DELETE FROM " + table);
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM expense_adjustment_history");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM actual_expense_records");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM daily_scenario_items");
@@ -258,6 +319,11 @@ final class FinanceBackup {
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM budget_categories");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM budgets");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM users");
+                sql.execSQL("DELETE FROM income_sources");
+                sql.execSQL("DELETE FROM accounts");
+                for (Account item : accounts) dao.insertAccount(item);
+                for (IncomeSource item : incomeSources) dao.insertIncomeSource(item);
+                for (MobileMoneyFeeBand item : feeBands) dao.insertFeeBand(item);
                 for (User item : users) dao.insertUser(item);
                 for (Budget item : budgets) dao.insertBudget(item);
                 for (BudgetCategory item : categories) dao.insertCategory(item);
@@ -277,6 +343,11 @@ final class FinanceBackup {
                 for (DailyScenarioItem item : dailyItems) database.dailyScenarioDao().insertItem(item);
                 for (ActualExpenseRecord item : dailyRecords) database.dailyScenarioDao().insertRecord(item);
                 for (ExpenseAdjustmentHistory item : dailyHistory) database.dailyScenarioDao().insertHistory(item);
+                for (Transfer item : transfers) dao.insertTransfer(item);
+                for (AuditEntry item : auditLog) dao.insertAudit(item);
+                // Older backups get wallets, snapshots, sources and item keys exactly as the v5 migration gives them.
+                SchemaV5.backfill(sql);
+                SchemaV5.assertForeignKeys(sql);
             });
         } catch (RuntimeException error) { throw error; }
         catch (Exception error) { throw new IllegalArgumentException("Backup is invalid; existing records were preserved", error); }
@@ -288,6 +359,12 @@ final class FinanceBackup {
             if (budget == null || !budget.currency.equals(currency))
                 throw new IllegalArgumentException("Record currency does not match budget");
         }
+    }
+
+    private static void validateAccount(Long accountId, String currency, Map<Long, Account> accounts) {
+        if (accountId == null) return;
+        Account account = accounts.get(accountId);
+        if (account == null || !account.currency.equals(currency)) throw new IllegalArgumentException("Record wallet does not match its currency");
     }
 
     private static void requireChoice(String value, String... choices) {
