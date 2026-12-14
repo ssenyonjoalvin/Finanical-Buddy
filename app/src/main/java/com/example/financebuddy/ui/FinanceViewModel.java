@@ -39,6 +39,8 @@ public class FinanceViewModel extends AndroidViewModel {
         state.addSource(repository.dao.observeIncomeSources(), value -> { current.incomeSources = value; state.setValue(current); });
         state.addSource(repository.dao.observeVoidedTransactions(), value -> { current.voidedTransactions = value; state.setValue(current); });
         state.addSource(repository.dao.observeVoidedIncome(), value -> { current.voidedIncome = value; state.setValue(current); });
+        state.addSource(repository.dao.observeDebtTerms(), value -> { current.debtTerms = value; state.setValue(current); });
+        state.addSource(repository.dao.observeInstallments(), value -> { current.installments = value; state.setValue(current); });
     }
     public static class State {
         public List<Budget> budgets = new ArrayList<>();
@@ -58,5 +60,7 @@ public class FinanceViewModel extends AndroidViewModel {
         /** Kept for history only; never part of a total. */
         public List<LedgerTransaction> voidedTransactions = new ArrayList<>();
         public List<Income> voidedIncome = new ArrayList<>();
+        public List<DebtTerms> debtTerms = new ArrayList<>();
+        public List<DebtInstallment> installments = new ArrayList<>();
     }
 }

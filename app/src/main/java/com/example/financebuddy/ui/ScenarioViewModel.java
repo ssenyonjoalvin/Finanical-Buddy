@@ -15,6 +15,8 @@ public class ScenarioViewModel extends AndroidViewModel {
     public final MutableLiveData<String> message = new MutableLiveData<>();
     public List<ScenarioPlan> plans = new ArrayList<>();
     public List<ScenarioItem> items = new ArrayList<>();
+    public List<ScenarioIncome> incomes = new ArrayList<>();
+    public List<IncomeSource> incomeSources = new ArrayList<>();
     public List<ScenarioRevision> revisions = new ArrayList<>();
     public List<ScenarioActual> actuals = new ArrayList<>();
     public List<LedgerTransaction> transactions = new ArrayList<>();
@@ -28,6 +30,8 @@ public class ScenarioViewModel extends AndroidViewModel {
         super(application); finance = FinanceRepository.getInstance(application); repository = finance.scenarios(); dailyRepository = finance.dailyScenarios();
         changes.addSource(repository.dao.observePlans(), v -> { plans = v; changed(); });
         changes.addSource(repository.dao.observeItems(), v -> { items = v; changed(); });
+        changes.addSource(repository.dao.observeIncomes(), v -> { incomes = v; changed(); });
+        changes.addSource(finance.dao.observeIncomeSources(), v -> { incomeSources = v; changed(); });
         changes.addSource(repository.dao.observeRevisions(), v -> { revisions = v; changed(); });
         changes.addSource(repository.dao.observeActuals(), v -> { actuals = v; changed(); });
         changes.addSource(finance.dao.observeTransactions(), v -> { transactions = v; changed(); });
@@ -54,6 +58,11 @@ public class ScenarioViewModel extends AndroidViewModel {
             try { action.run(); message.postValue("Saved"); }
             catch (Exception error) { message.postValue(error.getMessage() == null ? "Unable to save changes" : error.getMessage()); }
         });
+    }
+    public List<ScenarioIncome> incomes(long id) {
+        List<ScenarioIncome> result = new ArrayList<>();
+        for (ScenarioIncome line : incomes) if (line.scenarioId == id) result.add(line);
+        return result;
     }
     public List<ScenarioItem> items(long id) {
         List<ScenarioItem> result = new ArrayList<>();

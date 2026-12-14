@@ -91,6 +91,7 @@ public final class ScenarioScreen {
             categorySummary(body, p);
             actualSummary(body, p);
         } catch (RuntimeException error) { text(body, "Projection unavailable: " + error.getMessage(), 15); }
+        incomeSection(body, plan);
         button(body, "Edit scenario & schedule", () -> planForm(plan));
         if (!p.archived) button(body, "+ Add expense item", () -> itemForm(plan, null));
         button(body, "Refresh totals", () -> detail(plan));
@@ -118,6 +119,7 @@ public final class ScenarioScreen {
     }
     private void projections(LinearLayout body, ScenarioPlan p) {
         List<ScenarioItem> items = model.items(p.id);
+        List<ScenarioIncome> incomes = model.incomes(p.id);
         text(body, "Projections · as of " + asOf, 20);
         button(body, asOf.equals(LocalDate.now()) ? "Project from another date" : "Back to today", () -> {
             if (!asOf.equals(LocalDate.now())) { asOf = LocalDate.now(); detail(p); return; }
@@ -139,7 +141,7 @@ public final class ScenarioScreen {
         ScenarioEngine.Projection monthProjection = null, yearProjection = null;
         for (int n = 0; n < windows.size(); n++) {
             FinanceMath.DateRange w = windows.get(n);
-            ScenarioEngine.Projection pr = ScenarioRepository.project(p, items, w);
+            ScenarioEngine.Projection pr = ScenarioRepository.project(p, items, incomes, w);
             if (w == month) monthProjection = pr;
             if (w == year) yearProjection = pr;
             row(table, labels.get(n) + "\n" + w.start + (w.start.equals(w.end) ? "" : " – " + w.end), String.valueOf(pr.applicableDays),
@@ -147,13 +149,14 @@ public final class ScenarioScreen {
         }
         row(table, "Average month\n(this year ÷ 12)", "", money(ScenarioEngine.perMonth(yearProjection.totals[0], 12), p.currency),
                 money(ScenarioEngine.perMonth(yearProjection.totals[1], 12), p.currency), money(ScenarioEngine.perMonth(yearProjection.totals[2], 12), p.currency));
-        if (p.hasIncome) {
-            row(table, "Income left this month", "", money(ScenarioEngine.remaining(p.incomeMinor, monthProjection.totals[0]), p.currency),
-                    money(ScenarioEngine.remaining(p.incomeMinor, monthProjection.totals[1]), p.currency), money(ScenarioEngine.remaining(p.incomeMinor, monthProjection.totals[2]), p.currency));
-            LocalDate planStart = LocalDate.parse(p.startDate);
-            text(body, "Expected monthly income " + money(p.incomeMinor, p.currency) + " against spending for the whole of " + month.start.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) + " (" + month.start + " – " + month.end + "). This is a plan, not received income."
-                    + (month.contains(planStart) && planStart.isAfter(month.start) ? " The plan starts on " + planStart + ", so earlier days of this month have no planned spending." : ""), 13);
-        }
+        if (monthProjection.hasIncome) {
+            ScenarioEngine.Projection m = monthProjection, y = yearProjection;
+            row(table, "Income this month\n(highest · usual · lowest)", "", money(m.income[0], p.currency), money(m.income[1], p.currency), money(m.income[2], p.currency));
+            row(table, "Income left this month", "", money(m.net(0), p.currency), money(m.net(1), p.currency), money(m.net(2), p.currency));
+            row(table, "Income left this year", "", money(y.net(0), p.currency), money(y.net(1), p.currency), money(y.net(2), p.currency));
+            text(body, "Best pairs your highest income with best-case spending; worst pairs your lowest income with worst-case spending. "
+                    + "Lowest income with realistic spending leaves " + money(m.stress(), p.currency) + " this month. These are plans, not received income.", 13);
+        } else text(body, "Add income below to see what is left after spending.", 13);
         text(body, "Daily items repeat on every selected day (the monthly day limit applies to daily items only). Weekly items repeat every 7 days from their first day. Monthly items occur on the first selected day of each month. Once occurs on the first selected day. Custom repeats every N selected days.", 13);
     }
     private void categorySummary(LinearLayout body, ScenarioPlan p) {
@@ -224,13 +227,11 @@ public final class ScenarioScreen {
         for (int n = 0; n < 7; n++) { days[n] = new CheckBox(activity); days[n].setText(names[n]); days[n].setChecked(old == null || (old.weekdays & (1 << n)) != 0); form.body.addView(days[n]); }
         EditText cap = form.field("Applicable days per month · 0 = all; otherwise first N selected dates", old == null ? "0" : String.valueOf(old.monthlyDays), true);
         EditText dates = form.field("Optional custom dates · comma-separated YYYY-MM-DD", old == null ? "" : old.customDates, false);
-        EditText income = form.field("Expected monthly income · optional", old == null || !old.hasIncome ? "" : amount(old.incomeMinor, old.currency), true);
         form.show(old == null ? "Create scenario" : "Edit scenario", () -> {
             ScenarioPlan p = old == null ? new ScenarioPlan() : copy(old);
             p.name = required(name); p.currency = value(currency).toUpperCase(Locale.ROOT); p.startDate = LocalDate.parse(value(start)).toString();
             p.weekdays = 0; for (int n = 0; n < 7; n++) if (days[n].isChecked()) p.weekdays |= 1 << n;
             p.monthlyDays = Integer.parseInt(value(cap)); p.customDates = value(dates);
-            p.hasIncome = !value(income).isEmpty(); p.incomeMinor = p.hasIncome ? parse(income, p.currency) : 0;
             ScenarioRepository.validatePlan(p);
             model.write(() -> model.repository.savePlan(p));
         });
@@ -314,7 +315,8 @@ public final class ScenarioScreen {
         LocalDate defaultStart = monthStart.isBefore(planStart) ? planStart : monthStart;
         EditText start = form.field("Budget start · YYYY-MM-DD", defaultStart.toString(), false);
         EditText end = form.field("Budget end · YYYY-MM-DD", YearMonth.from(defaultStart).atEndOfMonth().toString(), false);
-        EditText income = form.field("Planned income for this budget · " + p.currency, p.hasIncome ? amount(p.incomeMinor, p.currency) : "", true);
+        ScenarioEngine.Projection planned = ScenarioRepository.project(p, model.items(p.id), model.incomes(p.id), new FinanceMath.DateRange(defaultStart, YearMonth.from(defaultStart).atEndOfMonth()));
+        EditText income = form.field("Planned income for this budget · " + p.currency, planned.hasIncome ? amount(planned.income[1], p.currency) : "", true);
         form.show("Propose budget", () -> {
             String selected = type.getSelectedItem().toString(); LocalDate from = LocalDate.parse(value(start)), to = LocalDate.parse(value(end));
             if (from.isBefore(LocalDate.parse(p.startDate)) || from.isAfter(to)) throw new IllegalArgumentException("Budget dates must be ordered and start on or after the scenario start");
@@ -362,7 +364,14 @@ public final class ScenarioScreen {
                 String[] dayNames = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
                 List<String> selectedDays = new ArrayList<>(); for (int d = 0; d < 7; d++) if ((saved.weekdays & (1 << d)) != 0) selectedDays.add(dayNames[d]);
                 List<ScenarioItem> savedItems = new ArrayList<>(); StringBuilder descriptions = new StringBuilder(saved.name + "\nFrom " + saved.startDate + " · " + saved.currency + "\nWeekdays: " + String.join(", ", selectedDays) + "\nMonthly day limit: " + (saved.monthlyDays == 0 ? "all selected days" : saved.monthlyDays) + "\nCustom dates: " + saved.customDates + "\n");
-                if (json.getBoolean("hasIncome")) descriptions.append("Expected income: ").append(money(json.getLong("incomeMinor"), saved.currency)).append('\n');
+                if (json.optBoolean("hasIncome")) descriptions.append("Expected income: ").append(money(json.getLong("incomeMinor"), saved.currency)).append('\n');
+                JSONArray savedIncomes = snapshot.optJSONArray("incomes");
+                if (savedIncomes != null) for (int n = 0; n < savedIncomes.length(); n++) {
+                    JSONObject line = savedIncomes.getJSONObject(n);
+                    descriptions.append("Income: ").append(line.getString("name")).append(" · ").append(line.getString("frequency")).append(" · ")
+                            .append(money(line.getLong("minMinor"), saved.currency)).append(" – ").append(money(line.getLong("typicalMinor"), saved.currency))
+                            .append(" – ").append(money(line.getLong("maxMinor"), saved.currency)).append('\n');
+                }
                 JSONArray items = snapshot.getJSONArray("items");
                 for (int n = 0; n < items.length(); n++) {
                     JSONObject item = items.getJSONObject(n); ScenarioItem i = new ScenarioItem();
@@ -378,6 +387,58 @@ public final class ScenarioScreen {
             } catch (Exception error) { text(body, "Version #" + revision.id + " could not be displayed.", 14); }
         }
         show("Estimate history · " + p.name, body);
+    }
+    private static final String[] INCOME_FREQUENCIES = {ScenarioIncome.MONTHLY, ScenarioIncome.WEEKLY, ScenarioIncome.DAILY};
+    private void incomeSection(LinearLayout body, ScenarioPlan p) {
+        text(body, "Income", 20);
+        List<ScenarioIncome> lines = model.incomes(p.id);
+        if (lines.isEmpty()) text(body, "No income yet. Add what you expect to receive: lowest, usual and highest amounts.", 14);
+        for (ScenarioIncome line : lines) {
+            String when = ScenarioIncome.MONTHLY.equals(line.frequency) ? "monthly on day " + line.byMonthDay
+                    : ScenarioIncome.WEEKLY.equals(line.frequency) ? "weekly" : "each planned day";
+            text(body, line.name + " · " + when + "\nLowest " + money(line.minMinor, p.currency) + " · usual " + money(line.typicalMinor, p.currency)
+                    + " · highest " + money(line.maxMinor, p.currency), 15);
+            if (!p.archived) {
+                LinearLayout row = new LinearLayout(activity); body.addView(row);
+                button(row, "Edit income", () -> incomeForm(p, line));
+                button(row, "Remove income", () -> confirm("Remove " + line.name + "?", "Only this plan changes. Your recorded income is not affected.",
+                        () -> model.write(() -> model.repository.removeIncome(line.id))));
+            }
+        }
+        if (p.archived) return;
+        button(body, "+ Add income", () -> incomeForm(p, null));
+        List<IncomeSource> sources = new ArrayList<>();
+        for (IncomeSource source : model.incomeSources) if (source.currency.equals(p.currency) && "ACTIVE".equals(source.status)) sources.add(source);
+        if (!sources.isEmpty()) button(body, "Copy from your income sources", () -> {
+            String[] names = new String[sources.size()];
+            for (int n = 0; n < names.length; n++) names[n] = sources.get(n).name;
+            new MaterialAlertDialogBuilder(activity).setTitle("Copy which income?").setItems(names, (d, which) -> {
+                try { incomeForm(p, model.repository.proposeFromSource(p.id, sources.get(which).id)); }
+                catch (RuntimeException error) { info("Cannot copy", error.getMessage()); }
+            }).show();
+        });
+    }
+    /** {@code old} may be an unsaved proposal (id 0) copied from a real income source. */
+    private void incomeForm(ScenarioPlan p, ScenarioIncome old) {
+        Form form = new Form();
+        EditText name = form.field("Income name, e.g. Salary or Boda earnings", old == null ? "" : old.name, false);
+        Spinner frequency = form.choice("How often", INCOME_FREQUENCIES, old == null ? ScenarioIncome.MONTHLY : old.frequency);
+        EditText day = form.field("Pay day for monthly income · 1–31 (31 = last day)", old == null ? "1" : String.valueOf(old.byMonthDay), true);
+        EditText min = form.field("Lowest amount · worst case", old == null ? "" : amount(old.minMinor, p.currency), true);
+        EditText typical = form.field("Usual amount · realistic case", old == null ? "" : amount(old.typicalMinor, p.currency), true);
+        EditText max = form.field("Highest amount · best case", old == null ? "" : amount(old.maxMinor, p.currency), true);
+        text(form.body, "Weekly income repeats every 7 days from the plan start. Daily income is paid on each planned day. This changes only the plan, never your recorded income.", 13);
+        form.show(old == null || old.id == 0 ? "Add income" : "Edit income", () -> {
+            ScenarioIncome line = new ScenarioIncome();
+            if (old != null) { line.id = old.id; line.incomeKey = old.incomeKey; line.incomeSourceId = old.incomeSourceId; line.position = old.position; line.createdAt = old.createdAt; }
+            line.scenarioId = p.id; line.name = required(name); line.frequency = frequency.getSelectedItem().toString();
+            line.byMonthDay = Integer.parseInt(value(day).isEmpty() ? "1" : value(day));
+            line.typicalMinor = parse(typical, p.currency);
+            line.minMinor = value(min).isEmpty() ? line.typicalMinor : parse(min, p.currency);
+            line.maxMinor = value(max).isEmpty() ? line.typicalMinor : parse(max, p.currency);
+            ScenarioRepository.validateIncome(line);
+            model.write(() -> model.repository.saveIncome(line));
+        });
     }
     private long total(ScenarioPlan p, String type, LocalDate from, LocalDate to) {
         return ScenarioRepository.project(p, model.items(p.id), new FinanceMath.DateRange(from, to)).total(type);

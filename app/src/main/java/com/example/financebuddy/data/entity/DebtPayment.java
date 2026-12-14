@@ -22,4 +22,7 @@ public class DebtPayment {
     @NonNull public String notes = "";
     /** Wallet the money moved through (v5). Null only for rows the repository has not yet assigned. */
     public Long accountId;
+    /** Split of {@link #amountMinor} (v6): principal reduces the balance, interest is the cost. Older rows: all principal. */
+    @androidx.room.ColumnInfo(defaultValue = "0") public long principalMinor;
+    @androidx.room.ColumnInfo(defaultValue = "0") public long interestMinor;
 }

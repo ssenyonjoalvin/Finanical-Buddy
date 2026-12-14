@@ -27,4 +27,19 @@ public interface ScenarioDao {
     @Update void updateItem(ScenarioItem value);
     @Insert long insertRevision(ScenarioRevision value);
     @Insert long insertActual(ScenarioActual value);
+
+    // v6: plan income lines, base/variant plans and saved what-if changes
+    @Query("SELECT * FROM scenario_incomes ORDER BY scenarioId, position, id") LiveData<List<ScenarioIncome>> observeIncomes();
+    @Query("SELECT * FROM scenario_incomes ORDER BY scenarioId, position, id") List<ScenarioIncome> incomes();
+    @Query("SELECT * FROM scenario_incomes WHERE scenarioId=:id ORDER BY position, id") List<ScenarioIncome> incomes(long id);
+    @Query("SELECT * FROM scenario_incomes WHERE id=:id") ScenarioIncome income(long id);
+    @Insert long insertIncome(ScenarioIncome value);
+    @Update void updateIncome(ScenarioIncome value);
+    @Delete void deleteIncome(ScenarioIncome value);
+    @Query("SELECT * FROM scenario_deltas ORDER BY scenarioId, position") LiveData<List<ScenarioDelta>> observeDeltas();
+    @Query("SELECT * FROM scenario_deltas ORDER BY scenarioId, position") List<ScenarioDelta> deltas();
+    @Query("SELECT * FROM scenario_deltas WHERE scenarioId=:id ORDER BY position") List<ScenarioDelta> deltas(long id);
+    @Insert long insertDelta(ScenarioDelta value);
+    @Query("DELETE FROM scenario_deltas WHERE scenarioId=:id") void deleteDeltas(long id);
+    @Query("SELECT * FROM scenario_plans WHERE baseScenarioId=:id ORDER BY id") List<ScenarioPlan> variants(long id);
 }

@@ -7,8 +7,10 @@ import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 @Entity(tableName = "budgets",
-        foreignKeys = {@ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL)},
-        indices = {@Index("userId")})
+        foreignKeys = {@ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL),
+                @ForeignKey(entity = ScenarioPlan.class, parentColumns = "id", childColumns = "sourceScenarioId", onDelete = ForeignKey.SET_NULL),
+                @ForeignKey(entity = ScenarioRevision.class, parentColumns = "id", childColumns = "sourceRevisionId", onDelete = ForeignKey.SET_NULL)},
+        indices = {@Index("userId"), @Index("sourceScenarioId"), @Index("sourceRevisionId")})
 public class Budget {
     @PrimaryKey(autoGenerate = true) public long id;
     public long createdAt = System.currentTimeMillis();
@@ -21,6 +23,10 @@ public class Budget {
     @NonNull public String startDate = "";
     @NonNull public String endDate = "";
     @NonNull public String status = "ACTIVE";
+    /** v6: the plan, plan version and case (BEST, REALISTIC, WORST) this budget was created from, for forecast vs actual. */
+    public Long sourceScenarioId;
+    public Long sourceRevisionId;
+    @NonNull @androidx.room.ColumnInfo(defaultValue = "") public String sourceCase = "";
     public long incomeMinor;
     public long savingsAllocationMinor;
     public long debtAllocationMinor;

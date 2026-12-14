@@ -30,6 +30,50 @@ public final class ScenarioEngine {
         public long amount(int caseIndex) { return amounts[caseIndex]; }
     }
 
+    /**
+     * An income line of a plan. Case pairing (spec §4): BEST uses max, REALISTIC typical, WORST min, so each case's
+     * net result pairs the matching income with the matching spending.
+     */
+    public static final class IncomeLine {
+        public final String key, name, frequency;
+        public final int byMonthDay;
+        private final long[] amounts;
+        public IncomeLine(String key, String name, String frequency, int byMonthDay, long min, long typical, long max) {
+            if (min < 0 || min > typical || typical > max) throw new IllegalArgumentException("Use 0 ≤ lowest ≤ usual ≤ highest income");
+            if (!"MONTHLY".equals(frequency) && !"WEEKLY".equals(frequency) && !"DAILY".equals(frequency)) throw new IllegalArgumentException("Income frequency");
+            if (byMonthDay < 1 || byMonthDay > 31) throw new IllegalArgumentException("Pay day must be 1–31");
+            this.key = key; this.name = name; this.frequency = frequency; this.byMonthDay = byMonthDay;
+            amounts = new long[]{max, typical, min};
+        }
+        /** Indexed like {@link #CASES}: BEST → max, REALISTIC → typical, WORST → min. */
+        public long amount(int caseIndex) { return amounts[caseIndex]; }
+    }
+
+    /**
+     * How many times an income line is paid in the window.
+     * MONTHLY: on {@code byMonthDay} of each month (31 → the month's last day). WEEKLY: every 7 days aligned to the plan
+     * start. DAILY: on the plan's planned days ({@code plannedDays}). Monthly and weekly pay do not depend on the plan
+     * start, so a whole month's income always faces a whole month's spending.
+     */
+    public static int paymentsIn(IncomeLine line, LocalDate planStart, DateRange window, int plannedDays) {
+        switch (line.frequency) {
+            case "DAILY": return plannedDays;
+            case "WEEKLY": {
+                long first = Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(planStart, window.start) + 6, 7);
+                long last = Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(planStart, window.end), 7);
+                return (int) Math.max(0, last - first + 1);
+            }
+            default: {
+                int count = 0;
+                for (java.time.YearMonth m = java.time.YearMonth.from(window.start); !m.isAfter(java.time.YearMonth.from(window.end)); m = m.plusMonths(1)) {
+                    LocalDate payday = m.atDay(Math.min(line.byMonthDay, m.lengthOfMonth()));
+                    if (!payday.isBefore(window.start) && !payday.isAfter(window.end)) count++;
+                }
+                return count;
+            }
+        }
+    }
+
     /** Totals of one scenario over one window, for each case. */
     public static final class Projection {
         public final String currency;
@@ -40,6 +84,16 @@ public final class ScenarioEngine {
         public final long[] totals = new long[3];
         /** Category → totals per case, in item order. */
         public final Map<String, long[]> byCategory = new LinkedHashMap<>();
+        /** Planned income per case (BEST = max, REALISTIC = typical, WORST = min). */
+        public final long[] income = new long[3];
+        /** Income line name → income per case, in line order. */
+        public final Map<String, long[]> incomeByLine = new LinkedHashMap<>();
+        /** Whether the plan has any income line at all (otherwise net results are not shown). */
+        public boolean hasIncome;
+        /** Income left after spending, per case: income[c] − totals[c]. */
+        public long net(int caseIndex) { return Math.subtractExact(income[caseIndex], totals[caseIndex]); }
+        /** The stress view (spec §4): lowest income against realistic spending. */
+        public long stress() { return Math.subtractExact(income[2], totals[1]); }
         Projection(String currency, DateRange window, int applicableDays) {
             this.currency = currency; this.window = window; this.applicableDays = applicableDays;
         }
@@ -61,6 +115,10 @@ public final class ScenarioEngine {
     }
 
     public static Projection project(String currency, ScenarioCalculations.Schedule schedule, List<Item> items, DateRange window) {
+        return project(currency, schedule, items, Collections.emptyList(), window);
+    }
+
+    public static Projection project(String currency, ScenarioCalculations.Schedule schedule, List<Item> items, List<IncomeLine> incomes, DateRange window) {
         Projection result = new Projection(currency, window,
                 ScenarioCalculations.occurrences(schedule, "DAILY", 1, window.start, window.end).size());
         Map<String, Integer> counts = new HashMap<>();   // items sharing a frequency share one date calculation
@@ -76,6 +134,16 @@ public final class ScenarioEngine {
                 long amount = ScenarioCalculations.project(item.amount(c), count);
                 result.totals[c] = Math.addExact(result.totals[c], amount);
                 category[c] = Math.addExact(category[c], amount);
+            }
+        }
+        result.hasIncome = !incomes.isEmpty();
+        for (IncomeLine line : incomes) {
+            int count = paymentsIn(line, schedule.start, window, result.applicableDays);
+            long[] byLine = result.incomeByLine.computeIfAbsent(line.name, k -> new long[3]);
+            for (int c = 0; c < 3; c++) {
+                long amount = Math.multiplyExact(line.amount(c), (long) count);
+                result.income[c] = Math.addExact(result.income[c], amount);
+                byLine[c] = Math.addExact(byLine[c], amount);
             }
         }
         return result;

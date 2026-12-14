@@ -27,7 +27,16 @@ public final class ScenarioRepository {
         if (p.name.trim().isEmpty()) throw new IllegalArgumentException("Scenario name is required");
         FinanceMath.precision(p.currency);
         if (p.incomeMinor < 0) throw new IllegalArgumentException("Income must not be negative");
+        if (p.bufferMinor < 0) throw new IllegalArgumentException("Money to keep aside must not be negative");
         schedule(p);
+    }
+    /** Plan income line: a name, a known frequency and 0 ≤ min ≤ typical ≤ max. */
+    public static void validateIncome(ScenarioIncome i) {
+        if (i.name.trim().isEmpty()) throw new IllegalArgumentException("Income name is required");
+        if (!Arrays.asList(ScenarioIncome.MONTHLY, ScenarioIncome.WEEKLY, ScenarioIncome.DAILY).contains(i.frequency) || i.byMonthDay < 1 || i.byMonthDay > 31)
+            throw new IllegalArgumentException("Check the income frequency and pay day (1–31)");
+        if (i.minMinor < 0 || i.minMinor > i.typicalMinor || i.typicalMinor > i.maxMinor)
+            throw new IllegalArgumentException("Use 0 ≤ lowest ≤ usual ≤ highest income");
     }
     public static void validateItem(ScenarioItem i) {
         if (i.name.trim().isEmpty() || i.category.trim().isEmpty()) throw new IllegalArgumentException("Expense name and category are required");
@@ -53,6 +62,15 @@ public final class ScenarioRepository {
     public static ScenarioEngine.Projection project(ScenarioPlan p, List<ScenarioItem> items, FinanceMath.DateRange window) {
         return ScenarioEngine.project(p.currency, schedule(p), engineItems(items), window);
     }
+    public static List<ScenarioEngine.IncomeLine> engineIncomes(List<ScenarioIncome> lines) {
+        List<ScenarioEngine.IncomeLine> result = new ArrayList<>();
+        for (ScenarioIncome l : lines) result.add(new ScenarioEngine.IncomeLine(l.incomeKey, l.name, l.frequency, l.byMonthDay, l.minMinor, l.typicalMinor, l.maxMinor));
+        return result;
+    }
+    /** Spending and income of a plan over one window; net results pair the cases (spec §4). */
+    public static ScenarioEngine.Projection project(ScenarioPlan p, List<ScenarioItem> items, List<ScenarioIncome> incomes, FinanceMath.DateRange window) {
+        return ScenarioEngine.project(p.currency, schedule(p), engineItems(items), engineIncomes(incomes), window);
+    }
     public static long projected(ScenarioPlan p, ScenarioItem i, String type, LocalDate from, LocalDate to) {
         return ScenarioCalculations.project(estimate(i, type), ScenarioCalculations.occurrences(schedule(p), i.frequency, i.customInterval, from, to).size());
     }
@@ -65,6 +83,7 @@ public final class ScenarioRepository {
                 if (!old.currency.equals(p.currency)) throw new IllegalArgumentException("Create a new scenario to change currency and preserve history");
             }
             p.updatedAt = System.currentTimeMillis();
+            p.hasIncome = false; p.incomeMinor = 0;   // before v6 only; income now lives in ScenarioIncome lines
             if (p.id == 0) p.id = dao.insertPlan(p); else dao.updatePlan(p);
             snapshot(p.id); id[0] = p.id;
         });
@@ -85,6 +104,64 @@ public final class ScenarioRepository {
             }
             snapshot(i.scenarioId);
         });
+    }
+    /** Adds or edits an income line of a plan (stage 3.1). */
+    public long saveIncome(ScenarioIncome line) {
+        line.name = line.name.trim();
+        validateIncome(line);
+        final long[] id = new long[1];
+        db.runInTransaction(() -> {
+            editablePlan(line.scenarioId);
+            if (line.incomeSourceId != null) {
+                IncomeSource source = db.dao().getIncomeSource(line.incomeSourceId);
+                if (source == null || !source.currency.equals(requiredPlan(line.scenarioId).currency)) throw new IllegalArgumentException("Income source does not match the plan currency");
+            }
+            line.updatedAt = System.currentTimeMillis();
+            if (line.id == 0) { line.position = dao.incomes(line.scenarioId).size(); id[0] = dao.insertIncome(line); }
+            else {
+                ScenarioIncome old = dao.income(line.id);
+                if (old == null || old.scenarioId != line.scenarioId) throw new IllegalArgumentException("Income line no longer exists");
+                line.incomeKey = old.incomeKey; line.createdAt = old.createdAt;   // what-if changes refer to the key
+                dao.updateIncome(line); id[0] = line.id;
+            }
+            snapshot(line.scenarioId);
+        });
+        return id[0];
+    }
+    public void removeIncome(long incomeId) {
+        db.runInTransaction(() -> {
+            ScenarioIncome line = dao.income(incomeId);
+            if (line == null) throw new IllegalArgumentException("Income line no longer exists");
+            editablePlan(line.scenarioId);
+            dao.deleteIncome(line);
+            List<ScenarioIncome> rest = dao.incomes(line.scenarioId);
+            for (int n = 0; n < rest.size(); n++) { rest.get(n).position = n; dao.updateIncome(rest.get(n)); }
+            snapshot(line.scenarioId);
+        });
+    }
+    /**
+     * Proposes a plan income line from a real income source: its expected min/typical/max when set, otherwise the
+     * lowest, average (half-up) and highest of its last three posted amounts. Returns an unsaved line for the form.
+     */
+    public ScenarioIncome proposeFromSource(long planId, long sourceId) {
+        ScenarioPlan p = requiredPlan(planId);
+        IncomeSource source = db.dao().getIncomeSource(sourceId);
+        if (source == null || !source.currency.equals(p.currency)) throw new IllegalArgumentException("Choose an income source in " + p.currency);
+        ScenarioIncome line = new ScenarioIncome(); line.scenarioId = planId; line.name = source.name; line.incomeSourceId = source.id;
+        if (source.expectedTypicalMinor > 0) {
+            line.minMinor = source.expectedMinMinor; line.typicalMinor = source.expectedTypicalMinor;
+            line.maxMinor = Math.max(source.expectedMaxMinor, source.expectedTypicalMinor);
+            return line;
+        }
+        List<Long> recent = new ArrayList<>();
+        List<Income> posted = new ArrayList<>(db.dao().getIncome());
+        posted.sort((a, b) -> b.date.compareTo(a.date));
+        for (Income i : posted) if (i.incomeSourceId != null && i.incomeSourceId == sourceId && recent.size() < 3) recent.add(i.amountMinor);
+        if (recent.isEmpty()) throw new IllegalArgumentException("Record income from " + source.name + " first, or enter the amounts yourself");
+        long sum = 0; for (long v : recent) sum = Math.addExact(sum, v);
+        line.minMinor = Collections.min(recent); line.maxMinor = Collections.max(recent);
+        line.typicalMinor = java.math.BigDecimal.valueOf(sum).divide(java.math.BigDecimal.valueOf(recent.size()), 0, java.math.RoundingMode.HALF_UP).longValueExact();
+        return line;
     }
     public void remove(long itemId) {
         db.runInTransaction(() -> {
@@ -148,6 +225,7 @@ public final class ScenarioRepository {
             long total = projection.total(type);
             if (income < total) throw new IllegalArgumentException("Planned income must cover category allocations (" + FinanceMath.formatMoney(total, p.currency) + ")");
             Budget budget = new Budget(); budget.name = p.name + " · " + type;
+            budget.sourceScenarioId = p.id; budget.sourceRevisionId = expectedRevision; budget.sourceCase = type;   // for forecast vs actual
             budget.description = "Scenario spending plan; estimates only. No transactions created.";
             budget.currency = p.currency; budget.startDate = from; budget.endDate = to;
             budget.period = "CUSTOM"; budget.incomeMinor = income;
@@ -175,6 +253,9 @@ public final class ScenarioRepository {
             JSONArray items = new JSONArray();
             for (ScenarioItem item : dao.activeItems(id)) items.put(encode(item));
             root.put("items", items);
+            JSONArray incomes = new JSONArray();
+            for (ScenarioIncome line : dao.incomes(id)) incomes.put(encode(line));
+            root.put("incomes", incomes);
             ScenarioRevision revision = new ScenarioRevision(); revision.scenarioId = id; revision.snapshot = root.toString();
             dao.insertRevision(revision);
         } catch (Exception error) { throw new IllegalArgumentException("Unable to preserve estimate history", error); }

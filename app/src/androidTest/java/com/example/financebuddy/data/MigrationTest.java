@@ -89,7 +89,7 @@ public class MigrationTest {
 
     // ---- v5: wallets, income sources, void, audit ----------------------------------------------------
     private static final androidx.room.migration.Migration[] ALL = {FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3,
-            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5};
+            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6};
 
     @Test public void migrate4To5CreatesWalletsAndKeepsEveryTotal() throws Exception {
         try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
@@ -120,6 +120,67 @@ public class MigrationTest {
             assertVersion2DataIntact(db);
             assertForeignKeysValid(db);
         }
+    }
+
+    // ---- v6: plan income lines, variants, loans, budget links ---------------------------------------
+
+    @Test public void migrate5To6TurnsPlanIncomeIntoALineAndRepaymentsIntoPrincipal() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
+        helper.runMigrationsAndValidate(DB, 4, true, FinanceDatabase.MIGRATION_3_4).close();
+        helper.runMigrationsAndValidate(DB, 5, true, SchemaV5.MIGRATION_4_5).close();   // a real v5 file
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 6, true, SchemaV6.MIGRATION_5_6)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            assertWalletBackfill(db);
+            assertPlanAndLoanBackfill(db);
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate1To6() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) { seedVersion1(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 6, true, ALL)) {
+            assertVersion1DataIntact(db);
+            assertWalletBackfill(db);
+            assertEquals(0, count(db, "scenario_incomes"));                       // no plans before v2
+            assertEquals(200000, longValue(db, "SELECT principalMinor FROM debt_payments WHERE id = 1"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate2To6() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 2)) { seedVersion1(db); seedVersion2(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 6, true,
+                FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            assertPlanAndLoanBackfill(db);
+            assertForeignKeysValid(db);
+        }
+    }
+
+    /** Running the v6 backfill twice (as a restore does after the migration) changes nothing. */
+    @Test public void v6BackfillIsIdempotent() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 2)) { seedVersion1(db); seedVersion2(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 6, true,
+                FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6)) {
+            SchemaV6.backfill(db);
+            assertPlanAndLoanBackfill(db);
+        }
+    }
+
+    private static void assertPlanAndLoanBackfill(SupportSQLiteDatabase db) {
+        assertEquals(1, count(db, "scenario_incomes"));
+        assertEquals("Expected income|MONTHLY|1|800000|800000|800000", text(db,
+                "SELECT name || '|' || frequency || '|' || byMonthDay || '|' || minMinor || '|' || typicalMinor || '|' || maxMinor FROM scenario_incomes WHERE scenarioId = 1"));
+        assertEquals(32, longValue(db, "SELECT length(incomeKey) FROM scenario_incomes"));
+        assertEquals(0, longValue(db, "SELECT hasIncome + incomeMinor FROM scenario_plans WHERE id = 1"));   // one source of truth
+        assertEquals("STANDALONE", text(db, "SELECT kind FROM scenario_plans WHERE id = 1"));
+        assertEquals(0, longValue(db, "SELECT COUNT(*) FROM scenario_plans WHERE baseScenarioId IS NOT NULL OR bufferMinor <> 0"));
+        assertEquals(200000, longValue(db, "SELECT principalMinor FROM debt_payments WHERE id = 1"));
+        assertEquals(0, longValue(db, "SELECT interestMinor FROM debt_payments WHERE id = 1"));
+        assertEquals(0, longValue(db, "SELECT COUNT(*) FROM budgets WHERE sourceScenarioId IS NOT NULL OR sourceCase <> ''"));
+        for (String table : new String[]{"scenario_deltas", "debt_terms", "debt_installments"}) assertEquals(table, 0, count(db, table));
     }
 
     /** An orphan row aborts the upgrade and leaves the v4 database exactly as it was. */

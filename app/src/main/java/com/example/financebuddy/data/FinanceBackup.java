@@ -11,7 +11,7 @@ import java.util.*;
 final class FinanceBackup {
     private FinanceBackup() {}
     /** Format written by this version. Bump it in the same release as any schema (column) change. */
-    static final int CURRENT_FORMAT = 5;
+    static final int CURRENT_FORMAT = 6;
     /** Restore reads the whole file into memory, so export refuses anything restore could not read back. */
     static final int MAX_BACKUP_CHARS = 20 * 1024 * 1024;
     /**
@@ -29,6 +29,10 @@ final class FinanceBackup {
                 "LedgerTransaction.voidReason", "Income.accountId", "Income.incomeSourceId", "Income.status", "Income.voidedAt", "Income.voidReason",
                 "DebtPayment.accountId", "SavingsContribution.accountId", "RecurringTransaction.accountId", "ScenarioItem.itemKey", "ScenarioItem.byMonthDay"})
             FIELD_INTRODUCED_IN.put(field, 5);
+        // schema v6: plan kinds and buffer, budget source link, repayment split
+        for (String field : new String[]{"ScenarioPlan.kind", "ScenarioPlan.baseScenarioId", "ScenarioPlan.bufferMinor", "Budget.sourceScenarioId",
+                "Budget.sourceRevisionId", "Budget.sourceCase", "DebtPayment.principalMinor", "DebtPayment.interestMinor"})
+            FIELD_INTRODUCED_IN.put(field, 6);
     }
 
     static String exportData(FinanceDatabase database) {
@@ -63,6 +67,10 @@ final class FinanceBackup {
                 root.put("FeeBands", encode(dao.getFeeBands()));
                 root.put("IncomeSources", encode(dao.getIncomeSources()));
                 root.put("AuditLog", encode(dao.getAuditLog()));
+                root.put("ScenarioIncomes", encode(database.scenarioDao().incomes()));
+                root.put("ScenarioDeltas", encode(database.scenarioDao().deltas()));
+                root.put("DebtTerms", encode(dao.getDebtTerms()));
+                root.put("DebtInstallments", encode(dao.getInstallments()));
                 output[0] = root.toString(); // compact: indentation added ~30 % to the file size
             } catch (Exception error) { throw new IllegalArgumentException("Unable to create backup", error); }
         });
@@ -103,6 +111,10 @@ final class FinanceBackup {
             List<MobileMoneyFeeBand> feeBands = decode(version < 5 ? new JSONArray() : root.getJSONArray("FeeBands"), MobileMoneyFeeBand.class, version);
             List<IncomeSource> incomeSources = decode(version < 5 ? new JSONArray() : root.getJSONArray("IncomeSources"), IncomeSource.class, version);
             List<AuditEntry> auditLog = decode(version < 5 ? new JSONArray() : root.getJSONArray("AuditLog"), AuditEntry.class, version);
+            List<ScenarioIncome> scenarioIncomes = decode(version < 6 ? new JSONArray() : root.getJSONArray("ScenarioIncomes"), ScenarioIncome.class, version);
+            List<ScenarioDelta> scenarioDeltas = decode(version < 6 ? new JSONArray() : root.getJSONArray("ScenarioDeltas"), ScenarioDelta.class, version);
+            List<DebtTerms> debtTerms = decode(version < 6 ? new JSONArray() : root.getJSONArray("DebtTerms"), DebtTerms.class, version);
+            List<DebtInstallment> installments = decode(version < 6 ? new JSONArray() : root.getJSONArray("DebtInstallments"), DebtInstallment.class, version);
             Map<Long, Account> accountMap = new HashMap<>();
             Set<String> accountNames = new HashSet<>();
             for (Account account : accounts) {
@@ -122,6 +134,26 @@ final class FinanceBackup {
                 if (band.minAmountMinor < 0 || band.maxAmountMinor < band.minAmountMinor || band.feeMinor < 0) throw new IllegalArgumentException("Invalid mobile money fee band");
             Map<Long, ScenarioPlan> scenarioMap = new HashMap<>();
             for (ScenarioPlan plan : scenarioPlans) { ScenarioRepository.validatePlan(plan); scenarioMap.put(plan.id, plan); }
+            for (ScenarioPlan plan : scenarioPlans) {
+                requireChoice(plan.kind, ScenarioPlan.STANDALONE, ScenarioPlan.BASE, ScenarioPlan.VARIANT);
+                ScenarioPlan base = plan.baseScenarioId == null ? null : scenarioMap.get(plan.baseScenarioId);
+                if (ScenarioPlan.VARIANT.equals(plan.kind) != (plan.baseScenarioId != null)
+                        || (plan.baseScenarioId != null && (base == null || !ScenarioPlan.BASE.equals(base.kind) || !base.currency.equals(plan.currency))))
+                    throw new IllegalArgumentException("Variant plan does not match its base");
+            }
+            Set<String> incomeKeys = new HashSet<>();
+            for (ScenarioIncome line : scenarioIncomes) {
+                ScenarioRepository.validateIncome(line);
+                if (!scenarioMap.containsKey(line.scenarioId) || !incomeKeys.add(line.incomeKey)) throw new IllegalArgumentException("Plan income has no parent or a duplicate key");
+                if (line.incomeSourceId != null && !sourceMap.containsKey(line.incomeSourceId)) throw new IllegalArgumentException("Plan income source is missing");
+            }
+            Set<String> deltaPositions = new HashSet<>();
+            for (ScenarioDelta delta : scenarioDeltas) {
+                ScenarioPlan owner = scenarioMap.get(delta.scenarioId);
+                if (owner == null || !ScenarioPlan.VARIANT.equals(owner.kind) || delta.type.isEmpty() || !deltaPositions.add(delta.scenarioId + "|" + delta.position))
+                    throw new IllegalArgumentException("Invalid what-if change");
+                new JSONObject(delta.payloadJson);
+            }
             Map<Long, ScenarioItem> itemMap = new HashMap<>();
             for (ScenarioItem item : scenarioItems) {
                 ScenarioRepository.validateItem(item);
@@ -192,6 +224,9 @@ final class FinanceBackup {
                 FinanceRepository.validateDate(budget.startDate);
                 FinanceRepository.validateDate(budget.endDate);
                 if (budget.endDate.compareTo(budget.startDate) < 0) throw new IllegalArgumentException("Invalid budget period");
+                requireChoice(budget.sourceCase, "", "BEST", "REALISTIC", "WORST");
+                if (budget.sourceScenarioId != null && !scenarioMap.containsKey(budget.sourceScenarioId)) throw new IllegalArgumentException("Budget plan link is missing");
+                if (budget.sourceRevisionId != null && scenarioRevisions.stream().noneMatch(r -> r.id == budget.sourceRevisionId)) throw new IllegalArgumentException("Budget plan version link is missing");
                 budgetMap.put(budget.id, budget);
             }
             Map<Long, BudgetCategory> categoryMap = new HashMap<>();
@@ -206,6 +241,23 @@ final class FinanceBackup {
                     throw new IllegalArgumentException("Invalid debt balance or rate");
                 debtMap.put(debt.id, debt);
             }
+            Set<Long> termDebts = new HashSet<>();
+            for (DebtTerms terms : debtTerms) {
+                if (!debtMap.containsKey(terms.debtId) || !termDebts.add(terms.debtId)) throw new IllegalArgumentException("Loan terms have no debt");
+                requireChoice(terms.method, DebtTerms.REDUCING, DebtTerms.FLAT, DebtTerms.FIXED_FEE);
+                requireChoice(terms.frequency, "MONTHLY", "WEEKLY");
+                if (terms.termCount <= 0 || terms.rateBasisPoints < 0 || terms.financeFeeMinor < 0 || terms.upfrontFeeMinor < 0) throw new IllegalArgumentException("Invalid loan terms");
+                FinanceRepository.validateDate(terms.firstDueDate);
+            }
+            Set<String> installmentNumbers = new HashSet<>();
+            for (DebtInstallment installment : installments) {
+                if (!termDebts.contains(installment.debtId) || !installmentNumbers.add(installment.debtId + "|" + installment.number) || installment.number < 1
+                        || installment.principalMinor < 0 || installment.interestMinor < 0 || installment.balanceAfterMinor < 0) throw new IllegalArgumentException("Invalid loan installment");
+                FinanceRepository.validateDate(installment.dueDate);
+            }
+            if (version >= 6) for (DebtPayment payment : debtpayments)
+                if (payment.principalMinor < 0 || payment.interestMinor < 0 || Math.addExact(payment.principalMinor, payment.interestMinor) != payment.amountMinor)
+                    throw new IllegalArgumentException("Repayment principal and interest do not add up");
             Map<Long, SavingsGoal> goalMap = new HashMap<>();
             for (SavingsGoal goal : goals) {
                 if (goal.targetMinor <= 0) throw new IllegalArgumentException("Savings target must be positive");
@@ -307,6 +359,7 @@ final class FinanceBackup {
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM scenario_actuals");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM scenario_revisions");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM scenario_items");
+                sql.execSQL("DELETE FROM scenario_plans WHERE baseScenarioId IS NOT NULL"); // variants before their base (RESTRICT)
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM scenario_plans");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM financial_reminders");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM recurring_transactions");
@@ -325,19 +378,26 @@ final class FinanceBackup {
                 for (IncomeSource item : incomeSources) dao.insertIncomeSource(item);
                 for (MobileMoneyFeeBand item : feeBands) dao.insertFeeBand(item);
                 for (User item : users) dao.insertUser(item);
+                // Plans and their versions before budgets (budgets link to them); a base before its variants.
+                List<ScenarioPlan> plansInOrder = new ArrayList<>(scenarioPlans);
+                plansInOrder.sort((a, b) -> Boolean.compare(a.baseScenarioId != null, b.baseScenarioId != null));
+                for (ScenarioPlan item : plansInOrder) database.scenarioDao().insertPlan(item);
+                for (ScenarioRevision item : scenarioRevisions) database.scenarioDao().insertRevision(item);
+                for (ScenarioIncome item : scenarioIncomes) database.scenarioDao().insertIncome(item);
+                for (ScenarioDelta item : scenarioDeltas) database.scenarioDao().insertDelta(item);
                 for (Budget item : budgets) dao.insertBudget(item);
                 for (BudgetCategory item : categories) dao.insertCategory(item);
                 for (Income item : income) dao.insertIncome(item);
                 for (Debt item : debts) dao.insertDebt(item);
+                for (DebtTerms item : debtTerms) dao.insertDebtTerms(item);
+                dao.insertInstallments(installments);
                 for (SavingsGoal item : goals) dao.insertGoal(item);
                 for (LedgerTransaction item : transactions) dao.insertTransaction(item);
                 for (DebtPayment item : debtpayments) dao.insertDebtPayment(item);
                 for (SavingsContribution item : contributions) dao.insertContribution(item);
                 for (RecurringTransaction item : recurringtransactions) dao.insertRecurringTransaction(item);
                 for (FinancialReminder item : reminders) dao.insertReminder(item);
-                for (ScenarioPlan item : scenarioPlans) database.scenarioDao().insertPlan(item);
                 for (ScenarioItem item : scenarioItems) database.scenarioDao().insertItem(item);
-                for (ScenarioRevision item : scenarioRevisions) database.scenarioDao().insertRevision(item);
                 for (ScenarioActual item : scenarioActuals) database.scenarioDao().insertActual(item);
                 for (DailyScenarioSession item : dailySessions) database.dailyScenarioDao().insertSession(item);
                 for (DailyScenarioItem item : dailyItems) database.dailyScenarioDao().insertItem(item);
@@ -347,6 +407,7 @@ final class FinanceBackup {
                 for (AuditEntry item : auditLog) dao.insertAudit(item);
                 // Older backups get wallets, snapshots, sources and item keys exactly as the v5 migration gives them.
                 SchemaV5.backfill(sql);
+                SchemaV6.backfill(sql);   // ... and income lines and repayment splits as the v6 migration gives them
                 SchemaV5.assertForeignKeys(sql);
             });
         } catch (RuntimeException error) { throw error; }

@@ -140,4 +140,17 @@ public interface FinanceDao {
     @Query("SELECT * FROM audit_log ORDER BY id DESC") List<AuditEntry> getAuditLog();
     @Query("SELECT * FROM audit_log WHERE entityTable = :table AND entityId = :id ORDER BY id") List<AuditEntry> getAuditFor(String table, long id);
     @Insert long insertAudit(AuditEntry value);
+
+    // v6: loan terms and installment schedules
+    @Query("SELECT * FROM debt_terms ORDER BY debtId") LiveData<List<DebtTerms>> observeDebtTerms();
+    @Query("SELECT * FROM debt_terms ORDER BY debtId") List<DebtTerms> getDebtTerms();
+    @Query("SELECT * FROM debt_terms WHERE debtId = :debtId") DebtTerms getDebtTerms(long debtId);
+    @Insert long insertDebtTerms(DebtTerms value);
+    @Update void updateDebtTerms(DebtTerms value);
+    @Query("SELECT * FROM debt_installments ORDER BY debtId, number") LiveData<List<DebtInstallment>> observeInstallments();
+    @Query("SELECT * FROM debt_installments ORDER BY debtId, number") List<DebtInstallment> getInstallments();
+    @Query("SELECT * FROM debt_installments WHERE debtId = :debtId ORDER BY number") List<DebtInstallment> getInstallments(long debtId);
+    @Insert void insertInstallments(List<DebtInstallment> values);
+    @Query("DELETE FROM debt_installments WHERE debtId = :debtId") void deleteInstallments(long debtId);
+    @Query("SELECT * FROM debt_payments WHERE debtId = :debtId ORDER BY date, id") List<DebtPayment> getDebtPayments(long debtId);
 }

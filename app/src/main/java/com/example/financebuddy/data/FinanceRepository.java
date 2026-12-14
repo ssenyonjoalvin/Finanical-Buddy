@@ -3,7 +3,10 @@ package com.example.financebuddy.data;
 import android.content.Context;
 import androidx.room.Room;
 import com.example.financebuddy.data.entity.*;
+import com.example.financebuddy.domain.AmortisationEngine;
 import com.example.financebuddy.domain.RecurrenceEngine;
+import java.util.ArrayList;
+import java.util.List;
 import java.time.LocalDate;
 import java.util.Currency;
 import java.util.concurrent.ExecutorService;
@@ -18,7 +21,7 @@ public final class FinanceRepository {
 
     public FinanceRepository(Context context) {
         database = Room.databaseBuilder(context.getApplicationContext(), FinanceDatabase.class,
-                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5).build();
+                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6).build();
         dao = database.dao();
     }
 
@@ -514,6 +517,39 @@ public final class FinanceRepository {
         });
     }
 
+    /**
+     * Sets a debt's loan terms and stores the installment schedule generated from them (stage 3.2). The schedule
+     * covers the original amount; earlier repayments keep their recorded split. Returns the schedule.
+     */
+    public AmortisationEngine.Schedule saveDebtTerms(DebtTerms terms) {
+        final AmortisationEngine.Schedule[] result = new AmortisationEngine.Schedule[1];
+        database.runInTransaction(() -> {
+            Debt debt = dao.getDebt(terms.debtId);
+            if (debt == null) throw new IllegalArgumentException("Debt no longer exists");
+            validateDate(terms.firstDueDate);
+            if (DebtTerms.FIXED_FEE.equals(terms.method)) { terms.termCount = 1; terms.rateBasisPoints = 0; }
+            else terms.financeFeeMinor = 0;
+            result[0] = AmortisationEngine.schedule(new AmortisationEngine.Terms(terms.method, debt.originalMinor, terms.rateBasisPoints, terms.termCount,
+                    terms.frequency, LocalDate.parse(terms.firstDueDate), terms.financeFeeMinor, terms.upfrontFeeMinor));
+            DebtTerms existing = dao.getDebtTerms(terms.debtId);
+            terms.updatedAt = System.currentTimeMillis();
+            if (existing == null) { terms.id = 0; dao.insertDebtTerms(terms); }
+            else { terms.id = existing.id; terms.createdAt = existing.createdAt; dao.updateDebtTerms(terms); }
+            dao.deleteInstallments(terms.debtId);
+            List<DebtInstallment> rows = new ArrayList<>();
+            for (AmortisationEngine.Installment i : result[0].installments) {
+                DebtInstallment row = new DebtInstallment(); row.debtId = terms.debtId; row.number = i.number; row.dueDate = i.due.toString();
+                row.principalMinor = i.principal; row.interestMinor = i.interest; row.balanceAfterMinor = i.balanceAfter; rows.add(row);
+            }
+            dao.insertInstallments(rows);
+            if (debt.minimumPaymentMinor == 0 && !rows.isEmpty()) {   // a sensible default for the debt card and strategies
+                debt.minimumPaymentMinor = result[0].installments.get(0).total(); debt.frequency = terms.frequency; debt.updatedAt = terms.updatedAt;
+                dao.updateDebt(debt);
+            }
+        });
+        return result[0];
+    }
+
     // ---- Plans and schedules: the only write path for the UI (no direct DAO calls) -----------------
 
     public long saveBudget(Budget budget) {
@@ -624,9 +660,24 @@ public final class FinanceRepository {
         database.runInTransaction(() -> {
             Debt debt = dao.getDebt(debtId);
             if (debt == null) throw new IllegalArgumentException("Debt no longer exists");
-            if (amountMinor > debt.outstandingMinor)
-                throw new IllegalArgumentException("Payment exceeds outstanding debt");
             DebtPayment payment = new DebtPayment();
+            List<DebtInstallment> installments = dao.getInstallments(debtId);
+            if (installments.isEmpty()) {   // no loan terms: the whole payment reduces the balance, as before v6
+                if (amountMinor > debt.outstandingMinor) throw new IllegalArgumentException("Payment exceeds outstanding debt");
+                payment.principalMinor = amountMinor;
+            } else {                        // loan terms: interest first, then principal (D8)
+                long interestPaid = 0, principalPaid = 0;
+                for (DebtPayment earlier : dao.getDebtPayments(debtId)) {
+                    interestPaid = Math.addExact(interestPaid, earlier.interestMinor);
+                    principalPaid = Math.addExact(principalPaid, earlier.principalMinor);
+                }
+                List<AmortisationEngine.Installment> schedule = new ArrayList<>();
+                for (DebtInstallment i : installments)
+                    schedule.add(new AmortisationEngine.Installment(i.number, LocalDate.parse(i.dueDate), i.principalMinor, i.interestMinor, i.balanceAfterMinor));
+                AmortisationEngine.Split split = AmortisationEngine.split(schedule, interestPaid, principalPaid, LocalDate.parse(date), amountMinor);
+                if (split.principal > debt.outstandingMinor) throw new IllegalArgumentException("Payment exceeds outstanding debt");
+                payment.principalMinor = split.principal; payment.interestMinor = split.interest;
+            }
             if (clientReference == null || clientReference.trim().isEmpty())
                 throw new IllegalArgumentException("Financial event reference is required");
             payment.clientReference = clientReference;
@@ -638,7 +689,7 @@ public final class FinanceRepository {
             payment.notes = notes == null ? "" : notes;
             payment.accountId = LedgerWriter.accountFor(database, accountId, debt.currency);
             dao.insertDebtPayment(payment);
-            debt.outstandingMinor = Math.subtractExact(debt.outstandingMinor, amountMinor);
+            debt.outstandingMinor = Math.subtractExact(debt.outstandingMinor, payment.principalMinor);
             debt.status = debt.outstandingMinor == 0 ? "COMPLETED" : "ACTIVE";
             debt.updatedAt = System.currentTimeMillis();
             dao.updateDebt(debt);
