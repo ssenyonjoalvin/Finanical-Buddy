@@ -8,6 +8,8 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.example.financebuddy.data.ScenarioRepository;
+import com.example.financebuddy.data.CashFlowInputs;
+import com.example.financebuddy.data.WalletMath;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.*;
 import org.json.*;
@@ -97,6 +99,7 @@ public final class ScenarioScreen {
         } catch (RuntimeException error) { text(body, "Projection unavailable: " + error.getMessage(), 15); }
         incomeSection(body, plan);
         if (!p.archived) button(body, "What if…? (try changes safely)", () -> whatIf(plan, null));
+        button(body, "Cash flow · Can I afford it?", () -> cashFlow(plan, plan.name, resolved(plan).plan));
         button(body, "Edit scenario & schedule", () -> planForm(plan));
         if (!p.archived) button(body, "+ Add expense item", () -> itemForm(plan, null));
         button(body, "Refresh totals", () -> detail(plan));
@@ -232,11 +235,13 @@ public final class ScenarioScreen {
         for (int n = 0; n < 7; n++) { days[n] = new CheckBox(activity); days[n].setText(names[n]); days[n].setChecked(old == null || (old.weekdays & (1 << n)) != 0); form.body.addView(days[n]); }
         EditText cap = form.field("Applicable days per month · 0 = all; otherwise first N selected dates", old == null ? "0" : String.valueOf(old.monthlyDays), true);
         EditText dates = form.field("Optional custom dates · comma-separated YYYY-MM-DD", old == null ? "" : old.customDates, false);
+        EditText buffer = form.field("Money to always keep aside (safety buffer) · optional", old == null || old.bufferMinor == 0 ? "" : amount(old.bufferMinor, old.currency), true);
         form.show(old == null ? "Create scenario" : "Edit scenario", () -> {
             ScenarioPlan p = old == null ? new ScenarioPlan() : copy(old);
             p.name = required(name); p.currency = value(currency).toUpperCase(Locale.ROOT); p.startDate = LocalDate.parse(value(start)).toString();
             p.weekdays = 0; for (int n = 0; n < 7; n++) if (days[n].isChecked()) p.weekdays |= 1 << n;
             p.monthlyDays = Integer.parseInt(value(cap)); p.customDates = value(dates);
+            p.bufferMinor = value(buffer).isEmpty() ? 0 : parse(buffer, p.currency);
             ScenarioRepository.validatePlan(p);
             model.write(() -> model.repository.savePlan(p));
         });
@@ -373,7 +378,8 @@ public final class ScenarioScreen {
         FinanceMath.DateRange window = compareWindow == 0 ? Windows.isoWeek(asOf) : compareWindow == 1 ? Windows.calendarMonth(asOf)
                 : compareWindow == 2 ? Windows.calendarYear(asOf) : Windows.next12Months(asOf);
         PlanComparison c;
-        try { c = PlanComparison.of(names, plans, window, compareCase, compareReference); }
+        String currency = plans.get(0).currency;
+        try { c = PlanComparison.of(names, plans, window, compareCase, compareReference, new PlanComparison.Cash(liquid(currency), LocalDate.now(), debtsDue(currency, LocalDate.now()))); }
         catch (RuntimeException error) { info("Compare plans", error.getMessage()); return; }
         if (hidden > 0) text(body, hidden + " plan" + (hidden == 1 ? "" : "s") + " in other currencies hidden: amounts are never converted or combined.", 13);
         text(body, COMPARE_WINDOWS[compareWindow] + " · " + window.start + " – " + window.end + " · " + TYPES[compareCase].toLowerCase(Locale.ROOT) + " case · " + c.currency, 15);
@@ -387,13 +393,15 @@ public final class ScenarioScreen {
         row(table, header);
         for (PlanComparison.Row r : c.rows) {
             String[] cells = new String[names.size() + 1]; cells[0] = r.label;
+            boolean lowRow = r.label.equals("Lowest balance") && !c.lowestDates.isEmpty();
             for (int n = 0; n < names.size(); n++)
-                cells[n + 1] = r.kind == PlanComparison.Kind.COUNT ? String.valueOf(r.values[n])
+                cells[n + 1] = lowRow ? money(r.values[n], c.currency) + "\non " + c.lowestDates.get(n)
+                        : r.kind == PlanComparison.Kind.COUNT ? String.valueOf(r.values[n])
                         : r.kind == PlanComparison.Kind.DELTA ? (n == compareReference ? "—" : PlanComparison.deltaWords(r.values[n], money(Math.abs(r.values[n]), c.currency)))
                         : money(r.values[n], c.currency);
             row(table, cells);
         }
-        text(body, "◆ is the plan every difference is measured against. Every column uses the same dates. Lowest balance and goal timing come with the cash-flow timeline.", 13);
+        text(body, "◆ is the plan every difference is measured against. Every column uses the same dates. Lowest balance starts from today's cash, mobile money and current-account balances, including scheduled debt installments.", 13);
         button(body, "Export comparison (CSV)", () -> ((com.example.financebuddy.MainActivity) activity).exportCsv("FinanceBuddy-comparison-" + c.currency + "-" + window.start + ".csv", c.toCsv()));
         compareDialog = show("Compare plans", body);
     }
@@ -501,7 +509,9 @@ public final class ScenarioScreen {
             button(body, "Apply to " + base.name + "…", () -> confirm("Change " + base.name + "?", "The changes become a new version of the plan. The current version stays in its history.",
                     () -> { List<WhatIf.Delta> changes = new ArrayList<>(session); long revision = latestRevision(base.id);
                         model.write(() -> model.repository.applyToBase(base.id, changes, revision)); whatIfDialog.dismiss(); }));
+            button(body, "Cash flow with these changes", () -> cashFlow(base, "What if… · " + base.name, result.plan));
         } else {
+            button(body, "Cash flow · Can I afford it?", () -> cashFlow(base, variant.name, result.plan));
             button(body, "Try further changes (unsaved)", () -> whatIf(base, null));
             button(body, "Close", () -> whatIfDialog.dismiss());
         }
@@ -612,6 +622,115 @@ public final class ScenarioScreen {
                 }
             }
         }).show();
+    }
+    // ---- Cash flow and "Can I afford it?" (stage 3.5, spec §8) -------------------------------------------
+    private FinanceViewModel.State finance() { return ((com.example.financebuddy.MainActivity) activity).financeData(); }
+    private long liquid(String currency) {
+        FinanceViewModel.State s = finance();
+        return CashFlowInputs.liquid(s.accounts, WalletMath.balances(s.accounts, s.income, s.transactions, s.payments, s.contributions, s.transfers), currency);
+    }
+    private List<CashFlow.Event> debtsDue(String currency, LocalDate from) {
+        FinanceViewModel.State s = finance();
+        return CashFlowInputs.debtInstallments(s.debts, s.installments, s.payments, currency, from);
+    }
+    private List<CashFlow.Event> goalsDue(String currency, LocalDate from, LocalDate to) { return CashFlowInputs.goalContributions(finance().goals, currency, from, to); }
+    private int flowCase = 2; private boolean flowYear;
+    private androidx.appcompat.app.AlertDialog flowDialog;
+    /** The plan's balance day by day, starting from today's liquid wallets. Reads only. */
+    private void cashFlow(ScenarioPlan owner, String title, WhatIf.Plan plan) {
+        if (flowDialog != null) flowDialog.dismiss();
+        String c = owner.currency; LocalDate today = LocalDate.now();
+        FinanceMath.DateRange window = new FinanceMath.DateRange(today, flowYear ? today.plusMonths(12).minusDays(1) : today.plusDays(CashFlow.HORIZON_DAYS - 1));
+        List<CashFlow.Event> obligations = new ArrayList<>(debtsDue(c, today)); obligations.addAll(goalsDue(c, today, window.end));
+        long opening = liquid(c);
+        LinearLayout body = column();
+        CashFlow.Timeline t;
+        try { t = CashFlow.timeline(plan, flowCase, opening, window, obligations); }
+        catch (RuntimeException error) { info("Cash flow", error.getMessage()); return; }
+        text(body, "Starts from " + money(opening, c) + " in your " + c + " cash, mobile money and current accounts today (wallets marked \"not for spending\" are left out).", 14);
+        List<String> unscheduled = CashFlowInputs.debtsWithoutSchedule(finance().debts, finance().installments, c);
+        if (!unscheduled.isEmpty()) text(body, "Not included: " + String.join(", ", unscheduled) + " (no repayment schedule). Add loan terms to include them.", 13);
+        text(body, (flowYear ? "Next 12 months" : "Next 90 days") + " · " + TYPES[flowCase].toLowerCase(Locale.ROOT) + " case · includes today's planned spending, debt installments and goal contributions", 14);
+        LinearLayout controls = new LinearLayout(activity); body.addView(controls);
+        button(controls, flowYear ? "90 days" : "12 months", () -> { flowYear = !flowYear; cashFlow(owner, title, plan); });
+        button(controls, "Case", () -> new MaterialAlertDialogBuilder(activity).setItems(TYPES, (d, w) -> { flowCase = w; cashFlow(owner, title, plan); }).show());
+        CashFlow.Day low = t.lowest();
+        text(body, "Lowest balance: " + money(low.balance, c) + " on " + low.date, 18);
+        CashFlow.Day below = t.firstBelow(owner.bufferMinor);
+        if (owner.bufferMinor > 0 || below != null)
+            text(body, below == null ? "Stays above the " + money(owner.bufferMinor, c) + " you keep aside."
+                    : "Goes below " + (owner.bufferMinor == 0 ? "zero" : "the " + money(owner.bufferMinor, c) + " you keep aside") + " on " + below.date + ".", 15);
+        TableLayout table = table(body);
+        row(table, "Month", "Money in", "Money out", "End balance", "Lowest");
+        for (CashFlow.Month m : t.months())
+            row(table, m.month.toString(), money(m.in, c), money(m.out, c), money(m.closing, c), money(m.lowest, c) + "\non " + m.lowestDate);
+        button(body, "Can I afford…?", () -> affordForm(owner, plan));
+        button(body, "Close", () -> flowDialog.dismiss());
+        flowDialog = show("Cash flow · " + title, body);
+    }
+    private void affordForm(ScenarioPlan owner, WhatIf.Plan plan) {
+        String c = owner.currency; FinanceViewModel.State s = finance();
+        List<Account> wallets = new ArrayList<>();
+        for (Account a : s.accounts) if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(c)) wallets.add(a);
+        String[] walletNames = new String[wallets.size() + 1]; walletNames[0] = "Not decided";
+        for (int n = 0; n < wallets.size(); n++) walletNames[n + 1] = wallets.get(n).name;
+        Form f = new Form();
+        EditText price = f.field("Price · " + c, "", true);
+        EditText date = f.field("When · YYYY-MM-DD", LocalDate.now().toString(), false);
+        Spinner wallet = f.choice("Pay from", walletNames, walletNames[0]);
+        EditText fee = f.field("Fee · leave empty to use your mobile money fee bands", "", true);
+        Spinner which = f.choice("Plan for", TYPES, "WORST");
+        EditText target = f.field("If not yet: target date to save by · optional", "", false);
+        f.show("Can I afford it?", () -> {
+            long p = parse(price, c); LocalDate when = LocalDate.parse(value(date));
+            if (when.isBefore(LocalDate.now())) throw new IllegalArgumentException("Choose today or a later date");
+            String feeNote = "";
+            long feeAmount;
+            Account from = wallet.getSelectedItemPosition() == 0 ? null : wallets.get(wallet.getSelectedItemPosition() - 1);
+            if (!value(fee).isEmpty()) feeAmount = parse(fee, c);
+            else if (from != null && Account.MOBILE_MONEY.equals(from.type)) {
+                Optional<Long> suggested = WalletMath.suggestFee(s.feeBands, from.provider, MobileMoneyFeeBand.PAY, c, p, when);
+                feeAmount = suggested.orElse(0L);
+                if (!suggested.isPresent()) feeNote = "No fee band of yours covers this payment, so the fee is counted as 0.";
+            } else feeAmount = 0;
+            int caseIndex = which.getSelectedItemPosition();
+            LocalDate today = LocalDate.now();
+            long liquid = liquid(c);
+            List<CashFlow.Event> debts = debtsDue(c, today);
+            List<CashFlow.Event> goals = goalsDue(c, today, today.plusDays(CashFlow.SEARCH_DAYS + CashFlow.HORIZON_DAYS));
+            CashFlow.Check check = CashFlow.afford(plan, caseIndex, liquid, when, p, feeAmount, owner.bufferMinor, debts, goals);
+            String saving = "";
+            if (check.verdict == CashFlow.Verdict.NOT_YET && !value(target).isEmpty()) {
+                List<CashFlow.Event> all = new ArrayList<>(debts); all.addAll(goals);
+                LocalDate by = LocalDate.parse(value(target));
+                saving = "To buy on " + by + ", set aside about " + money(CashFlow.savingPerMonth(plan, caseIndex, liquid, today, by, Math.addExact(p, feeAmount), owner.bufferMinor, all), c) + " a month more than this plan leaves.";
+            }
+            verdict(check, c, feeNote, saving, TYPES[caseIndex]);
+        });
+    }
+    private void verdict(CashFlow.Check k, String c, String feeNote, String saving, String caseName) {
+        LinearLayout body = column();
+        String title;
+        switch (k.verdict) {
+            case YES: title = "Yes"; text(body, "You can pay " + money(k.price, c) + " on " + k.date + " and stay above what you keep aside for the next 90 days.", 16); break;
+            case YES_BUT: title = "Yes, but…"; text(body, "You have room now, but afterwards your balance falls " + money(k.dipDepth, c) + " below what you keep aside, around " + k.dipDate + ".", 16); break;
+            default: title = "Not yet";
+                text(body, "You are " + money(k.shortfall, c) + " short.", 16);
+                text(body, k.earliest == null ? "On this plan the purchase does not fit within the next year." : "Earliest date it fits and stays safe for 90 days: " + k.earliest + ".", 16);
+        }
+        text(body, "How this was worked out (" + caseName.toLowerCase(Locale.ROOT) + " case, until " + (k.nextIncome == null ? "90 days from now, as no income is certain" : "your next certain income on " + k.nextIncome) + "):", 14);
+        TableLayout table = table(body);
+        row(table, "Money in liquid wallets now", money(k.liquid, c));
+        row(table, "− Planned spending and debt installments", money(k.obligations, c));
+        row(table, "− Goal contributions", money(k.goals, c));
+        row(table, "− Money you keep aside", money(k.buffer, c));
+        row(table, "− Fee", money(k.fee, c));
+        row(table, "= Free to spend", money(k.headroom, c));
+        row(table, "Price", money(k.price, c));
+        if (!feeNote.isEmpty()) text(body, feeNote, 13);
+        if (!saving.isEmpty()) text(body, saving, 14);
+        text(body, "Nothing has been recorded. This is a check only.", 13);
+        show(title, body);
     }
     private static final String[] INCOME_FREQUENCIES = {ScenarioIncome.MONTHLY, ScenarioIncome.WEEKLY, ScenarioIncome.DAILY};
     private void incomeSection(LinearLayout body, ScenarioPlan p) {

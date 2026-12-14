@@ -27,7 +27,7 @@ public final class WhatIf {
             this.key = key; this.name = name; this.category = category; this.frequency = frequency; this.interval = interval;
             this.best = best; this.realistic = realistic; this.worst = worst;
         }
-        long amount(int c) { return c == 0 ? best : c == 1 ? realistic : worst; }
+        public long amount(int c) { return c == 0 ? best : c == 1 ? realistic : worst; }
         Item withAmounts(long b, long r, long w) { return new Item(key, name, category, frequency, interval, b, r, w); }
         Item withSchedule(String f, int i) { return new Item(key, name, category, f, i, best, realistic, worst); }
         @Override public String toString() { return key + "|" + name + "|" + category + "|" + frequency + "|" + interval + "|" + best + "|" + realistic + "|" + worst; }
@@ -48,6 +48,10 @@ public final class WhatIf {
         public Loan(String label, AmortisationEngine.Terms terms, boolean disburse) {
             this.label = label; this.terms = terms; this.disburse = disburse; this.schedule = AmortisationEngine.schedule(terms);
         }
+        /** When the borrowed money arrives: one installment period before the first installment. */
+        public LocalDate received() { return "WEEKLY".equals(terms.frequency) ? terms.firstDue.minusWeeks(1) : terms.firstDue.minusMonths(1); }
+        /** What reaches the wallet: the amount borrowed less any fee taken up front. */
+        public long netReceived() { return Math.subtractExact(terms.principal, terms.upfrontFee); }
         @Override public String toString() { return label + "|" + terms.method + "|" + terms.principal + "|" + terms.rateBasisPoints + "|" + terms.count + "|" + disburse; }
     }
 

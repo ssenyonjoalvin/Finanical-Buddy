@@ -2,6 +2,7 @@ package com.example.financebuddy.domain;
 
 import com.example.financebuddy.domain.FinanceMath.DateRange;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -23,10 +24,19 @@ public final class PlanComparison {
     public final int caseIndex, reference;
     public final List<String> names;
     public final List<Row> rows;
+    /** With a starting balance: the day each plan's balance is lowest (from today to the window's end); else empty. */
+    public final List<LocalDate> lowestDates;
 
-    private PlanComparison(String currency, DateRange window, int caseIndex, int reference, List<String> names, List<Row> rows) {
+    private PlanComparison(String currency, DateRange window, int caseIndex, int reference, List<String> names, List<Row> rows, List<LocalDate> lowestDates) {
         this.currency = currency; this.window = window; this.caseIndex = caseIndex; this.reference = reference;
         this.names = Collections.unmodifiableList(names); this.rows = Collections.unmodifiableList(rows);
+        this.lowestDates = Collections.unmodifiableList(lowestDates);
+    }
+
+    /** Today's liquid balance and real obligations, for the "Lowest balance" row. */
+    public static final class Cash {
+        final long opening; final LocalDate today; final List<CashFlow.Event> obligations;
+        public Cash(long opening, LocalDate today, List<CashFlow.Event> obligations) { this.opening = opening; this.today = today; this.obligations = obligations; }
     }
 
     /** Names the plans whose currency differs from {@code currency}, for the "hidden" note. */
@@ -37,6 +47,9 @@ public final class PlanComparison {
     }
 
     public static PlanComparison of(List<String> names, List<WhatIf.Plan> plans, DateRange window, int caseIndex, int reference) {
+        return of(names, plans, window, caseIndex, reference, null);
+    }
+    public static PlanComparison of(List<String> names, List<WhatIf.Plan> plans, DateRange window, int caseIndex, int reference, Cash cash) {
         if (plans.size() < 2 || plans.size() > 4 || names.size() != plans.size()) throw new IllegalArgumentException("Compare 2 to 4 plans");
         if (reference < 0 || reference >= plans.size()) throw new IllegalArgumentException("Choose the plan to compare against");
         if (caseIndex < 0 || caseIndex > 2) throw new IllegalArgumentException("Choose an estimation type");
@@ -73,7 +86,19 @@ public final class PlanComparison {
             rows.add(new Row("Income left", Kind.MONEY, left));
             rows.add(new Row("Income left · Δ vs " + names.get(reference), Kind.DELTA, leftDelta));
         }
-        return new PlanComparison(currency, window, caseIndex, reference, new ArrayList<>(names), rows);
+        List<LocalDate> lowestDates = new ArrayList<>();
+        if (cash != null) {
+            LocalDate from = cash.today.isAfter(window.start) ? cash.today : window.start;
+            if (!from.isAfter(window.end)) {   // the past has no forecast balance
+                long[] lowest = new long[count];
+                for (int n = 0; n < count; n++) {
+                    CashFlow.Day low = CashFlow.timeline(plans.get(n), caseIndex, cash.opening, new DateRange(from, window.end), cash.obligations).lowest();
+                    lowest[n] = low.balance; lowestDates.add(low.date);
+                }
+                rows.add(new Row("Lowest balance", Kind.MONEY, lowest));
+            }
+        }
+        return new PlanComparison(currency, window, caseIndex, reference, new ArrayList<>(names), rows, lowestDates);
     }
 
     /** Words, not colour alone (spec §6): "+84,000 higher", "−66,000 lower", "same". */
@@ -95,6 +120,11 @@ public final class PlanComparison {
             cells[0] = row.label;
             for (int n = 0; n < names.size(); n++)
                 cells[n + 1] = row.kind == Kind.COUNT ? String.valueOf(row.values[n]) : BigDecimal.valueOf(row.values[n], scale).toPlainString();
+            Csv.row(out, cells);
+        }
+        if (!lowestDates.isEmpty()) {
+            String[] cells = new String[names.size() + 1]; cells[0] = "Lowest balance date";
+            for (int n = 0; n < names.size(); n++) cells[n + 1] = lowestDates.get(n).toString();
             Csv.row(out, cells);
         }
         return out.toString();

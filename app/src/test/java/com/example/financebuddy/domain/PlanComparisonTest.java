@@ -54,6 +54,19 @@ public class PlanComparisonTest {
         try { PlanComparison.of(Arrays.asList("a", "b", "c", "d", "e"), five, JUNE, 1, 0); fail("five plans"); } catch (IllegalArgumentException expected) { }
     }
 
+    @Test public void lowestBalanceStartsFromTodayAndTodaysCash() {
+        WhatIf.Plan base = plan("UGX", "2027-01-01", 8_000, true);
+        WhatIf.Plan rent = WhatIf.apply(base, Collections.singletonList(WhatIf.Delta.addItem("rent", "Rent", "Housing", "MONTHLY", 200_000, 200_000, 200_000))).plan;
+        List<String> names = Arrays.asList("Now", "Rent");
+        PlanComparison c = PlanComparison.of(names, Arrays.asList(base, rent), JUNE, 1, 0, new PlanComparison.Cash(500_000, d("2027-06-10"), Collections.emptyList()));
+        // 10–24 June: 11 working days × 18,000 before the 25th pay day; rent fell on 1 June, before today
+        assertArrayEquals(new long[]{500_000 - 11 * 18_000, 500_000 - 11 * 18_000}, row(c, "Lowest balance").values);
+        assertEquals(d("2027-06-24"), c.lowestDates.get(0));
+        PlanComparison past = PlanComparison.of(names, Arrays.asList(base, rent), JUNE, 1, 0, new PlanComparison.Cash(500_000, d("2027-07-01"), Collections.emptyList()));
+        assertTrue(past.lowestDates.isEmpty());
+        assertTrue(c.toCsv().contains("\"Lowest balance date\",\"2027-06-24\""));
+    }
+
     @Test public void deltasAreSpelledOut() {
         assertEquals("+84,000 higher ▲", PlanComparison.deltaWords(84_000, "84,000"));
         assertEquals("−66,000 lower ▼", PlanComparison.deltaWords(-66_000, "66,000"));
