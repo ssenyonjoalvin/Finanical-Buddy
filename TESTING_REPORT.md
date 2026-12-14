@@ -1,6 +1,6 @@
 # Testing report
 
-Date: 2026-12-14. Status: Phase 0 (hardening) and Phase 1 (engine correctness) complete and verified on a device. Not yet release-certified; see "Not covered" below.
+Date: 2026-12-14. Status: Phases 0 and 1 complete. Phase 2 (schema v5, wallets) verified on a device; Gate 2 upgrade check recorded below. Not yet release-certified; see "Not covered" below.
 The previous report (2026-11-03) recorded a blocked offline build and no executed device tests. It is superseded by this one.
 
 ## Environment
@@ -23,19 +23,30 @@ The previous report (2026-11-03) recorded a blocked offline build and no execute
 | WindowsTest (new) | JVM unit | 6 | pass |
 | DailyReconciliationTest | JVM unit | 16 | pass |
 | RecurrenceEngineTest (new) | JVM unit | 16 | pass |
-| **Unit total** | | **87** | **87 / 87** |
+| WalletMathTest (Phase 2) | JVM unit | 3 | pass |
+| **Unit total** | | **90** | **90 / 90** |
 | FinanceDatabaseTest | Device, Room in-memory | 17 (7 new) | pass |
 | RecurrenceDatabaseTest | Device, Room in-memory | 8 (3 new, 2 updated) | pass |
-| MigrationTest (new) | Device, MigrationTestHelper | 6 | pass |
+| MigrationTest | Device, MigrationTestHelper | 10 (4 new: 4→5, 1→5, 2→5, orphan rollback) | pass |
+| WalletRepositoryTest (Phase 2) | Device, Room in-memory | 10 | pass |
 | ScenarioRepositoryTest | Device, Room in-memory | 7 | pass |
 | DailyScenarioRepositoryTest | Device, Room in-memory | 12 (1 new: D12) | pass |
 | NavigationSmokeTest | Device, Espresso, in-memory DB | 3 (2 new) | pass |
-| ScenarioScreenDeviceTest (new, Gate 1) | Device, Espresso, in-memory DB | 1 | pass |
-| **Device total** | | **54** | **54 / 54** |
+| ScenarioScreenDeviceTest (Gate 1) | Device, Espresso, in-memory DB | 1 | pass |
+| WalletScreenDeviceTest (Phase 2) | Device, Espresso, in-memory DB | 1 | pass |
+| **Device total** | | **69** | **69 / 69** |
 
 Manual device check:
 - The installed APK declares no `INTERNET` permission (`dumpsys package`).
 - The splash screen shows the bundled photo and the dashboard opens.
+
+## What Phase 2 tests prove
+- The 4→5 upgrade (also from v1 and v2) creates the right wallets and links every row. Totals per currency are unchanged. An orphan row rolls back the whole upgrade and leaves the version-4 data untouched.
+- A void needs a reason, removes the row from totals, keeps it in history, writes an audit entry, and cannot be edited afterwards. A checklist-owned payment can only change through the checklist.
+- A transfer and its fee are atomic and idempotent by reference. The fee belongs to the sending wallet. Voiding the transfer restores both balances. A transfer to an archived or deleted wallet writes nothing.
+- A wallet in use is archived, not deleted. Archived wallets take no new entries. Wallet and row currencies must match.
+- A format-5 backup round trip keeps balances, voided rows, sources and the audit log. A format-4 backup restores with wallets exactly like the migration.
+- On screen, the Wallets list shows balances. A transfer entered through the form moves both balances, and the available total falls by the fee only.
 
 ## What Phase 1 tests prove
 - **Spec §3.2 worked example** (Mon–Fri, 14,000 UGX a day): day 14,000; ISO week 70,000; Jan 2027 21 days = 294,000; Feb 20 = 280,000; year 261 = 3,654,000; average month 304,500. Checked in the engine and **on screen on the device** (Gate 1), including best/worst and category rows.

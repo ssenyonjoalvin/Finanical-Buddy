@@ -1,5 +1,16 @@
 # Changelog
 
+## Phase 2 wallets, transfers and a single write path (schema v5)
+- Schema v5 (`MIGRATION_4_5`): wallets (`accounts`), `transfers`, `mobile_money_fee_bands`, `income_sources`, `audit_log`. Every money row gets a wallet: Cash per currency, plus Mobile Money and Bank inferred from the payment method. All wallets open at 0, so every existing total is unchanged. The upgrade runs `PRAGMA foreign_key_check` and rolls back completely on any orphan row.
+- Void instead of delete: expenses and income are voided with a reason. They stay in Activity → Voided entries and count in no total. Every edit and void writes an `audit_log` entry holding the before and after values.
+- Expenses keep the category name they had when recorded (`categoryNameSnapshot`).
+- Transfers between wallets (for example cashing out at a mobile money agent) are neither income nor spending. The fee is an expense from the sending wallet. The transfer and its fee save together, a repeated Save cannot record twice, and they are voided together.
+- Mobile money fee bands are entered by the user (the app ships no tariffs). A matching band fills in the transfer fee, and the user can change it.
+- Wallet balances = opening balance + income − expenses − debt and savings payments ± transfers.
+- Expense and income forms have a wallet choice.
+- Backup format 5 includes the new tables. Formats 1–4 still restore and get the same wallet backfill as the upgrade.
+- All screens write through validated repository methods (no direct DAO calls). The background worker shares the app's single write thread.
+
 ## Phase 1 engine correctness — 2026-12-14
 - Scenario projections are anchored on today (or a chosen date) with whole-month spending vs monthly income (D9); windows: today, ISO week, next 7 days, month (so far / rest), year, next 12 months, average month.
 - Weekly items repeat every 7 days from their first day and are never counted twice in a 7-day window (D10).

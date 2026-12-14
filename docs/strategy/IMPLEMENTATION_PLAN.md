@@ -62,6 +62,11 @@ The root `IMPLEMENTATION_PLAN.md` records the original build and is left unchang
 
 **Gate 2:** no data loss on upgrade, verified on a real device with a populated v3 database.
 
+> **Status 2026-12-14: stages 2.2–2.5 done** (schema numbered v5, see the Phase 0 note). 90/90 unit tests and 69/69 device tests pass. MainActivity has no direct DAO calls, and the worker runs on the serial executor (R1.12).
+> - **Scope (approved split):** budget periods, scenario variants and deltas, income ranges per scenario, and loan schedules move to a later schema.
+> - **Void instead of delete** applies to expenses and income. Schedules and reminders are still deleted, because they hold no history.
+> - **`byMonthDay`** is stored but not yet used by the MONTHLY rule. It is wired in with the scenario-item form in Phase 3.
+
 ## Phase 3: Simulation (the differentiator). About 3–4 weeks
 
 | Stage | Work | Tests first |

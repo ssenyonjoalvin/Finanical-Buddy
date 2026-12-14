@@ -34,7 +34,7 @@ public final class ScheduledFinanceWorker extends Worker {
         Context context=getApplicationContext();
         FinanceRepository repository=FinanceRepository.getInstance(context);
         try {
-            List<String> attention=repository.processRecurring(LocalDate.now());
+            List<String> attention=repository.runSerially(()->repository.processRecurring(LocalDate.now()));
             if(Build.VERSION.SDK_INT>=33&&context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return Result.success();
             NotificationManager manager=(NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE);
             if(Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(new NotificationChannel("scheduled","Scheduled financial reminders",NotificationManager.IMPORTANCE_DEFAULT));
@@ -46,7 +46,7 @@ public final class ScheduledFinanceWorker extends Worker {
                             +" stopped recording automatically: either the linked budget ended, or older entries were missed and need your review before they are recorded. Open More → Schedules."))
                     .setContentIntent(open).setAutoCancel(true).build());
             LocalDate today=LocalDate.now();
-            for(FinancialReminder reminder:repository.dao.getReminders()){
+            for(FinancialReminder reminder:repository.runSerially(repository.dao::getReminders)){
                 try{
                     if(!reminder.enabled||!"ACTIVE".equals(reminder.status)||LocalDate.parse(reminder.dueDate).isAfter(today))continue;
                     manager.notify("reminder",(int)reminder.id,new NotificationCompat.Builder(context,"scheduled")
@@ -55,7 +55,7 @@ public final class ScheduledFinanceWorker extends Worker {
                     if("ONCE".equals(reminder.frequency)){reminder.enabled=false;reminder.status="COMPLETED";}
                     else{LocalDate due=LocalDate.parse(reminder.dueDate);LocalDate anchor=RecurrenceEngine.anchorOrDefault(reminder.anchorDate,due);
                         reminder.anchorDate=anchor.toString();reminder.dueDate=RecurrenceEngine.nextAfter(anchor,reminder.frequency,today).toString();}
-                    reminder.updatedAt=System.currentTimeMillis();repository.dao.updateReminder(reminder);
+                    repository.runSerially(()->repository.saveReminder(reminder));
                 }catch(RuntimeException badReminder){/* one invalid reminder must not block the others */}
             }
             return Result.success();

@@ -49,6 +49,18 @@ public final class FinanceRepository {
     }
 
     public void execute(Runnable action) { executor.execute(action); }
+    /**
+     * Runs {@code work} on the same single-thread executor as UI writes and waits for its result (R1.12).
+     * Background workers use this so a worker run never interleaves with a restore or an edit. Never call from the executor itself.
+     */
+    public <T> T runSerially(java.util.concurrent.Callable<T> work) {
+        try { return executor.submit(work).get(); }
+        catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+            throw new IllegalStateException(cause);
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Interrupted", e); }
+    }
 
     /**
      * Saves the user-editable fields of a goal. The balance always comes from the database row read inside

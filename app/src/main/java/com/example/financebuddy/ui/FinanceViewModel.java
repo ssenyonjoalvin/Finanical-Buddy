@@ -33,6 +33,12 @@ public class FinanceViewModel extends AndroidViewModel {
         state.addSource(repository.dao.observeContributions(), value -> { current.contributions = value; state.setValue(current); });
         state.addSource(repository.dao.observeRecurringTransactions(), value -> { current.recurring = value; state.setValue(current); });
         state.addSource(repository.dao.observeReminders(), value -> { current.reminders = value; state.setValue(current); });
+        state.addSource(repository.dao.observeAccounts(), value -> { current.accounts = value; state.setValue(current); });
+        state.addSource(repository.dao.observeTransfers(), value -> { current.transfers = value; state.setValue(current); });
+        state.addSource(repository.dao.observeFeeBands(), value -> { current.feeBands = value; state.setValue(current); });
+        state.addSource(repository.dao.observeIncomeSources(), value -> { current.incomeSources = value; state.setValue(current); });
+        state.addSource(repository.dao.observeVoidedTransactions(), value -> { current.voidedTransactions = value; state.setValue(current); });
+        state.addSource(repository.dao.observeVoidedIncome(), value -> { current.voidedIncome = value; state.setValue(current); });
     }
     public static class State {
         public List<Budget> budgets = new ArrayList<>();
@@ -45,5 +51,12 @@ public class FinanceViewModel extends AndroidViewModel {
         public List<SavingsContribution> contributions = new ArrayList<>();
         public List<RecurringTransaction> recurring = new ArrayList<>();
         public List<FinancialReminder> reminders = new ArrayList<>();
+        public List<Account> accounts = new ArrayList<>();
+        public List<Transfer> transfers = new ArrayList<>();
+        public List<MobileMoneyFeeBand> feeBands = new ArrayList<>();
+        public List<IncomeSource> incomeSources = new ArrayList<>();
+        /** Kept for history only; never part of a total. */
+        public List<LedgerTransaction> voidedTransactions = new ArrayList<>();
+        public List<Income> voidedIncome = new ArrayList<>();
     }
 }
