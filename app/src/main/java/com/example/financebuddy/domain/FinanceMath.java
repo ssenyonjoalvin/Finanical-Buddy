@@ -130,12 +130,27 @@ public final class FinanceMath {
         return progress(savings, income);
     }
 
-    /** Linear projection based exclusively on recorded expenses and elapsed calendar days. */
+    /** Days of data needed before day-to-day spending is extrapolated; earlier paces swing too much. */
+    public static final int MIN_DAYS_FOR_PACE = 7;
+
+    /** Linear projection of all recorded expenses (no scheduled bills known). */
     public static long projectedMonthEndBalance(long income, long expensesSoFar, LocalDate asOf) {
-        nonNegative(income, expensesSoFar);
-        long projected = BigDecimal.valueOf(expensesSoFar).multiply(BigDecimal.valueOf(asOf.lengthOfMonth()))
+        return projectedMonthEndBalance(income, 0, expensesSoFar, 0, asOf);
+    }
+
+    /**
+     * Month-end cash = income − (scheduled spending + day-to-day spending at its current pace).
+     * Scheduled spending (recurring entries already recorded this month plus those still due before month-end)
+     * counts once; only day-to-day spending is extrapolated by days in month ÷ days elapsed. This keeps rent paid
+     * on the 1st from being multiplied by 30.
+     */
+    public static long projectedMonthEndBalance(long income, long scheduledSoFar, long discretionarySoFar,
+                                                long scheduledStillDue, LocalDate asOf) {
+        nonNegative(income, scheduledSoFar, discretionarySoFar, scheduledStillDue);
+        long pace = BigDecimal.valueOf(discretionarySoFar).multiply(BigDecimal.valueOf(asOf.lengthOfMonth()))
                 .divide(BigDecimal.valueOf(asOf.getDayOfMonth()), 0, RoundingMode.HALF_UP).longValueExact();
-        return Math.subtractExact(income, projected);
+        long spending = Math.addExact(Math.addExact(scheduledSoFar, scheduledStillDue), pace);
+        return Math.subtractExact(income, spending);
     }
 
     public static String categoryInsight(String category, long spent, long limit, long daysRemaining) {

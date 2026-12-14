@@ -1,5 +1,13 @@
 # Changelog
 
+## Phase 1 engine correctness — 2026-12-14
+- Scenario projections are anchored on today (or a chosen date) with whole-month spending vs monthly income (D9); windows: today, ISO week, next 7 days, month (so far / rest), year, next 12 months, average month.
+- Weekly items repeat every 7 days from their first day and are never counted twice in a 7-day window (D10).
+- The monthly day limit applies to daily items only (D17); the five-year projection limit is gone.
+- One pure `ScenarioEngine` computes every scenario total (detail, comparison, saved versions, proposed budget). The spec's worked example is a unit test.
+- Daily checklist copies only items planned for that date; non-planned days are refused with an explanation (D12).
+- Month-end forecast counts scheduled bills once and extrapolates only day-to-day spending, from day 7 (D11).
+
 ## Phase 0 hardening — 2026-12-14
 - Schema v4: recurrence `anchorDate`. Monthly/yearly entries no longer drift (31st → 28th); already drifted schedules are repaired by the migration.
 - Recurring schedules are never silently disabled: NEEDS_ATTENTION status plus a notification. A broken schedule no longer blocks the others, and the worker stops retrying after 3 attempts.

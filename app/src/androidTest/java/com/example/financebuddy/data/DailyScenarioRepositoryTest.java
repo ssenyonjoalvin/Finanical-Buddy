@@ -44,6 +44,27 @@ public class DailyScenarioRepositoryTest {
         assertEquals(sessionId, daily.start(plan.id, "2026-07-02", "WORST", scenarios.dao.latestRevision(plan.id)));
         assertEquals(1, daily.dao.sessions().size()); assertTrue(db.dao().getTransactions().isEmpty());
     }
+    /** D12 / acceptance 11: only items planned for the date are copied; a non-planned day is explained, not filled. */
+    @Test public void checklistCopiesOnlyItemsPlannedForThatDate() {
+        ScenarioPlan work = new ScenarioPlan(); work.name = "Work week"; work.startDate = "2026-07-01"; work.weekdays = 31; scenarios.savePlan(work);
+        ScenarioItem taxi = new ScenarioItem(); taxi.scenarioId = work.id; taxi.name = "Taxi"; taxi.category = "Transport";
+        taxi.bestMinor = taxi.realisticMinor = taxi.worstMinor = 2000; taxi.frequency = "DAILY"; scenarios.saveItem(taxi);
+        ScenarioItem rent = new ScenarioItem(); rent.scenarioId = work.id; rent.name = "Rent"; rent.category = "Housing";
+        rent.bestMinor = rent.realisticMinor = rent.worstMinor = 500000; rent.frequency = "MONTHLY"; scenarios.saveItem(rent);
+        long revision = scenarios.dao.latestRevision(work.id);
+        List<String> firstDay = new ArrayList<>();
+        for (DailyScenarioItem i : daily.dao.items(daily.start(work.id, "2026-07-01", "REALISTIC", revision))) firstDay.add(i.name);
+        assertEquals(Arrays.asList("Taxi", "Rent"), firstDay);                       // rent's day: 1st selected day of July
+        List<DailyScenarioItem> tuesday = daily.dao.items(daily.start(work.id, "2026-07-07", "REALISTIC", revision));
+        assertEquals(1, tuesday.size()); assertEquals("Taxi", tuesday.get(0).name);
+        assertEquals(2, daily.dao.items(daily.start(work.id, "2026-08-03", "REALISTIC", revision)).size()); // 1 Aug is a Saturday, so rent is on Monday 3rd
+        int before = daily.dao.sessions().size();
+        try { daily.start(work.id, "2026-07-04", "REALISTIC", revision); fail("Saturday is not planned"); }
+        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage(), expected.getMessage().contains("not a planned day")); }
+        try { daily.start(work.id, "2026-06-30", "REALISTIC", revision); fail("before the plan starts"); }
+        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("starts on 2026-07-01")); }
+        assertEquals(before, daily.dao.sessions().size());                            // refused days leave nothing behind
+    }
     @Test public void dayOnlyEditsAndUnplannedExpensesNeverChangeTemplate() {
         DailyScenarioItem i = item(); daily.editItem(i.id, i.version, "Different journey", "Daily category", 2500, "", "Route changed today");
         daily.addUnplanned(sessionId, "Unexpected purchase", "User category", "");

@@ -1,6 +1,6 @@
 # Testing report
 
-Date: 2026-12-14. Status: Phase 0 (hardening) complete and verified on a device. Not yet release-certified; see "Not covered" below.
+Date: 2026-12-14. Status: Phase 0 (hardening) and Phase 1 (engine correctness) complete and verified on a device. Not yet release-certified; see "Not covered" below.
 The previous report (2026-11-03) recorded a blocked offline build and no executed device tests. It is superseded by this one.
 
 ## Environment
@@ -15,24 +15,38 @@ The previous report (2026-11-03) recorded a blocked offline build and no execute
 
 | Suite | Type | Tests | Result |
 |---|---|---|---|
-| FinanceMathTest | JVM unit | 9 | pass |
+| FinanceMathTest | JVM unit | 10 (1 new: D11) | pass |
 | BudgetCalculationsTest | JVM unit | 5 | pass |
 | FinancialAnalyticsTest | JVM unit | 5 | pass |
-| ScenarioCalculationsTest | JVM unit | 14 | pass |
+| ScenarioCalculationsTest | JVM unit | 20 (14 original unchanged + 6 regressions) | pass |
+| ScenarioEngineTest (new) | JVM unit | 9 | pass |
+| WindowsTest (new) | JVM unit | 6 | pass |
 | DailyReconciliationTest | JVM unit | 16 | pass |
 | RecurrenceEngineTest (new) | JVM unit | 16 | pass |
-| **Unit total** | | **65** | **65 / 65** |
+| **Unit total** | | **87** | **87 / 87** |
 | FinanceDatabaseTest | Device, Room in-memory | 17 (7 new) | pass |
 | RecurrenceDatabaseTest | Device, Room in-memory | 8 (3 new, 2 updated) | pass |
 | MigrationTest (new) | Device, MigrationTestHelper | 6 | pass |
 | ScenarioRepositoryTest | Device, Room in-memory | 7 | pass |
-| DailyScenarioRepositoryTest | Device, Room in-memory | 11 | pass |
+| DailyScenarioRepositoryTest | Device, Room in-memory | 12 (1 new: D12) | pass |
 | NavigationSmokeTest | Device, Espresso, in-memory DB | 3 (2 new) | pass |
-| **Device total** | | **52** | **52 / 52** |
+| ScenarioScreenDeviceTest (new, Gate 1) | Device, Espresso, in-memory DB | 1 | pass |
+| **Device total** | | **54** | **54 / 54** |
 
 Manual device check:
 - The installed APK declares no `INTERNET` permission (`dumpsys package`).
 - The splash screen shows the bundled photo and the dashboard opens.
+
+## What Phase 1 tests prove
+- **Spec §3.2 worked example** (Mon–Fri, 14,000 UGX a day): day 14,000; ISO week 70,000; Jan 2027 21 days = 294,000; Feb 20 = 280,000; year 261 = 3,654,000; average month 304,500. Checked in the engine and **on screen on the device** (Gate 1), including best/worst and category rows.
+- **D9:** projections follow the as-of month (whole calendar month for spending and income), not the plan's start month.
+- **D10:** a weekly item is counted once in any 7-day window.
+- **D17:** the monthly day limit changes daily items only; plans of any age project with no five-year limit.
+- **Comparison (acceptance 4):** Lunch 8,000 → 5,000 on a 22-day month gives −66,000 overall and for Food. Different currencies or windows are refused.
+- **Proposed budget:** category allocations sum to the engine total.
+- **D12:** the daily checklist copies only items planned for that date; a Saturday in a Mon–Fri plan and dates before the start are refused and leave nothing behind.
+- **D11:** rent recorded on the 1st counts once in the month-end forecast (700,000 instead of −442,857 in the test case).
+- **Performance:** 100 items × next 12 months computes well under 300 ms (JVM).
 
 ## What Phase 0 tests prove
 
@@ -59,7 +73,7 @@ Manual device check:
 - **Test isolation.** UI tests run on an in-memory database (`FinanceRepository.useInMemoryDatabaseForTesting`).
 
 ## Known flakiness
-- One run on 2026-12-14 hung inside an Espresso launch over wireless ADB. It did not reproduce in four later runs. Run device tests with the screen awake and unlocked.
+- Device UI tests stall if another app's lock screen appears over the test, which is what happened on 2026-12-14: WhatsApp's fingerprint prompt opened during the run. Don't use the phone while device tests run.
 
 ## Not covered / remaining
 - **App lock, manual flows.** Credential prompt, 60-second grace period after the file picker, Recents thumbnail with the lock on. These need a manual check on a device with a screen lock.

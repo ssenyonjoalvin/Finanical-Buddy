@@ -46,6 +46,10 @@ The root `IMPLEMENTATION_PLAN.md` records the original build and is left unchang
 
 **Gate 1:** device check that the Scenario detail totals match the spec example.
 
+> **Status 2026-12-14: Phase 1 complete. Gate 1 passed.** `ScenarioScreenDeviceTest` reads the spec's totals from the screen on the Pixel 3a. 87/87 unit tests and 54/54 device tests pass.
+> - **Deviation:** MONTHLY items stay on the "first applicable day of each month" rule. It is already drift-free, and the plan required the original tests to stay unchanged. `plusMonths` from a chosen day of the month needs the `byMonthDay` field, which arrives with the v5 schema (Phase 2).
+> - **Not yet done:** the `Clock` abstraction is covered by passing an explicit as-of date into the engine. Income sources and the passed/remaining income split come with v5.
+
 ## Phase 2: Schema v4 and write path. About 2–3 weeks
 
 | Stage | Work | Tests first | Done when |

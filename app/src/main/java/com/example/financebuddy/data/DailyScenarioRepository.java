@@ -13,8 +13,13 @@ public final class DailyScenarioRepository {
     public final DailyScenarioDao dao;
     DailyScenarioRepository(FinanceDatabase db) { this.db = db; dao = db.dailyScenarioDao(); }
 
+    /**
+     * Starts (or reopens) the checklist for one date. Only items that actually occur on that date are copied:
+     * a monthly rent item is not planned on an ordinary Tuesday, and a Saturday in a Mon–Fri plan is refused
+     * with an explanation instead of producing a full working-day list.
+     */
     public long start(long scenarioId, String date, String type, long expectedRevision) {
-        LocalDate.parse(date);
+        LocalDate day = LocalDate.parse(date);
         final long[] result = new long[1];
         db.runInTransaction(() -> {
             DailyScenarioSession existing = dao.existing(scenarioId, date);
@@ -23,8 +28,13 @@ public final class DailyScenarioRepository {
             if (plan == null || plan.archived) throw new IllegalArgumentException("Choose an active scenario");
             long revisionId = db.scenarioDao().latestRevision(scenarioId);
             if (revisionId != expectedRevision) throw new IllegalArgumentException("Scenario changed; review it before starting the day");
-            List<ScenarioItem> sources = db.scenarioDao().activeItems(scenarioId);
-            if (sources.isEmpty()) throw new IllegalArgumentException("Add scenario expenses first");
+            List<ScenarioItem> all = db.scenarioDao().activeItems(scenarioId);
+            if (all.isEmpty()) throw new IllegalArgumentException("Add scenario expenses first");
+            ScenarioCalculations.Schedule schedule = ScenarioRepository.schedule(plan);
+            List<ScenarioItem> sources = new ArrayList<>();
+            for (ScenarioItem source : all)
+                if (ScenarioEngine.occursOn(schedule, source.frequency, source.customInterval, day)) sources.add(source);
+            if (sources.isEmpty()) throw new IllegalArgumentException(notPlannedMessage(plan, schedule, day));
             ScenarioRevision revision = db.scenarioDao().revision(revisionId);
             DailyScenarioSession session = new DailyScenarioSession();
             session.scenarioId = scenarioId; session.date = date; session.estimateType = type;
@@ -42,6 +52,13 @@ public final class DailyScenarioRepository {
             result[0] = session.id;
         });
         return result[0];
+    }
+    static String notPlannedMessage(ScenarioPlan plan, ScenarioCalculations.Schedule schedule, LocalDate day) {
+        String when = day.getDayOfWeek().getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) + " " + day;
+        if (day.isBefore(schedule.start)) return plan.name + " starts on " + plan.startDate + ", so nothing is planned for " + when + ".";
+        if (!ScenarioEngine.occursOn(schedule, "DAILY", 1, day))
+            return when + " is not a planned day in " + plan.name + ". Choose a planned day, or edit the scenario's days.";
+        return "None of " + plan.name + "'s expenses fall on " + when + ": its weekly, monthly or one-off items are planned for other days.";
     }
     public void addUnplanned(long sessionId, String name, String category, String notes) {
         requireText(name, "Expense name"); requireText(category, "Category");

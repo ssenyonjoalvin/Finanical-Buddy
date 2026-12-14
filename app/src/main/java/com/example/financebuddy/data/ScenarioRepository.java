@@ -2,6 +2,7 @@ package com.example.financebuddy.data;
 
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.ScenarioCalculations;
+import com.example.financebuddy.domain.ScenarioEngine;
 import com.example.financebuddy.domain.FinanceMath;
 import org.json.*;
 import java.lang.reflect.Field;
@@ -42,6 +43,15 @@ public final class ScenarioRepository {
             case "WORST": return i.worstMinor;
             default: throw new IllegalArgumentException("Choose an estimation type");
         }
+    }
+    public static List<ScenarioEngine.Item> engineItems(List<ScenarioItem> items) {
+        List<ScenarioEngine.Item> result = new ArrayList<>();
+        for (ScenarioItem i : items) result.add(new ScenarioEngine.Item(i.name, i.category, i.frequency, i.customInterval, i.bestMinor, i.realisticMinor, i.worstMinor));
+        return result;
+    }
+    /** The single way scenario totals are computed: same engine for screens, comparison, versions and budgets. */
+    public static ScenarioEngine.Projection project(ScenarioPlan p, List<ScenarioItem> items, FinanceMath.DateRange window) {
+        return ScenarioEngine.project(p.currency, schedule(p), engineItems(items), window);
     }
     public static long projected(ScenarioPlan p, ScenarioItem i, String type, LocalDate from, LocalDate to) {
         return ScenarioCalculations.project(estimate(i, type), ScenarioCalculations.occurrences(schedule(p), i.frequency, i.customInterval, from, to).size());
@@ -131,14 +141,11 @@ public final class ScenarioRepository {
             if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; review the proposed budget again");
             LocalDate start = LocalDate.parse(from), end = LocalDate.parse(to);
             if (start.isBefore(LocalDate.parse(p.startDate)) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
-            Map<String, Long> categories = new LinkedHashMap<>();
-            long total = 0;
-            for (ScenarioItem i : dao.activeItems(p.id)) {
-                long amount = projected(p, i, type, start, end);
-                categories.put(i.category, Math.addExact(categories.getOrDefault(i.category, 0L), amount));
-                total = Math.addExact(total, amount);
-            }
-            if (categories.isEmpty()) throw new IllegalArgumentException("Add expense items first");
+            List<ScenarioItem> items = dao.activeItems(p.id);
+            if (items.isEmpty()) throw new IllegalArgumentException("Add expense items first");
+            ScenarioEngine.Projection projection = project(p, items, new FinanceMath.DateRange(start, end));
+            Map<String, Long> categories = ScenarioEngine.toProposedBudget(projection, type);
+            long total = projection.total(type);
             if (income < total) throw new IllegalArgumentException("Planned income must cover category allocations (" + FinanceMath.formatMoney(total, p.currency) + ")");
             Budget budget = new Budget(); budget.name = p.name + " · " + type;
             budget.description = "Scenario spending plan; estimates only. No transactions created.";

@@ -29,6 +29,8 @@ public final class ScenarioScreen {
     private LinearLayout detailBody;
     private androidx.appcompat.app.AlertDialog detailDialog;
     private long detailPlanId;
+    /** Projections are anchored on this date (today unless the user picks another), never on the plan start. */
+    private LocalDate asOf = LocalDate.now();
     public ScenarioScreen(AppCompatActivity activity, LinearLayout root, ScenarioViewModel model, String currency) {
         this.activity = activity; this.root = root; this.model = model; defaultCurrency = currency;
         daily = new DailyTrackerScreen(activity, model);
@@ -47,8 +49,8 @@ public final class ScenarioScreen {
             text(box, p.name + (p.archived ? " · Archived" : ""), 22);
             text(box, p.currency + " · from " + p.startDate, 14);
             try {
-                LocalDate start = LocalDate.parse(p.startDate), end = YearMonth.from(start).atEndOfMonth();
-                text(box, "Realistic month: " + money(total(p, "REALISTIC", start, end), p.currency), 18);
+                FinanceMath.DateRange month = Windows.calendarMonth(LocalDate.now());
+                text(box, "Realistic, this month: " + money(total(p, "REALISTIC", month.start, month.end), p.currency), 18);
             } catch (RuntimeException e) { text(box, "Review this scenario’s schedule or amounts.", 14); }
             button(box, "Open spending plan", () -> detail(p));
         }
@@ -115,30 +117,50 @@ public final class ScenarioScreen {
         }));
     }
     private void projections(LinearLayout body, ScenarioPlan p) {
-        LocalDate start = LocalDate.parse(p.startDate), monthEnd = YearMonth.from(start).atEndOfMonth();
-        int days = ScenarioCalculations.occurrences(ScenarioRepository.schedule(p), "DAILY", 1, start, monthEnd).size();
-        text(body, "Projections · " + days + " applicable days this month", 20);
-        text(body, "Day: " + start + "; week: " + start + " to " + start.plusDays(6) + "; month: through " + monthEnd + "; year: through 31 December. Dates before the start are excluded.", 13);
+        List<ScenarioItem> items = model.items(p.id);
+        text(body, "Projections · as of " + asOf, 20);
+        button(body, asOf.equals(LocalDate.now()) ? "Project from another date" : "Back to today", () -> {
+            if (!asOf.equals(LocalDate.now())) { asOf = LocalDate.now(); detail(p); return; }
+            Form form = new Form();
+            EditText date = form.field("Project as of · YYYY-MM-DD", asOf.toString(), false);
+            form.show("Projection date", () -> { asOf = LocalDate.parse(value(date)); detail(p); });
+        });
+        if (asOf.isBefore(LocalDate.parse(p.startDate))) text(body, "This plan starts on " + p.startDate + "; earlier dates have no planned spending.", 13);
+        FinanceMath.DateRange month = Windows.calendarMonth(asOf), year = Windows.calendarYear(asOf);
+        List<String> labels = new ArrayList<>(Arrays.asList("Today", "This week (Mon–Sun)", "Next 7 days", "This month"));
+        List<FinanceMath.DateRange> windows = new ArrayList<>(Arrays.asList(new FinanceMath.DateRange(asOf, asOf), Windows.isoWeek(asOf), Windows.next7Days(asOf), month));
+        Optional<FinanceMath.DateRange> passed = Windows.monthPassed(asOf);
+        if (passed.isPresent()) { labels.add("· month so far"); windows.add(passed.get()); }
+        labels.add("· rest of month"); windows.add(Windows.monthRemaining(asOf));
+        labels.add("This year"); windows.add(year);
+        labels.add("Next 12 months"); windows.add(Windows.next12Months(asOf));
         TableLayout table = table(body);
-        row(table, "Period", "Best", "Realistic", "Worst");
-        LocalDate[] ends = {start, start.plusDays(6), monthEnd, LocalDate.of(start.getYear(), 12, 31)};
-        String[] labels = {"Selected day", "7-day period", "Selected month", "Remaining year"};
-        for (int n = 0; n < ends.length; n++) row(table, labels[n], money(total(p, "BEST", start, ends[n]), p.currency), money(total(p, "REALISTIC", start, ends[n]), p.currency), money(total(p, "WORST", start, ends[n]), p.currency));
-        if (p.hasIncome) {
-            row(table, "Month income remaining", money(ScenarioCalculations.remaining(p.incomeMinor, total(p, "BEST", start, monthEnd)), p.currency), money(ScenarioCalculations.remaining(p.incomeMinor, total(p, "REALISTIC", start, monthEnd)), p.currency), money(ScenarioCalculations.remaining(p.incomeMinor, total(p, "WORST", start, monthEnd)), p.currency));
-            text(body, "Expected income for this selected month: " + money(p.incomeMinor, p.currency) + ". This is a plan, not received income.", 13);
+        row(table, "Window", "Days", "Best", "Realistic", "Worst");
+        ScenarioEngine.Projection monthProjection = null, yearProjection = null;
+        for (int n = 0; n < windows.size(); n++) {
+            FinanceMath.DateRange w = windows.get(n);
+            ScenarioEngine.Projection pr = ScenarioRepository.project(p, items, w);
+            if (w == month) monthProjection = pr;
+            if (w == year) yearProjection = pr;
+            row(table, labels.get(n) + "\n" + w.start + (w.start.equals(w.end) ? "" : " – " + w.end), String.valueOf(pr.applicableDays),
+                    money(pr.totals[0], p.currency), money(pr.totals[1], p.currency), money(pr.totals[2], p.currency));
         }
-        text(body, "Daily items repeat on applicable days. Weekly/monthly items occur on the first applicable day of each ISO week/month. Once occurs on the first applicable day. Custom repeats every N applicable days, starting with the first.", 13);
+        row(table, "Average month\n(this year ÷ 12)", "", money(ScenarioEngine.perMonth(yearProjection.totals[0], 12), p.currency),
+                money(ScenarioEngine.perMonth(yearProjection.totals[1], 12), p.currency), money(ScenarioEngine.perMonth(yearProjection.totals[2], 12), p.currency));
+        if (p.hasIncome) {
+            row(table, "Income left this month", "", money(ScenarioEngine.remaining(p.incomeMinor, monthProjection.totals[0]), p.currency),
+                    money(ScenarioEngine.remaining(p.incomeMinor, monthProjection.totals[1]), p.currency), money(ScenarioEngine.remaining(p.incomeMinor, monthProjection.totals[2]), p.currency));
+            LocalDate planStart = LocalDate.parse(p.startDate);
+            text(body, "Expected monthly income " + money(p.incomeMinor, p.currency) + " against spending for the whole of " + month.start.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) + " (" + month.start + " – " + month.end + "). This is a plan, not received income."
+                    + (month.contains(planStart) && planStart.isAfter(month.start) ? " The plan starts on " + planStart + ", so earlier days of this month have no planned spending." : ""), 13);
+        }
+        text(body, "Daily items repeat on every selected day (the monthly day limit applies to daily items only). Weekly items repeat every 7 days from their first day. Monthly items occur on the first selected day of each month. Once occurs on the first selected day. Custom repeats every N selected days.", 13);
     }
     private void categorySummary(LinearLayout body, ScenarioPlan p) {
-        text(body, "Category estimates · selected month", 19);
+        FinanceMath.DateRange month = Windows.calendarMonth(asOf);
+        text(body, "Category estimates · " + month.start + " – " + month.end, 19);
         TableLayout table = table(body); row(table, "Category", "Best", "Realistic", "Worst");
-        Map<String, long[]> sums = new LinkedHashMap<>();
-        LocalDate start = LocalDate.parse(p.startDate), end = YearMonth.from(start).atEndOfMonth();
-        for (ScenarioItem i : model.items(p.id)) {
-            long[] values = sums.computeIfAbsent(i.category, key -> new long[3]);
-            for (int n = 0; n < 3; n++) values[n] = Math.addExact(values[n], ScenarioRepository.projected(p, i, TYPES[n], start, end));
-        }
+        Map<String, long[]> sums = ScenarioRepository.project(p, model.items(p.id), month).byCategory;
         for (Map.Entry<String, long[]> entry : sums.entrySet()) row(table, entry.getKey(), money(entry.getValue()[0], p.currency), money(entry.getValue()[1], p.currency), money(entry.getValue()[2], p.currency));
     }
     private void actualSummary(LinearLayout body, ScenarioPlan p) {
@@ -153,7 +175,8 @@ public final class ScenarioScreen {
         for (DailyScenarioItem i : model.dailyItems) if (dailySessions.containsKey(i.sessionId)) dailyItems.put(i.id, i);
         Set<Long> dailyPayments = new HashSet<>();
         for (ActualExpenseRecord r : model.dailyRecords) if (dailyItems.containsKey(r.dailyItemId) && r.transactionId != null) dailyPayments.add(r.transactionId);
-        LocalDate start = LocalDate.parse(p.startDate), end = YearMonth.from(start).atEndOfMonth();
+        FinanceMath.DateRange month = Windows.calendarMonth(asOf);
+        LocalDate start = month.start, end = month.end;
         long monthActual = 0, estimated = 0, actual = 0;
         Map<String, long[]> categories = new LinkedHashMap<>();
         TableLayout table = table(body); row(table, "Date / item", "Recorded plan", "Actual", "Below / over plan");
@@ -183,7 +206,7 @@ public final class ScenarioScreen {
             if (!date.isBefore(start) && !date.isAfter(end)) monthActual = Math.addExact(monthActual, r.actualMinor);
         }
         text(body, "Matched occurrences · all dates: estimated " + money(estimated, p.currency) + ", actual " + money(actual, p.currency) + ", " + variance(Math.subtractExact(estimated, actual), p.currency), 15);
-        text(body, "Selected month · realistic plan " + money(total(p, "REALISTIC", start, end), p.currency) + " vs recorded " + money(monthActual, p.currency) + ". Unrecorded expenses are not assumed to be savings.", 15);
+        text(body, start + " – " + end + " · realistic plan " + money(total(p, "REALISTIC", start, end), p.currency) + " vs recorded " + money(monthActual, p.currency) + ". Unrecorded expenses are not assumed to be savings.", 15);
         for (Map.Entry<String, long[]> entry : categories.entrySet()) {
             long[] c = entry.getValue();
             text(body, entry.getKey() + ": " + c[3] + " of " + c[2] + " recorded occurrences over estimate; " + variance(Math.subtractExact(c[0], c[1]), p.currency) + (c[3] >= 2 ? " · repeatedly exceeds estimates" : ""), 14);
@@ -201,7 +224,7 @@ public final class ScenarioScreen {
         for (int n = 0; n < 7; n++) { days[n] = new CheckBox(activity); days[n].setText(names[n]); days[n].setChecked(old == null || (old.weekdays & (1 << n)) != 0); form.body.addView(days[n]); }
         EditText cap = form.field("Applicable days per month · 0 = all; otherwise first N selected dates", old == null ? "0" : String.valueOf(old.monthlyDays), true);
         EditText dates = form.field("Optional custom dates · comma-separated YYYY-MM-DD", old == null ? "" : old.customDates, false);
-        EditText income = form.field("Expected income for selected month · optional", old == null || !old.hasIncome ? "" : amount(old.incomeMinor, old.currency), true);
+        EditText income = form.field("Expected monthly income · optional", old == null || !old.hasIncome ? "" : amount(old.incomeMinor, old.currency), true);
         form.show(old == null ? "Create scenario" : "Edit scenario", () -> {
             ScenarioPlan p = old == null ? new ScenarioPlan() : copy(old);
             p.name = required(name); p.currency = value(currency).toUpperCase(Locale.ROOT); p.startDate = LocalDate.parse(value(start)).toString();
@@ -226,19 +249,14 @@ public final class ScenarioScreen {
         Runnable update = () -> {
             try {
                 ScenarioItem i = draft(old, p.id, name, category, notes, best, realistic, worst, frequency, interval, p.currency);
-                LocalDate start = LocalDate.parse(p.startDate), end = YearMonth.from(start).atEndOfMonth();
-                StringBuilder result = new StringBuilder("Scenario totals including this item:\n");
-                for (String type : TYPES) {
-                    long daily = 0, weekly = 0, monthly = 0;
-                    List<ScenarioItem> list = new ArrayList<>(model.items(p.id));
-                    list.removeIf(existing -> old != null && existing.id == old.id); list.add(i);
-                    for (ScenarioItem item : list) {
-                        daily = Math.addExact(daily, ScenarioRepository.projected(p, item, type, start, start));
-                        weekly = Math.addExact(weekly, ScenarioRepository.projected(p, item, type, start, start.plusDays(6)));
-                        monthly = Math.addExact(monthly, ScenarioRepository.projected(p, item, type, start, end));
-                    }
-                    result.append(type).append(": day ").append(money(daily, p.currency)).append(" / week ").append(money(weekly, p.currency)).append(" / month ").append(money(monthly, p.currency)).append('\n');
-                }
+                List<ScenarioItem> list = new ArrayList<>(model.items(p.id));
+                list.removeIf(existing -> old != null && existing.id == old.id); list.add(i);
+                ScenarioEngine.Projection day = ScenarioRepository.project(p, list, new FinanceMath.DateRange(asOf, asOf)),
+                        week = ScenarioRepository.project(p, list, Windows.isoWeek(asOf)),
+                        month = ScenarioRepository.project(p, list, Windows.calendarMonth(asOf));
+                StringBuilder result = new StringBuilder("Scenario totals including this item (as of " + asOf + "; week Mon–Sun; whole month):\n");
+                for (int t = 0; t < 3; t++)
+                    result.append(TYPES[t]).append(": day ").append(money(day.totals[t], p.currency)).append(" / week ").append(money(week.totals[t], p.currency)).append(" / month ").append(money(month.totals[t], p.currency)).append('\n');
                 preview.setText(result);
             } catch (RuntimeException e) { preview.setText("Enter valid amounts and a custom interval from 1–366 to preview totals."); }
         };
@@ -292,8 +310,10 @@ public final class ScenarioScreen {
         long revision = latestRevision(p.id);
         Form form = new Form();
         Spinner type = form.choice("Estimate type", TYPES, "REALISTIC");
-        EditText start = form.field("Budget start · YYYY-MM-DD", p.startDate, false);
-        EditText end = form.field("Budget end · YYYY-MM-DD", YearMonth.from(LocalDate.parse(p.startDate)).atEndOfMonth().toString(), false);
+        LocalDate planStart = LocalDate.parse(p.startDate), monthStart = Windows.calendarMonth(asOf).start;
+        LocalDate defaultStart = monthStart.isBefore(planStart) ? planStart : monthStart;
+        EditText start = form.field("Budget start · YYYY-MM-DD", defaultStart.toString(), false);
+        EditText end = form.field("Budget end · YYYY-MM-DD", YearMonth.from(defaultStart).atEndOfMonth().toString(), false);
         EditText income = form.field("Planned income for this budget · " + p.currency, p.hasIncome ? amount(p.incomeMinor, p.currency) : "", true);
         form.show("Propose budget", () -> {
             String selected = type.getSelectedItem().toString(); LocalDate from = LocalDate.parse(value(start)), to = LocalDate.parse(value(end));
@@ -311,51 +331,47 @@ public final class ScenarioScreen {
         TableLayout table = new TableLayout(activity); scroll.addView(table);
         List<ScenarioPlan> plans = new ArrayList<>(); for (ScenarioPlan p : model.plans) if (!p.archived) plans.add(p);
         if (plans.isEmpty()) { info("Compare scenarios", "Create a scenario first."); return; }
-        String[] header = new String[plans.size() + 1]; header[0] = "Monthly projection";
-        for (int n = 0; n < plans.size(); n++) {
-            ScenarioPlan p = plans.get(n); LocalDate start = LocalDate.parse(p.startDate);
-            header[n + 1] = p.name + "\n" + p.currency + "\n" + start + " to " + YearMonth.from(start).atEndOfMonth();
-        }
+        FinanceMath.DateRange month = Windows.calendarMonth(asOf);
+        String[] header = new String[plans.size() + 1]; header[0] = month.start + " – " + month.end;
+        for (int n = 0; n < plans.size(); n++) header[n + 1] = plans.get(n).name + "\n" + plans.get(n).currency;
         row(table, header);
         try {
-            for (String type : TYPES) {
-                String[] values = new String[plans.size() + 1]; values[0] = type;
-                for (int n = 0; n < plans.size(); n++) {
-                    ScenarioPlan p = plans.get(n); LocalDate start = LocalDate.parse(p.startDate);
-                    values[n + 1] = money(total(p, type, start, YearMonth.from(start).atEndOfMonth()), p.currency);
-                }
+            ScenarioEngine.Projection[] projections = new ScenarioEngine.Projection[plans.size()];
+            for (int n = 0; n < plans.size(); n++) projections[n] = ScenarioRepository.project(plans.get(n), model.items(plans.get(n).id), month);
+            for (int t = 0; t < 3; t++) {
+                String[] values = new String[plans.size() + 1]; values[0] = TYPES[t];
+                for (int n = 0; n < plans.size(); n++) values[n + 1] = money(projections[n].totals[t], plans.get(n).currency);
                 row(table, values);
             }
             String[] days = new String[plans.size() + 1]; days[0] = "Applicable days";
-            for (int n = 0; n < plans.size(); n++) {
-                ScenarioPlan p = plans.get(n); LocalDate start = LocalDate.parse(p.startDate);
-                days[n + 1] = String.valueOf(ScenarioCalculations.occurrences(ScenarioRepository.schedule(p), "DAILY", 1, start, YearMonth.from(start).atEndOfMonth()).size());
-            }
+            for (int n = 0; n < plans.size(); n++) days[n + 1] = String.valueOf(projections[n].applicableDays);
             row(table, days);
         } catch (RuntimeException error) { text(body, "Unable to compare: " + error.getMessage(), 15); }
         show("Scenario comparison", body);
     }
     private void history(ScenarioPlan p) {
         LinearLayout body = column(); text(body, "Saved versions · newest first. Each version retains its original schedule, currency, items and estimates.", 14);
-        TableLayout table = table(body); row(table, "Saved version", "Best month", "Realistic month", "Worst month");
+        FinanceMath.DateRange month = Windows.calendarMonth(asOf);
+        text(body, "Totals for " + month.start + " – " + month.end + ", recalculated from each saved version.", 14);
+        TableLayout table = table(body); row(table, "Saved version", "Best", "Realistic", "Worst");
         for (ScenarioRevision revision : model.revisions) if (revision.scenarioId == p.id) {
             try {
                 JSONObject snapshot = new JSONObject(revision.snapshot), json = snapshot.getJSONObject("plan");
                 ScenarioPlan saved = new ScenarioPlan(); saved.name = json.getString("name"); saved.currency = json.getString("currency"); saved.startDate = json.getString("startDate");
                 saved.weekdays = json.getInt("weekdays"); saved.monthlyDays = json.getInt("monthlyDays"); saved.customDates = json.getString("customDates");
-                LocalDate start = LocalDate.parse(saved.startDate), end = YearMonth.from(start).atEndOfMonth();
                 String[] dayNames = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
                 List<String> selectedDays = new ArrayList<>(); for (int d = 0; d < 7; d++) if ((saved.weekdays & (1 << d)) != 0) selectedDays.add(dayNames[d]);
-                long[] totals = new long[3]; StringBuilder descriptions = new StringBuilder(saved.name + "\nFrom " + saved.startDate + " · " + saved.currency + "\nWeekdays: " + String.join(", ", selectedDays) + "\nMonthly day limit: " + (saved.monthlyDays == 0 ? "all selected days" : saved.monthlyDays) + "\nCustom dates: " + saved.customDates + "\n");
+                List<ScenarioItem> savedItems = new ArrayList<>(); StringBuilder descriptions = new StringBuilder(saved.name + "\nFrom " + saved.startDate + " · " + saved.currency + "\nWeekdays: " + String.join(", ", selectedDays) + "\nMonthly day limit: " + (saved.monthlyDays == 0 ? "all selected days" : saved.monthlyDays) + "\nCustom dates: " + saved.customDates + "\n");
                 if (json.getBoolean("hasIncome")) descriptions.append("Expected income: ").append(money(json.getLong("incomeMinor"), saved.currency)).append('\n');
                 JSONArray items = snapshot.getJSONArray("items");
                 for (int n = 0; n < items.length(); n++) {
                     JSONObject item = items.getJSONObject(n); ScenarioItem i = new ScenarioItem();
                     i.bestMinor = item.getLong("bestMinor"); i.realisticMinor = item.getLong("realisticMinor"); i.worstMinor = item.getLong("worstMinor");
                     i.frequency = item.getString("frequency"); i.customInterval = item.getInt("customInterval");
-                    for (int t = 0; t < 3; t++) totals[t] = Math.addExact(totals[t], ScenarioRepository.projected(saved, i, TYPES[t], start, end));
+                    i.name = item.getString("name"); i.category = item.getString("category"); savedItems.add(i);
                     descriptions.append(n + 1).append(". ").append(item.getString("name")).append(" · ").append(item.getString("category")).append("\nBest ").append(money(i.bestMinor, saved.currency)).append(" / realistic ").append(money(i.realisticMinor, saved.currency)).append(" / worst ").append(money(i.worstMinor, saved.currency)).append("\n").append(i.frequency).append(" · custom interval ").append(i.customInterval).append("\n").append(item.getString("notes")).append("\n\n");
                 }
+                long[] totals = ScenarioRepository.project(saved, savedItems, month).totals;
                 String title = "#" + revision.id + " · " + DateFormat.getDateTimeInstance().format(new Date(revision.createdAt));
                 row(table, title, money(totals[0], saved.currency), money(totals[1], saved.currency), money(totals[2], saved.currency));
                 button(body, "View version #" + revision.id, () -> info(title, descriptions.toString()));
@@ -364,9 +380,7 @@ public final class ScenarioScreen {
         show("Estimate history · " + p.name, body);
     }
     private long total(ScenarioPlan p, String type, LocalDate from, LocalDate to) {
-        long total = 0;
-        for (ScenarioItem i : model.items(p.id)) total = Math.addExact(total, ScenarioRepository.projected(p, i, type, from, to));
-        return total;
+        return ScenarioRepository.project(p, model.items(p.id), new FinanceMath.DateRange(from, to)).total(type);
     }
     private ScenarioPlan copy(ScenarioPlan p) {
         ScenarioPlan copy = new ScenarioPlan(); copy.id = p.id; copy.name = p.name; copy.currency = p.currency;

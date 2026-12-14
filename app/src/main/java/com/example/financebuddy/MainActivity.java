@@ -135,7 +135,7 @@ public class MainActivity extends AppCompatActivity {
         if(income>0) {text(insights,"Your savings transfer rate is "+percent(savingsFlow,income)+"% of recorded income this period.",14,false,GREEN);found=true;}
         if(available<0) {text(insights,"Recorded outflows exceed income by "+money(-available,currency)+". Review upcoming payments before spending more.",14,false,RED);found=true;}
         long days=java.time.temporal.ChronoUnit.DAYS.between(rangeStart(),rangeEnd())+1;String priorStart=rangeStart().minusDays(days).toString(),priorEnd=rangeStart().minusDays(1).toString();long priorExpenses=0;for(LedgerTransaction t:data.transactions)if(t.currency.equals(currency)&&t.date.compareTo(priorStart)>=0&&t.date.compareTo(priorEnd)<=0)priorExpenses=add(priorExpenses,t.amountMinor);String change=FinancialAnalytics.spendingChangeInsight(expenses,priorExpenses,currency);if(!change.isEmpty()){text(insights,change+" Compared with "+priorStart+" to "+priorEnd+".",14,false,muted());found=true;}
-        if(period.equals("This month")&&(income>0||expenses>0)){long forecast=subtract(subtract(FinanceMath.projectedMonthEndBalance(income,expenses,LocalDate.now()),savingsFlow),debtFlow);text(insights,"If your daily expense pace continues, estimated month-end cash is "+money(forecast,currency)+". Based on income recorded so far; future income is excluded.",14,false,forecast<0?ORANGE:muted());found=true;}
+        if(period.equals("This month")&&(income>0||expenses>0)){monthEndInsight(insights,income,expenses,savingsFlow,debtFlow);found=true;}
         if(!found) text(insights,"Record income and expenses to reveal useful patterns in your own data.",14,false,muted());
         section("Upcoming payments"); upcoming();
         section("Recent activity");
@@ -247,6 +247,29 @@ public class MainActivity extends AppCompatActivity {
         for(FinancialReminder r:data.reminders){LinearLayout box=card();text(box,r.title,18,true,0);text(box,r.type+" · "+r.dueDate+" · "+r.frequency+" · "+(r.enabled?"Enabled":"Paused"),13,false,muted());button(box,"Edit reminder",()->reminderForm(r));button(box,r.enabled?"Pause":"Enable",()->writeSchedule(()->{FinancialReminder copy=detached(r);copy.enabled=!r.enabled;copy.updatedAt=System.currentTimeMillis();model.repository.dao.updateReminder(copy);}));button(box,"Delete reminder",()->confirm("Delete reminder?","You can create another reminder at any time.",()->write(()->model.repository.dao.deleteReminder(r))));}
     }
     /** Missed entries older than FinanceRepository.CATCH_UP_DAYS are shown for review, never posted silently. */
+    /** D11: recurring bills count once; only the remaining day-to-day spending is extrapolated, from day 7. */
+    private void monthEndInsight(LinearLayout insights,long income,long expenses,long savingsFlow,long debtFlow){
+        LocalDate today=LocalDate.now(),monthEnd=today.withDayOfMonth(today.lengthOfMonth());
+        long scheduledSoFar=0;
+        for(LedgerTransaction t:data.transactions)if(matches(t.currency,t.date)&&(t.recurring||t.clientReference!=null&&t.clientReference.startsWith("recurring:")))scheduledSoFar=add(scheduledSoFar,t.amountMinor);
+        long stillDue=0;
+        for(RecurringTransaction r:data.recurring){
+            if(!r.enabled||!"ACTIVE".equals(r.status)||!"EXPENSE".equals(r.type)||!r.currency.equals(currency))continue;
+            try{LocalDate next=LocalDate.parse(r.nextDate),anchor=com.example.financebuddy.domain.RecurrenceEngine.anchorOrDefault(r.anchorDate,next);
+                LocalDate from=next.isAfter(today)?next:today.plusDays(1);
+                stillDue=add(stillDue,Math.multiplyExact(r.amountMinor,com.example.financebuddy.domain.RecurrenceEngine.countBetween(anchor,r.frequency,from,monthEnd)));
+            }catch(RuntimeException ignored){}
+        }
+        long discretionary=Math.max(0,subtract(expenses,scheduledSoFar));
+        String bills=scheduledSoFar>0||stillDue>0?" Scheduled bills count once ("+money(add(scheduledSoFar,stillDue),currency)+" this month).":"";
+        if(today.getDayOfMonth()<FinanceMath.MIN_DAYS_FOR_PACE){
+            long known=subtract(subtract(subtract(income,add(expenses,stillDue)),savingsFlow),debtFlow);
+            text(insights,"After recorded spending and scheduled bills still due, month-end cash is at most "+money(known,currency)+". A spending-pace forecast appears from day "+FinanceMath.MIN_DAYS_FOR_PACE+"."+bills,14,false,known<0?ORANGE:muted());
+            return;
+        }
+        long forecast=subtract(subtract(FinanceMath.projectedMonthEndBalance(income,scheduledSoFar,discretionary,stillDue,today),savingsFlow),debtFlow);
+        text(insights,"If your day-to-day spending pace continues, estimated month-end cash is "+money(forecast,currency)+"."+bills+" Based on income recorded so far; future income is excluded.",14,false,forecast<0?ORANGE:muted());
+    }
     private void catchUpCard(LinearLayout box,RecurringTransaction r){
         LocalDate today=LocalDate.now(),from=LocalDate.parse(r.nextDate);
         LocalDate anchor=com.example.financebuddy.domain.RecurrenceEngine.anchorOrDefault(r.anchorDate,from);

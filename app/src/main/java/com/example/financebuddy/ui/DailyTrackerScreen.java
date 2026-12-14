@@ -30,7 +30,7 @@ public final class DailyTrackerScreen {
         Form f = new Form();
         EditText date = f.field("Date · YYYY-MM-DD", LocalDate.now().toString(), false);
         Spinner type = f.choice("Estimates to copy", new String[]{"BEST", "REALISTIC", "WORST"}, "REALISTIC");
-        text(f.body, "Every template item is copied at its per-occurrence amount. Review weekly/monthly items for this day. An existing session for this scenario and date will reopen instead of creating another.");
+        text(f.body, "Only the items planned for this date are copied, at their per-occurrence amount (a monthly item appears only on its day). A date outside the scenario\u2019s days is refused with an explanation. An existing session for this scenario and date will reopen instead of creating another.");
         long revision = 0; for (ScenarioRevision r : model.revisions) if (r.scenarioId == plan.id) { revision = r.id; break; }
         final long expected = revision;
         f.show("Start daily checklist · " + plan.name, () -> model.startDaily(plan.id, LocalDate.parse(value(date)).toString(), type.getSelectedItem().toString(), expected));

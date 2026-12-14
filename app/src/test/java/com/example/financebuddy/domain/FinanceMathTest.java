@@ -60,4 +60,14 @@ public class FinanceMathTest {
         assertTrue(FinanceMath.categoryInsight("Transport", 85, 100, 10).contains("85%"));
         assertEquals("", FinanceMath.categoryInsight("Transport", 20, 100, 10));
     }
+    /** D11: rent recorded on the 1st is counted once, not multiplied by the month's pace. */
+    @Test public void monthEndForecastCountsScheduledBillsOnce() {
+        LocalDate fourteenthNovember = LocalDate.of(2026, 11, 14);
+        // Old behaviour: everything extrapolated → (1,000,000 + 140,000) × 30 / 14 = 2,442,857 → −442,857.
+        assertEquals(-442857, FinanceMath.projectedMonthEndBalance(2_000_000, 1_140_000, fourteenthNovember));
+        // Rent is scheduled; only the 140,000 of day-to-day spending is extrapolated (300,000).
+        assertEquals(700_000, FinanceMath.projectedMonthEndBalance(2_000_000, 1_000_000, 140_000, 0, fourteenthNovember));
+        // A bill still due later this month is included once.
+        assertEquals(650_000, FinanceMath.projectedMonthEndBalance(2_000_000, 1_000_000, 140_000, 50_000, fourteenthNovember));
+    }
 }
