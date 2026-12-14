@@ -4,6 +4,7 @@ import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.ScenarioCalculations;
 import com.example.financebuddy.domain.ScenarioEngine;
 import com.example.financebuddy.domain.FinanceMath;
+import com.example.financebuddy.domain.WhatIf;
 import org.json.*;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -92,7 +93,7 @@ public final class ScenarioRepository {
     public void saveItem(ScenarioItem i) {
         validateItem(i);
         db.runInTransaction(() -> {
-            editablePlan(i.scenarioId);
+            editableItemsOf(i.scenarioId);
             if (i.id == 0) {
                 List<ScenarioItem> existing = dao.activeItems(i.scenarioId);
                 i.position = existing.size();
@@ -111,7 +112,7 @@ public final class ScenarioRepository {
         validateIncome(line);
         final long[] id = new long[1];
         db.runInTransaction(() -> {
-            editablePlan(line.scenarioId);
+            editableItemsOf(line.scenarioId);
             if (line.incomeSourceId != null) {
                 IncomeSource source = db.dao().getIncomeSource(line.incomeSourceId);
                 if (source == null || !source.currency.equals(requiredPlan(line.scenarioId).currency)) throw new IllegalArgumentException("Income source does not match the plan currency");
@@ -236,6 +237,115 @@ public final class ScenarioRepository {
             }
         });
     }
+    // ---- What-if (stage 3.3): resolve, save as variant, apply to base -------------------------------
+
+    /** The plan as the what-if engine sees it. A variant is its base (as it is now) with its saved changes applied. */
+    public WhatIf.Result resolve(long planId) {
+        ScenarioPlan p = requiredPlan(planId);
+        if (ScenarioPlan.VARIANT.equals(p.kind)) return WhatIf.apply(resolve(p.baseScenarioId).plan, deltas(planId));
+        return WhatIf.apply(planOf(p, dao.activeItems(planId), dao.incomes(planId)), Collections.emptyList());
+    }
+    /** A base or standalone plan as an immutable what-if value (from rows the caller already has). */
+    public static WhatIf.Plan planOf(ScenarioPlan p, List<ScenarioItem> activeItems, List<ScenarioIncome> incomes) {
+        List<WhatIf.Item> items = new ArrayList<>();
+        for (ScenarioItem i : activeItems)
+            if (!i.removed) items.add(new WhatIf.Item(i.itemKey, i.name, i.category, i.frequency, i.customInterval, i.bestMinor, i.realisticMinor, i.worstMinor));
+        ScenarioCalculations.Schedule schedule = schedule(p);
+        return new WhatIf.Plan(p.currency, schedule.start, schedule.weekdays, schedule.monthlyDays, schedule.dates, items,
+                engineIncomes(incomes), Collections.emptyList(), Collections.emptyList());
+    }
+
+    public List<WhatIf.Delta> deltas(long variantId) {
+        List<WhatIf.Delta> result = new ArrayList<>();
+        for (ScenarioDelta row : dao.deltas(variantId)) result.add(toDelta(row));
+        return result;
+    }
+    public static WhatIf.Delta toDelta(ScenarioDelta row) {
+        try {
+            JSONObject json = new JSONObject(row.payloadJson);
+            Map<String, String> values = new LinkedHashMap<>();
+            for (Iterator<String> keys = json.keys(); keys.hasNext(); ) { String k = keys.next(); values.put(k, json.getString(k)); }
+            return new WhatIf.Delta(WhatIf.Type.valueOf(row.type), row.targetKey, values);
+        } catch (JSONException | IllegalArgumentException e) { throw new IllegalArgumentException("A saved what-if change could not be read", e); }
+    }
+
+    /**
+     * Saves a what-if as a new variant plan: it stores only the changes and always resolves against the base as it
+     * is now. The base becomes a BASE plan and is otherwise not touched. Returns the variant's id.
+     */
+    public long saveAsVariant(long baseId, String name, List<WhatIf.Delta> changes, long expectedRevision) {
+        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Name the what-if");
+        if (changes.isEmpty()) throw new IllegalArgumentException("Add at least one change");
+        final long[] id = new long[1];
+        db.runInTransaction(() -> {
+            ScenarioPlan base = editablePlan(baseId);
+            if (ScenarioPlan.VARIANT.equals(base.kind)) throw new IllegalArgumentException("Start what-ifs from the base plan");
+            if (dao.latestRevision(baseId) != expectedRevision) throw new IllegalArgumentException("The plan changed; review the what-if again");
+            WhatIf.apply(resolve(baseId).plan, changes);   // every change must be valid before anything is written
+            if (!ScenarioPlan.BASE.equals(base.kind)) { base.kind = ScenarioPlan.BASE; dao.updatePlan(base); }
+            ScenarioPlan variant = new ScenarioPlan();
+            variant.name = name.trim(); variant.currency = base.currency; variant.startDate = base.startDate; variant.weekdays = base.weekdays;
+            variant.monthlyDays = base.monthlyDays; variant.customDates = base.customDates; variant.bufferMinor = base.bufferMinor;
+            variant.kind = ScenarioPlan.VARIANT; variant.baseScenarioId = baseId;
+            variant.id = dao.insertPlan(variant);
+            for (int n = 0; n < changes.size(); n++) {
+                WhatIf.Delta change = changes.get(n);
+                ScenarioDelta row = new ScenarioDelta(); row.scenarioId = variant.id; row.position = n; row.type = change.type.name();
+                row.targetKey = change.target; row.payloadJson = new JSONObject(change.values).toString();
+                dao.insertDelta(row);
+            }
+            snapshot(variant.id);
+            id[0] = variant.id;
+        });
+        return id[0];
+    }
+
+    /**
+     * Writes a what-if into the base plan as exactly one new version: changed amounts and schedules, new and removed
+     * items, income changes and plan days. The previous version stays in the history. Loans and one-off purchases
+     * are not plan items: save those as a variant.
+     */
+    public void applyToBase(long baseId, List<WhatIf.Delta> changes, long expectedRevision) {
+        for (WhatIf.Delta change : changes)
+            if (change.type == WhatIf.Type.ADD_LOAN || change.type == WhatIf.Type.ONE_OFF)
+                throw new IllegalArgumentException("Loans and one-off purchases are not plan items. Save this what-if as a variant instead.");
+        db.runInTransaction(() -> {
+            ScenarioPlan base = editablePlan(baseId);
+            if (ScenarioPlan.VARIANT.equals(base.kind)) throw new IllegalArgumentException("Apply changes to the base plan");
+            if (dao.latestRevision(baseId) != expectedRevision) throw new IllegalArgumentException("The plan changed; review the what-if again");
+            WhatIf.Plan result = WhatIf.apply(resolve(baseId).plan, changes).plan;
+            Map<String, ScenarioItem> existing = new LinkedHashMap<>();
+            for (ScenarioItem i : dao.activeItems(baseId)) existing.put(i.itemKey, i);
+            int position = 0;
+            for (WhatIf.Item item : result.items) {
+                ScenarioItem row = existing.remove(item.key);
+                if (row == null) { row = new ScenarioItem(); row.scenarioId = baseId; row.itemKey = item.key; }
+                row.name = item.name; row.category = item.category; row.frequency = item.frequency; row.customInterval = item.interval;
+                row.bestMinor = item.best; row.realisticMinor = item.realistic; row.worstMinor = item.worst; row.position = position++;
+                validateItem(row);
+                if (row.id == 0) row.id = dao.insertItem(row); else dao.updateItem(row);
+            }
+            for (ScenarioItem gone : existing.values()) { gone.removed = true; dao.updateItem(gone); }
+            Map<String, ScenarioIncome> incomes = new LinkedHashMap<>();
+            for (ScenarioIncome line : dao.incomes(baseId)) incomes.put(line.incomeKey, line);
+            position = 0;
+            for (ScenarioEngine.IncomeLine line : result.incomes) {
+                ScenarioIncome row = incomes.remove(line.key);
+                if (row == null) { row = new ScenarioIncome(); row.scenarioId = baseId; row.incomeKey = line.key; }
+                row.name = line.name; row.frequency = line.frequency; row.byMonthDay = line.byMonthDay;
+                row.minMinor = line.amount(2); row.typicalMinor = line.amount(1); row.maxMinor = line.amount(0); row.position = position++;
+                row.updatedAt = System.currentTimeMillis();
+                validateIncome(row);
+                if (row.id == 0) row.id = dao.insertIncome(row); else dao.updateIncome(row);
+            }
+            for (ScenarioIncome gone : incomes.values()) dao.deleteIncome(gone);
+            base.weekdays = result.weekdays; base.monthlyDays = result.monthlyDays;
+            validatePlan(base);
+            dao.updatePlan(base);
+            snapshot(baseId);   // the one new version
+        });
+    }
+
     private ScenarioPlan requiredPlan(long id) {
         ScenarioPlan p = dao.plan(id);
         if (p == null) throw new IllegalArgumentException("Scenario no longer exists");
@@ -244,6 +354,12 @@ public final class ScenarioRepository {
     private ScenarioPlan editablePlan(long id) {
         ScenarioPlan p = requiredPlan(id);
         if (p.archived) throw new IllegalArgumentException("Restore this scenario before making changes");
+        return p;
+    }
+    /** Items and income belong to base and standalone plans; a variant holds only its what-if changes. */
+    private ScenarioPlan editableItemsOf(long id) {
+        ScenarioPlan p = editablePlan(id);
+        if (ScenarioPlan.VARIANT.equals(p.kind)) throw new IllegalArgumentException("This is a what-if: change it through its changes, or edit the base plan");
         return p;
     }
     private void snapshot(long id) {
@@ -256,6 +372,9 @@ public final class ScenarioRepository {
             JSONArray incomes = new JSONArray();
             for (ScenarioIncome line : dao.incomes(id)) incomes.put(encode(line));
             root.put("incomes", incomes);
+            JSONArray deltas = new JSONArray();
+            for (ScenarioDelta delta : dao.deltas(id)) deltas.put(encode(delta));
+            root.put("deltas", deltas);
             ScenarioRevision revision = new ScenarioRevision(); revision.scenarioId = id; revision.snapshot = root.toString();
             dao.insertRevision(revision);
         } catch (Exception error) { throw new IllegalArgumentException("Unable to preserve estimate history", error); }

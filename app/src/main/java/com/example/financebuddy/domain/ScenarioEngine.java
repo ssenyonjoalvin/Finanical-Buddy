@@ -106,6 +106,8 @@ public final class ScenarioEngine {
         public final long[] delta = new long[3];
         /** Category → (other − base) per case; categories from both sides. */
         public final Map<String, long[]> categoryDelta = new LinkedHashMap<>();
+        /** Income and income-left differences, per case (other − base). */
+        public final long[] incomeDelta = new long[3], netDelta = new long[3];
         Comparison(Projection base, Projection other) { this.base = base; this.other = other; }
     }
 
@@ -149,6 +151,12 @@ public final class ScenarioEngine {
         return result;
     }
 
+    /** Adds an amount that is the same in every case (a one-off purchase, a loan installment) as spending. */
+    static void addFixed(Projection p, String category, long amount) {
+        long[] row = p.byCategory.computeIfAbsent(category, k -> new long[3]);
+        for (int c = 0; c < 3; c++) { p.totals[c] = Math.addExact(p.totals[c], amount); row[c] = Math.addExact(row[c], amount); }
+    }
+
     /** Both projections must share currency and window; amounts in different currencies are never combined. */
     public static Comparison compare(Projection base, Projection other) {
         if (!base.currency.equals(other.currency))
@@ -156,7 +164,11 @@ public final class ScenarioEngine {
         if (!base.window.start.equals(other.window.start) || !base.window.end.equals(other.window.end))
             throw new IllegalArgumentException("Compare scenarios over the same dates");
         Comparison result = new Comparison(base, other);
-        for (int c = 0; c < 3; c++) result.delta[c] = Math.subtractExact(other.totals[c], base.totals[c]);
+        for (int c = 0; c < 3; c++) {
+            result.delta[c] = Math.subtractExact(other.totals[c], base.totals[c]);
+            result.incomeDelta[c] = Math.subtractExact(other.income[c], base.income[c]);
+            result.netDelta[c] = Math.subtractExact(other.net(c), base.net(c));
+        }
         Set<String> categories = new LinkedHashSet<>(base.byCategory.keySet());
         categories.addAll(other.byCategory.keySet());
         for (String category : categories) {

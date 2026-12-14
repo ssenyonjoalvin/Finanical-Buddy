@@ -46,13 +46,17 @@ public final class ScenarioScreen {
         if (model.plans.isEmpty()) text(root, "Create a scenario, then add your own expense items and estimates.", 16);
         for (ScenarioPlan p : model.plans) {
             LinearLayout box = box(root);
+            boolean variant = ScenarioPlan.VARIANT.equals(p.kind);
+            ScenarioPlan base = variant ? planById(p.baseScenarioId) : null;
             text(box, p.name + (p.archived ? " · Archived" : ""), 22);
-            text(box, p.currency + " · from " + p.startDate, 14);
+            text(box, variant ? "What-if of " + (base == null ? "?" : base.name) + " · " + p.currency : p.currency + " · from " + p.startDate, 14);
             try {
                 FinanceMath.DateRange month = Windows.calendarMonth(LocalDate.now());
-                text(box, "Realistic, this month: " + money(total(p, "REALISTIC", month.start, month.end), p.currency), 18);
+                ScenarioEngine.Projection pr = WhatIf.project(resolved(p).plan, month);
+                text(box, "Realistic, this month: " + money(pr.totals[1], p.currency) + (pr.hasIncome ? " · left " + money(pr.net(1), p.currency) : ""), 18);
             } catch (RuntimeException e) { text(box, "Review this scenario’s schedule or amounts.", 14); }
-            button(box, "Open spending plan", () -> detail(p));
+            if (variant && base != null) button(box, "Open what-if", () -> whatIf(base, p));
+            else button(box, "Open spending plan", () -> detail(p));
         }
     }
     public void createPlan() { planForm(null); }
@@ -92,6 +96,7 @@ public final class ScenarioScreen {
             actualSummary(body, p);
         } catch (RuntimeException error) { text(body, "Projection unavailable: " + error.getMessage(), 15); }
         incomeSection(body, plan);
+        if (!p.archived) button(body, "What if…? (try changes safely)", () -> whatIf(plan, null));
         button(body, "Edit scenario & schedule", () -> planForm(plan));
         if (!p.archived) button(body, "+ Add expense item", () -> itemForm(plan, null));
         button(body, "Refresh totals", () -> detail(plan));
@@ -387,6 +392,185 @@ public final class ScenarioScreen {
             } catch (Exception error) { text(body, "Version #" + revision.id + " could not be displayed.", 14); }
         }
         show("Estimate history · " + p.name, body);
+    }
+    // ---- What-if sheet (stage 3.3, interim UI until the Phase 4 redesign) ------------------------------
+    private ScenarioPlan planById(Long id) { if (id != null) for (ScenarioPlan p : model.plans) if (p.id == id) return p; return null; }
+    /** Resolves from the rows the screen already holds (no database access on the main thread). */
+    private WhatIf.Result resolved(ScenarioPlan p) {
+        if (ScenarioPlan.VARIANT.equals(p.kind)) {
+            ScenarioPlan base = planById(p.baseScenarioId);
+            if (base == null) throw new IllegalArgumentException("Base plan is missing");
+            return WhatIf.apply(resolved(base).plan, model.deltas(p.id));
+        }
+        return WhatIf.apply(ScenarioRepository.planOf(p, model.items(p.id), model.incomes(p.id)), Collections.emptyList());
+    }
+    private List<WhatIf.Delta> session = new ArrayList<>();
+    private boolean sessionYear;
+    private androidx.appcompat.app.AlertDialog whatIfDialog;
+    /** Opens the what-if sheet; with a saved variant, its changes are loaded for review. Nothing is written until Save or Apply. */
+    private void whatIf(ScenarioPlan base, ScenarioPlan variant) {
+        session = variant == null ? new ArrayList<>() : new ArrayList<>(model.deltas(variant.id));
+        sessionYear = false;
+        renderWhatIf(base, variant);
+    }
+    private void renderWhatIf(ScenarioPlan base, ScenarioPlan variant) {
+        if (whatIfDialog != null) whatIfDialog.dismiss();
+        LinearLayout body = column();
+        WhatIf.Plan basePlan = resolved(base).plan;
+        WhatIf.Result result;
+        try { result = WhatIf.apply(basePlan, session); }
+        catch (RuntimeException error) {
+            info("Check this change", error.getMessage());
+            if (!session.isEmpty()) { session.remove(session.size() - 1); renderWhatIf(base, variant); }   // drop the change that failed
+            return;
+        }
+        text(body, variant == null ? "Try changes without touching " + base.name + ". Nothing is saved until you choose." : "Saved what-if · based on " + base.name + " as it is now.", 14);
+        text(body, "Changes", 18);
+        if (session.isEmpty()) text(body, "No changes yet.", 14);
+        for (int n = 0; n < session.size(); n++) {
+            final int index = n; WhatIf.Delta change = session.get(n);
+            boolean skipped = result.notApplied.contains(change);
+            LinearLayout row = new LinearLayout(activity); body.addView(row);
+            text(row, (n + 1) + ". " + describe(change, basePlan, base.currency) + (skipped ? " · No longer applies" : ""), 14);
+            button(row, "✕", () -> { session.remove(index); renderWhatIf(base, variant); });
+        }
+        button(body, "+ Add a change", () -> addChange(base, variant, result.plan));
+        FinanceMath.DateRange window = sessionYear ? Windows.calendarYear(asOf) : Windows.calendarMonth(asOf);
+        button(body, sessionYear ? "Show this month" : "Show this year", () -> { sessionYear = !sessionYear; renderWhatIf(base, variant); });
+        ScenarioEngine.Comparison c = ScenarioEngine.compare(WhatIf.project(basePlan, window), WhatIf.project(result.plan, window));
+        text(body, (sessionYear ? "This year" : "This month") + " · " + window.start + " – " + window.end + " · realistic case", 16);
+        TableLayout table = table(body);
+        row(table, "", "Now", "What-if", "Difference");
+        row(table, "Spending", money(c.base.totals[1], base.currency), money(c.other.totals[1], base.currency), signed(c.delta[1], base.currency, true));
+        if (c.base.hasIncome || c.other.hasIncome) {
+            row(table, "Income", money(c.base.income[1], base.currency), money(c.other.income[1], base.currency), signed(c.incomeDelta[1], base.currency, false));
+            row(table, "Income left", money(c.base.net(1), base.currency), money(c.other.net(1), base.currency), signed(c.netDelta[1], base.currency, false));
+            row(table, "Left · worst case", money(c.base.net(2), base.currency), money(c.other.net(2), base.currency), signed(c.netDelta[2], base.currency, false));
+            row(table, "Left · best case", money(c.base.net(0), base.currency), money(c.other.net(0), base.currency), signed(c.netDelta[0], base.currency, false));
+        }
+        for (Map.Entry<String, long[]> e : c.categoryDelta.entrySet())
+            if (e.getValue()[1] != 0) row(table, e.getKey(), "", "", signed(e.getValue()[1], base.currency, true));
+        if (variant == null) {
+            button(body, "Discard", () -> whatIfDialog.dismiss());
+            button(body, "Save as a what-if…", () -> {
+                Form form = new Form(); EditText name = form.field("Name, e.g. Rent 200k", "", false);
+                form.show("Save what-if", () -> { String n = required(name); List<WhatIf.Delta> changes = new ArrayList<>(session); long revision = latestRevision(base.id);
+                    model.write(() -> model.repository.saveAsVariant(base.id, n, changes, revision)); whatIfDialog.dismiss(); });
+            });
+            button(body, "Apply to " + base.name + "…", () -> confirm("Change " + base.name + "?", "The changes become a new version of the plan. The current version stays in its history.",
+                    () -> { List<WhatIf.Delta> changes = new ArrayList<>(session); long revision = latestRevision(base.id);
+                        model.write(() -> model.repository.applyToBase(base.id, changes, revision)); whatIfDialog.dismiss(); }));
+        } else {
+            button(body, "Try further changes (unsaved)", () -> whatIf(base, null));
+            button(body, "Close", () -> whatIfDialog.dismiss());
+        }
+        whatIfDialog = show(variant == null ? "What if… · " + base.name : variant.name, body);
+    }
+    /** "+84,000 ▲" style; for spending up is worse, for income and money left up is better. */
+    private String signed(long delta, String currency, boolean spending) {
+        if (delta == 0) return "no change";
+        String arrow = delta > 0 ? " ▲" : " ▼";
+        return (delta > 0 ? "+" : "−") + money(Math.abs(delta), currency) + arrow + ((delta > 0) == spending ? " worse" : " better");
+    }
+    private String describe(WhatIf.Delta d, WhatIf.Plan base, String currency) {
+        String item = d.target; for (WhatIf.Item i : base.items) if (i.key.equals(d.target)) item = i.name;
+        for (ScenarioEngine.IncomeLine l : base.incomes) if (l.key.equals(d.target)) item = l.name;
+        Map<String, String> v = d.values;
+        switch (d.type) {
+            case SET_ITEM_AMOUNT: return item + " → " + money(Long.parseLong(v.get("amount")), currency) + ("ALL".equals(v.get("case")) ? "" : " (" + v.get("case").toLowerCase(Locale.ROOT) + ")");
+            case SCALE_ITEMS: { int bp = Integer.parseInt(v.get("bp")); String what = d.target.startsWith("category:") ? d.target.substring(9) : item.replace("item:", "");
+                return what + (bp >= 10_000 ? " +" : " −") + BigDecimal.valueOf(Math.abs(bp - 10_000), 2).stripTrailingZeros().toPlainString() + "%"; }
+            case ADD_ITEM: return "Add " + v.get("name") + " · " + money(Long.parseLong(v.get("realistic")), currency) + " " + v.get("frequency").toLowerCase(Locale.ROOT);
+            case REMOVE_ITEM: return "Stop " + item;
+            case SET_INCOME: return item + " → usual " + money(Long.parseLong(v.get("typical")), currency);
+            case ADD_INCOME: return "Add income " + v.get("name") + " · usual " + money(Long.parseLong(v.get("typical")), currency);
+            case ADD_LOAN: return "Loan " + v.get("label") + " · " + money(Long.parseLong(v.get("principal")), currency) + " over " + v.get("count");
+            case ONE_OFF: return "Buy " + v.get("label") + " on " + v.get("date") + " · " + money(Long.parseLong(v.get("amount")) + Long.parseLong(v.get("fee")), currency);
+            default: return d.target.isEmpty() ? "Change working days" : "Change how often " + item + " happens";
+        }
+    }
+    private static final String[] CHANGE_TYPES = {"Change an expense amount", "Raise or cut a category by %", "Add an expense (e.g. rent)", "Stop an expense",
+            "Change an income", "Add an income", "Take a loan", "One-off purchase", "Change working days"};
+    private void addChange(ScenarioPlan base, ScenarioPlan variant, WhatIf.Plan current) {
+        String c = base.currency;
+        String[] items = new String[current.items.size()]; for (int n = 0; n < items.length; n++) items[n] = current.items.get(n).name;
+        String[] incomes = new String[current.incomes.size()]; for (int n = 0; n < incomes.length; n++) incomes[n] = current.incomes.get(n).name;
+        Runnable done = () -> renderWhatIf(base, variant);
+        new MaterialAlertDialogBuilder(activity).setTitle("Add a change").setItems(CHANGE_TYPES, (d, which) -> {
+            Form f = new Form();
+            switch (which) {
+                case 0: case 3: {
+                    if (items.length == 0) { info("No expenses", "Add expense items to the plan first."); return; }
+                    Spinner item = f.choice("Expense", items, items[0]);
+                    if (which == 3) { f.show("Stop an expense", () -> { session.add(WhatIf.Delta.removeItem(current.items.get(item.getSelectedItemPosition()).key)); done.run(); }); return; }
+                    Spinner which2 = f.choice("Which estimate", new String[]{"ALL", "BEST", "REALISTIC", "WORST"}, "ALL");
+                    EditText amount = f.field("New amount each time", "", true);
+                    f.show("Change an expense", () -> { session.add(WhatIf.Delta.setItemAmount(current.items.get(item.getSelectedItemPosition()).key, which2.getSelectedItem().toString(), parse(amount, c))); done.run(); });
+                    return;
+                }
+                case 1: {
+                    Set<String> categories = new LinkedHashSet<>(); for (WhatIf.Item i : current.items) categories.add(i.category);
+                    if (categories.isEmpty()) { info("No categories", "Add expense items to the plan first."); return; }
+                    String[] names = categories.toArray(new String[0]);
+                    Spinner category = f.choice("Category", names, names[0]);
+                    EditText percent = f.field("Change in %, e.g. -20 to cut by a fifth, 10 to raise", "-20", false);
+                    f.show("Raise or cut a category", () -> { int bp = 10_000 + new BigDecimal(value(percent)).movePointRight(2).intValueExact();
+                        if (bp < 0) throw new IllegalArgumentException("A cut cannot be more than 100%");
+                        session.add(WhatIf.Delta.scaleCategory(category.getSelectedItem().toString(), bp)); done.run(); });
+                    return;
+                }
+                case 2: {
+                    EditText name = f.field("Name", "Rent", false), category = f.field("Category", "Housing", false);
+                    Spinner frequency = f.choice("How often", new String[]{"MONTHLY", "DAILY", "WEEKLY", "ONCE"}, "MONTHLY");
+                    EditText amount = f.field("Usual amount each time", "", true), best = f.field("Lowest (optional)", "", true), worst = f.field("Highest (optional)", "", true);
+                    f.show("Add an expense", () -> { long r = parse(amount, c), b = value(best).isEmpty() ? r : parse(best, c), w = value(worst).isEmpty() ? r : parse(worst, c);
+                        session.add(WhatIf.Delta.addItem(UUID.randomUUID().toString(), required(name), required(category), frequency.getSelectedItem().toString(), b, r, w)); done.run(); });
+                    return;
+                }
+                case 4: {
+                    if (incomes.length == 0) { info("No income", "Add income to the plan first, or choose Add an income."); return; }
+                    Spinner line = f.choice("Income", incomes, incomes[0]);
+                    EditText min = f.field("Lowest", "", true), typical = f.field("Usual", "", true), max = f.field("Highest", "", true);
+                    f.show("Change an income", () -> { long t = parse(typical, c);
+                        session.add(WhatIf.Delta.setIncome(current.incomes.get(line.getSelectedItemPosition()).key, value(min).isEmpty() ? t : parse(min, c), t, value(max).isEmpty() ? t : parse(max, c))); done.run(); });
+                    return;
+                }
+                case 5: {
+                    EditText name = f.field("Name", "Side business", false);
+                    Spinner frequency = f.choice("How often", INCOME_FREQUENCIES, ScenarioIncome.MONTHLY);
+                    EditText day = f.field("Pay day for monthly income · 1–31", "1", true);
+                    EditText min = f.field("Lowest (can be 0)", "", true), typical = f.field("Usual", "", true), max = f.field("Highest", "", true);
+                    f.show("Add an income", () -> { long t = parse(typical, c);
+                        session.add(WhatIf.Delta.addIncome(UUID.randomUUID().toString(), required(name), frequency.getSelectedItem().toString(), Integer.parseInt(value(day)),
+                                value(min).isEmpty() ? t : parse(min, c), t, value(max).isEmpty() ? t : parse(max, c))); done.run(); });
+                    return;
+                }
+                case 6: {
+                    EditText label = f.field("Lender", "SACCO", false);
+                    Spinner type = f.choice("Loan type", new String[]{"REDUCING", "FLAT", "FIXED_FEE"}, "FLAT");
+                    EditText amount = f.field("Amount borrowed", "", true), rate = f.field("Rate % (a year for REDUCING; per installment for FLAT)", "3", false);
+                    EditText count = f.field("Number of monthly installments", "6", true), first = f.field("First installment due · YYYY-MM-DD", asOf.plusMonths(1).toString(), false);
+                    EditText fee = f.field("Fee (fixed-fee loans)", "", true);
+                    f.show("Take a loan", () -> { String m = type.getSelectedItem().toString();
+                        session.add(WhatIf.Delta.addLoan(required(label), m, parse(amount, c), value(rate).isEmpty() || "FIXED_FEE".equals(m) ? 0 : new BigDecimal(value(rate)).movePointRight(2).intValueExact(),
+                                "FIXED_FEE".equals(m) ? 1 : Integer.parseInt(value(count)), "MONTHLY", LocalDate.parse(value(first)), value(fee).isEmpty() ? 0 : parse(fee, c), 0, true)); done.run(); });
+                    return;
+                }
+                case 7: {
+                    EditText label = f.field("What", "", false), date = f.field("Date · YYYY-MM-DD", asOf.toString(), false);
+                    EditText amount = f.field("Price", "", true), fee = f.field("Fee, e.g. mobile money (optional)", "", true);
+                    f.show("One-off purchase", () -> { session.add(WhatIf.Delta.oneOff(required(label), LocalDate.parse(value(date)), parse(amount, c), value(fee).isEmpty() ? 0 : parse(fee, c))); done.run(); });
+                    return;
+                }
+                default: {
+                    String[] names = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+                    CheckBox[] days = new CheckBox[7];
+                    for (int n = 0; n < 7; n++) { days[n] = new CheckBox(activity); days[n].setText(names[n]); days[n].setChecked((current.weekdays & (1 << n)) != 0); f.body.addView(days[n]); }
+                    f.show("Change working days", () -> { int mask = 0; for (int n = 0; n < 7; n++) if (days[n].isChecked()) mask |= 1 << n;
+                        session.add(WhatIf.Delta.changePlanDays(mask, current.monthlyDays)); done.run(); });
+                }
+            }
+        }).show();
     }
     private static final String[] INCOME_FREQUENCIES = {ScenarioIncome.MONTHLY, ScenarioIncome.WEEKLY, ScenarioIncome.DAILY};
     private void incomeSection(LinearLayout body, ScenarioPlan p) {

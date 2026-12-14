@@ -16,6 +16,7 @@ public class ScenarioViewModel extends AndroidViewModel {
     public List<ScenarioPlan> plans = new ArrayList<>();
     public List<ScenarioItem> items = new ArrayList<>();
     public List<ScenarioIncome> incomes = new ArrayList<>();
+    public List<ScenarioDelta> deltas = new ArrayList<>();
     public List<IncomeSource> incomeSources = new ArrayList<>();
     public List<ScenarioRevision> revisions = new ArrayList<>();
     public List<ScenarioActual> actuals = new ArrayList<>();
@@ -31,6 +32,7 @@ public class ScenarioViewModel extends AndroidViewModel {
         changes.addSource(repository.dao.observePlans(), v -> { plans = v; changed(); });
         changes.addSource(repository.dao.observeItems(), v -> { items = v; changed(); });
         changes.addSource(repository.dao.observeIncomes(), v -> { incomes = v; changed(); });
+        changes.addSource(repository.dao.observeDeltas(), v -> { deltas = v; changed(); });
         changes.addSource(finance.dao.observeIncomeSources(), v -> { incomeSources = v; changed(); });
         changes.addSource(repository.dao.observeRevisions(), v -> { revisions = v; changed(); });
         changes.addSource(repository.dao.observeActuals(), v -> { actuals = v; changed(); });
@@ -58,6 +60,11 @@ public class ScenarioViewModel extends AndroidViewModel {
             try { action.run(); message.postValue("Saved"); }
             catch (Exception error) { message.postValue(error.getMessage() == null ? "Unable to save changes" : error.getMessage()); }
         });
+    }
+    public List<com.example.financebuddy.domain.WhatIf.Delta> deltas(long variantId) {
+        List<com.example.financebuddy.domain.WhatIf.Delta> result = new ArrayList<>();
+        for (ScenarioDelta row : deltas) if (row.scenarioId == variantId) result.add(ScenarioRepository.toDelta(row));
+        return result;
     }
     public List<ScenarioIncome> incomes(long id) {
         List<ScenarioIncome> result = new ArrayList<>();
