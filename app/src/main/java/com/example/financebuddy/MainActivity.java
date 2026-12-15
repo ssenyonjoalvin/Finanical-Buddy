@@ -19,6 +19,8 @@ import com.example.financebuddy.ui.FinanceViewModel;
 import com.example.financebuddy.ui.ScenarioViewModel;
 import com.example.financebuddy.ui.ScenarioScreen;
 import com.example.financebuddy.ui.main.Shell;
+import com.example.financebuddy.data.ReportExporter;
+import com.example.financebuddy.platform.PdfReport;
 import com.example.financebuddy.domain.AmortisationEngine;
 import com.example.financebuddy.domain.FinanceMath;
 import com.example.financebuddy.domain.BudgetCalculations;
@@ -84,7 +86,7 @@ public class MainActivity extends AppCompatActivity {
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */
     public FinanceViewModel.State financeData(){return app.data;}
     /** Saves text through Android's document picker (used by the Scenario Planner's comparison export). */
-    public void exportCsv(String fileName,String contents){app.model.pendingExport=contents;app.model.pendingExportPdf=false;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,fileName);startActivityForResult(intent,701);}
+    public void exportCsv(String fileName,String contents){app.model.pendingText=contents;app.model.pendingReport=null;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,fileName);startActivityForResult(intent,701);}
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
         if(request==818){app.authenticationPending=false;AppSecurity.onAuthenticated(result==Activity.RESULT_OK);if(result==Activity.RESULT_OK)app.binding.getRoot().setVisibility(View.VISIBLE);else finish();return;}
@@ -92,9 +94,8 @@ public class MainActivity extends AppCompatActivity {
         android.net.Uri uri=intent.getData();
         if(request==703){app.model.repository.execute(()->{try(java.io.InputStream input=getContentResolver().openInputStream(uri)){if(input==null)throw new IllegalStateException("Unable to open backup");java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();byte[] bytes=new byte[8192];int count;while((count=input.read(bytes))!=-1){if(buffer.size()+count>20*1024*1024)throw new IllegalArgumentException("Backup is too large (maximum 20 MB)");buffer.write(bytes,0,count);}app.model.repository.restoreBackup(new String(buffer.toByteArray(),StandardCharsets.UTF_8));int mismatches=app.model.repository.countBalanceMismatches();runOnUiThread(()->app.common.toast(mismatches==0?"Backup restored":"Backup restored. "+mismatches+" goal or debt balance(s) do not match their payment history; review Goals and Debts."));}catch(Exception e){runOnUiThread(()->app.common.toast("Restore failed: "+e.getMessage()));}});return;}
         if(request!=701&&request!=702)return;
-        String contents=app.model.pendingExport;boolean pdf=app.model.pendingExportPdf;app.model.pendingExport=null;if(request==701&&contents==null){app.common.toast("Export was interrupted. Please export again.");return;}
-        app.model.repository.execute(()->{try(OutputStream stream=getContentResolver().openOutputStream(uri)){if(stream==null)throw new IllegalStateException("Unable to open export location");if(request==702)stream.write(app.model.repository.exportBackup().getBytes(StandardCharsets.UTF_8));else if(pdf)writePdf(stream,contents);else stream.write(contents.getBytes(StandardCharsets.UTF_8));runOnUiThread(()->app.common.toast(request==702?"Backup saved":"Report exported"));}catch(Exception e){runOnUiThread(()->app.common.toast("Export failed: "+e.getMessage()));}});
+        ReportExporter.Request report=app.model.pendingReport;boolean pdf=report!=null&&report.pdf;String contents=report!=null?ReportExporter.csv(app.data,report):app.model.pendingText;app.model.pendingReport=null;app.model.pendingText=null;if(request==701&&contents==null){app.common.toast("Export was interrupted. Please export again.");return;}
+        app.model.repository.execute(()->{try(OutputStream stream=getContentResolver().openOutputStream(uri)){if(stream==null)throw new IllegalStateException("Unable to open export location");if(request==702)stream.write(app.model.repository.exportBackup().getBytes(StandardCharsets.UTF_8));else if(pdf)PdfReport.write(stream,contents);else stream.write(contents.getBytes(StandardCharsets.UTF_8));runOnUiThread(()->app.common.toast(request==702?"Backup saved":"Report exported"));}catch(Exception e){runOnUiThread(()->app.common.toast("Export failed: "+e.getMessage()));}});
     }
-    void writePdf(OutputStream stream,String contents)throws Exception{PdfDocument document=new PdfDocument();Paint paint=new Paint();paint.setTextSize(10);int page=1,y=45;PdfDocument.Page current=document.startPage(new PdfDocument.PageInfo.Builder(595,842,page).create());for(String line:contents.split("\n")){while(!line.isEmpty()){int end=Math.min(92,line.length());String part=line.substring(0,end).replace("\",\"","  |  ").replace("\"","");line=line.substring(end);if(y>800){document.finishPage(current);current=document.startPage(new PdfDocument.PageInfo.Builder(595,842,++page).create());y=45;}current.getCanvas().drawText(part,32,y,paint);y+=16;}}document.finishPage(current);document.writeTo(stream);document.close();}
 
 }

@@ -14,11 +14,12 @@ public class FinanceViewModel extends AndroidViewModel {
     public final FinanceRepository repository;
     public final MediatorLiveData<State> state = new MediatorLiveData<>();
     private final State current = new State();
-    /** Report text waiting for the document picker. Kept here, not in the saved-state Bundle:
-     *  large reports would exceed the Binder limit (TransactionTooLargeException), and the Bundle
-     *  would hold financial data outside the app's database. */
-    public String pendingExport;
-    public boolean pendingExportPdf;
+    /** The report the user asked for while the document picker is open. The report text is built
+     *  only when the file location comes back, so it is never held in memory or in the saved-state
+     *  Bundle (Binder size limit; financial data outside the database). */
+    public com.example.financebuddy.data.ReportExporter.Request pendingReport;
+    /** Ready-made CSV (the planner's comparison) waiting for the document picker. */
+    public String pendingText;
     public FinanceViewModel(@NonNull Application application) {
         super(application);
         repository = FinanceRepository.getInstance(application);
