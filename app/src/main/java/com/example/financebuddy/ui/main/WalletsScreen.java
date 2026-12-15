@@ -1,0 +1,116 @@
+package com.example.financebuddy.ui.main;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.pdf.PdfDocument;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.View;
+import android.widget.*;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.lifecycle.ViewModelProvider;
+import com.example.financebuddy.data.entity.*;
+import com.example.financebuddy.databinding.ActivityMainBinding;
+import com.example.financebuddy.ui.FinanceViewModel;
+import com.example.financebuddy.ui.ScenarioViewModel;
+import com.example.financebuddy.ui.ScenarioScreen;
+import com.example.financebuddy.domain.AmortisationEngine;
+import com.example.financebuddy.domain.FinanceMath;
+import com.example.financebuddy.domain.BudgetCalculations;
+import com.example.financebuddy.domain.FinancialAnalytics;
+import com.example.financebuddy.platform.AppSecurity;
+import com.example.financebuddy.platform.ReminderWorker;
+import com.example.financebuddy.platform.ScheduledFinanceWorker;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.textfield.TextInputLayout;
+import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
+import java.util.*;
+import com.example.financebuddy.MainActivity;
+import com.example.financebuddy.ui.common.MaterialForm;
+import com.example.financebuddy.ui.common.Ui;
+
+/** The Wallets screen (from More): wallets, transfers and mobile-money fee bands. */
+public final class WalletsScreen extends AppScreen {
+    public WalletsScreen(Shell app) { super(app); }
+
+    public void wallets(){
+        heading("Wallets","Cash, mobile money and bank: balances from your own records.");
+        LinearLayout actions=new LinearLayout(activity);app.binding.content.addView(actions);button(actions,"+ Wallet",()->walletForm(null));button(actions,"Move money",this::transferForm);
+        button(app.binding.content,"Mobile money fees ("+app.data.feeBands.size()+" bands)",this::feeBands);
+        Map<Long,Long> balances=com.example.financebuddy.data.WalletMath.balances(app.data.accounts,app.data.income,app.data.transactions,app.data.payments,app.data.contributions,app.data.transfers);
+        if(app.data.accounts.isEmpty())text(app.binding.content,"Wallets are created automatically when you record money (Cash, Mobile Money or Bank, by payment method). Add one yourself to set its opening balance.",14,false,muted());
+        String group="";
+        for(Account a:app.data.accounts){
+            if(!a.currency.equals(group)){group=a.currency;long total=0;for(Account x:app.data.accounts)if(x.currency.equals(group)&&x.liquid&&"ACTIVE".equals(x.status))total=add(total,balances.get(x.id));section(group+" · available "+money(total,group));}
+            LinearLayout box=card();boolean archived="ARCHIVED".equals(a.status);long balance=balances.get(a.id);
+            text(box,a.name+(archived?" · archived":""),17,true,0);
+            text(box,walletType(a.type)+(a.provider.isEmpty()?"":" · "+a.provider)+(a.liquid?"":" · not counted as available"),12,false,muted());
+            text(box,money(balance,a.currency),22,true,archived?muted():balance<0?RED:GREEN);
+            if(balance<0)text(box,"Below zero: an entry may be on the wrong wallet, or the opening balance is missing.",12,false,ORANGE);
+            box.setOnClickListener(v->walletMenu(a));
+        }
+        section("Transfers");
+        if(app.data.transfers.isEmpty())text(app.binding.content,"Moving money between your wallets (for example cashing out mobile money at an agent) is neither income nor spending. Only its fee is an expense.",14,false,muted());
+        int shown=0;for(Transfer t:app.data.transfers){if(shown++==20)break;boolean isVoid="VOID".equals(t.status);LinearLayout box=card();
+            text(box,walletName(t.fromAccountId)+" → "+walletName(t.toAccountId)+(isVoid?" · void":""),15,true,0);
+            text(box,money(t.amountMinor,t.currency)+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):""),17,true,isVoid?muted():0);
+            text(box,t.date+(t.notes.isEmpty()?"":" · "+t.notes)+(isVoid?" · "+t.voidReason:""),12,false,muted());
+            if(!isVoid)box.setOnClickListener(v->app.activityScreen.voidForm("transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));}
+    }
+    void walletMenu(Account a){boolean archived="ARCHIVED".equals(a.status);new MaterialAlertDialogBuilder(activity).setTitle(a.name).setItems(new String[]{"Edit wallet",archived?"Restore wallet":"Archive or delete wallet"},(d,w)->{if(w==0)walletForm(a);else if(archived)write(()->app.model.repository.restoreAccount(a.id));else confirm("Archive "+a.name+"?","A wallet with records is archived: its history stays and it takes no new entries. A wallet that was never used is deleted.",()->write(()->app.model.repository.archiveOrDeleteAccount(a.id)));}).show();}
+    void walletForm(Account old){Form f=new Form();
+        EditText name=f.field("Name, e.g. MTN MoMo",old==null?"":old.name,false),code=f.field("Currency code",old==null?app.currency:old.currency,false);if(old!=null)code.setEnabled(false);
+        Spinner type=f.choice("Type",WALLET_TYPE_LABELS,walletType(old==null?Account.CASH:old.type));
+        EditText provider=f.field("Provider, e.g. MTN or Airtel (used to find your fee bands)",old==null?"":old.provider,false);
+        EditText opening=f.field("Opening balance: money already in it",old==null?"0":amount(old.openingBalanceMinor,old.currency),true),date=f.field("Opening date (YYYY-MM-DD)",old==null?LocalDate.now().toString():old.openingDate,false);
+        CheckBox liquid=new CheckBox(activity);liquid.setText("Counts as available cash");liquid.setChecked(old==null||old.liquid);f.body.addView(liquid);
+        f.note("Balance = opening balance + income − expenses − debt and savings payments ± transfers.");
+        f.show(old==null?"Add wallet":"Edit wallet",()->{Account a=old==null?new Account():detached(old);String c=currency(code);a.name=required(name);a.currency=c;a.type=WALLET_TYPES[type.getSelectedItemPosition()];a.provider=value(provider);a.openingBalanceMinor=minor(opening,c,true);a.openingDate=LocalDate.parse(value(date)).toString();a.liquid=liquid.isChecked();write(()->app.model.repository.saveAccount(a));});}
+    void transferForm(){
+        List<Account> active=walletChoices(null);
+        if(active.size()<2){new MaterialAlertDialogBuilder(activity).setTitle("Move money").setMessage("Add at least two wallets in the same currency first.").setPositiveButton("OK",null).show();return;}
+        List<String> labels=walletLabels(active,null);Form f=new Form();
+        Spinner from=f.choice("From",labels,labels.get(0)),to=f.choice("To",labels,labels.get(1));
+        EditText value=f.field("Amount","",true),fee=f.field("Fee (empty or 0 if none)","",true),date=f.field("Date (YYYY-MM-DD)",LocalDate.now().toString(),false),notes=f.field("Notes","",false);
+        TextView hint=text(f.body,"",12,false,muted());String[] filled={""};
+        Runnable suggest=()->{try{Account a=active.get(from.getSelectedItemPosition()),b=active.get(to.getSelectedItemPosition());
+            if(!Account.MOBILE_MONEY.equals(a.type)){hint.setText("");return;}
+            String operation=Account.CASH.equals(b.type)?MobileMoneyFeeBand.WITHDRAW:MobileMoneyFeeBand.SEND,who=a.provider.isEmpty()?a.name:a.provider;
+            Optional<Long> found=com.example.financebuddy.data.WalletMath.suggestFee(app.data.feeBands,who,operation,a.currency,minor(value,a.currency,false),LocalDate.parse(value(date)));
+            if(found.isPresent()){String shown=amount(found.get(),a.currency);if(value(fee).isEmpty()||value(fee).equals(filled[0])){fee.setText(shown);filled[0]=shown;}hint.setText("Fee filled from your "+who+" "+operation.toLowerCase(Locale.ROOT)+" band. Change it if your receipt differs.");}
+            else hint.setText("No "+who+" "+operation.toLowerCase(Locale.ROOT)+" band covers this amount. Enter the fee from your receipt, or add bands under Mobile money fees.");
+        }catch(RuntimeException e){hint.setText("");}};
+        value.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence x,int a,int b,int c){}public void onTextChanged(CharSequence x,int a,int b,int c){suggest.run();}public void afterTextChanged(Editable e){}});
+        from.setOnItemSelectedListener(new SimpleSelected(){public void selected(int p){suggest.run();}});to.setOnItemSelectedListener(new SimpleSelected(){public void selected(int p){suggest.run();}});
+        String reference=UUID.randomUUID().toString();   // one per form: a retried Save cannot record twice
+        f.note("A transfer is neither income nor spending. The fee is recorded as an expense from the sending wallet.");
+        f.show("Move money",()->{Account a=active.get(from.getSelectedItemPosition()),b=active.get(to.getSelectedItemPosition());long amount=minor(value,a.currency,false),charge=value(fee).isEmpty()?0:minor(fee,a.currency,true);String day=actualDate(date).toString(),memo=value(notes);write(()->app.model.repository.recordTransfer(a.id,b.id,amount,charge,day,memo,reference));});
+    }
+    static final List<String> FEE_OPERATIONS=Arrays.asList(MobileMoneyFeeBand.SEND,MobileMoneyFeeBand.WITHDRAW,MobileMoneyFeeBand.PAY);
+    void feeBands(){
+        StringBuilder list=new StringBuilder("Enter the fees from your provider's current tariff. The app ships none, because tariffs change and differ by provider.\n\n");
+        if(app.data.feeBands.isEmpty())list.append("No bands yet.");
+        for(MobileMoneyFeeBand b:app.data.feeBands)list.append(b.provider).append(" · ").append(b.operation.toLowerCase(Locale.ROOT)).append(" · ").append(money(b.minAmountMinor,b.currency)).append("–").append(money(b.maxAmountMinor,b.currency)).append(": fee ").append(money(b.feeMinor,b.currency)).append(" (from ").append(b.effectiveFrom).append(")\n");
+        MaterialAlertDialogBuilder dialog=new MaterialAlertDialogBuilder(activity).setTitle("Mobile money fees").setMessage(list.toString()).setPositiveButton("Add band",(d,w)->feeBandForm()).setNegativeButton("Close",null);
+        if(!app.data.feeBands.isEmpty())dialog.setNeutralButton("Remove a band",(d,w)->{String[] items=new String[app.data.feeBands.size()];for(int n=0;n<items.length;n++){MobileMoneyFeeBand b=app.data.feeBands.get(n);items[n]=b.provider+" "+b.operation.toLowerCase(Locale.ROOT)+" "+money(b.minAmountMinor,b.currency)+"–"+money(b.maxAmountMinor,b.currency);}
+            new MaterialAlertDialogBuilder(activity).setTitle("Remove which band?").setItems(items,(x,n)->{MobileMoneyFeeBand b=app.data.feeBands.get(n);write(()->app.model.repository.deleteFeeBand(b));}).show();});
+        dialog.show();
+    }
+    void feeBandForm(){Form f=new Form();
+        EditText provider=f.field("Provider, e.g. MTN","",false);Spinner operation=f.choice("Operation",FEE_OPERATIONS,MobileMoneyFeeBand.SEND);
+        EditText code=f.field("Currency code",app.currency,false),min=f.field("From amount","",true),max=f.field("To amount","",true),fee=f.field("Fee","",true),from=f.field("Effective from (YYYY-MM-DD)",LocalDate.now().withDayOfMonth(1).toString(),false);
+        f.show("Add fee band",()->{MobileMoneyFeeBand b=new MobileMoneyFeeBand();String c=currency(code);b.provider=required(provider);b.operation=operation.getSelectedItem().toString();b.currency=c;b.minAmountMinor=minor(min,c,true);b.maxAmountMinor=minor(max,c,false);b.feeMinor=minor(fee,c,true);b.effectiveFrom=LocalDate.parse(value(from)).toString();write(()->app.model.repository.saveFeeBand(b));});}
+}
