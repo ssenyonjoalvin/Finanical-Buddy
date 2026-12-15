@@ -46,62 +46,74 @@ import com.example.financebuddy.ui.common.Ui;
 public final class OverviewScreen extends AppScreen {
     public OverviewScreen(Shell app) { super(app); }
 
-    public void dashboard() {
+    // ---- 4.1 step 6: numbers come from OverviewCalculator, computed off the main thread
+    /** One background thread for Overview calculations, shared by every activity instance. */
+    private static final java.util.concurrent.ExecutorService WORKER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "overview"); t.setDaemon(true); return t; });
+    /** Only the newest request may draw ("latest wins"): a burst of data changes ends in one redraw. */
+    private volatile int generation;
+
+    /**
+     * Draws the Overview. A screen that is still empty (just opened, Back, rotation) is computed at once,
+     * so it never flashes blank; later data or filter changes are computed in the background while the
+     * current numbers stay on screen.
+     */
+    public void load() {
+        int request = ++generation;
+        FinanceViewModel.State data = app.data;   // an immutable snapshot (FinanceViewModel never changes a published State)
+        String currency = app.currency; LocalDate start = rangeStart(), end = rangeEnd();
+        if (app.content.getChildCount() == 0) { draw(request, () -> OverviewCalculator.compute(data, currency, start, end)); return; }
+        WORKER.execute(() -> {
+            if (request != generation) return;   // a newer request is already queued
+            OverviewState state; RuntimeException failure = null;
+            try { state = OverviewCalculator.compute(data, currency, start, end); }
+            catch (ArithmeticException e) { state = null; failure = e; }
+            OverviewState result = state; RuntimeException error = failure;
+            activity.runOnUiThread(() -> draw(request, () -> { if (error != null) throw error; return result; }));
+        });
+    }
+    private void draw(int request, java.util.function.Supplier<OverviewState> state) {
+        if (request != generation || app.screen != 0 || app.content == null) return;   // stale, or the user moved on
+        app.content.removeAllViews();
+        try { dashboard(state.get()); }
+        catch (ArithmeticException e) { text(app.content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,RED); }
+    }
+
+    void dashboard(OverviewState s) {
         heading("Your money, in focus", "A clear view of what comes in, goes out, and moves you forward.");
         filters();
-        long income=0, expenses=0, savingsFlow=0, debtFlow=0, saved=0, debt=0;
-        for (Income i:app.data.income) if (matches(i.currency,i.date)) income=add(income,i.amountMinor);
-        for (LedgerTransaction t:app.data.transactions) if (matches(t.currency,t.date)) expenses=add(expenses,t.amountMinor);
-        for (SavingsContribution c:app.data.contributions) if (matches(c.currency,c.date)) savingsFlow=add(savingsFlow,c.amountMinor);
-        for (DebtPayment p:app.data.payments) if (matches(p.currency,p.date)) debtFlow=add(debtFlow,p.amountMinor);
-        for (SavingsGoal g:app.data.goals) if(g.currency.equals(app.currency)) saved=add(saved,g.currentMinor);
-        for (Debt d:app.data.debts) if(d.currency.equals(app.currency)) debt=add(debt,d.outstandingMinor);
-        long available=BudgetCalculations.actualAvailable(income,expenses,savingsFlow,debtFlow);
         LinearLayout hero=card();
-        text(hero,"AVAILABLE CASH · "+app.currency,12,true,GREEN);
-        text(hero,money(available,app.currency),34,true,available<0?RED:GREEN);
+        text(hero,"AVAILABLE CASH · "+s.currency,12,true,GREEN);
+        text(hero,money(s.available,s.currency),34,true,s.available<0?RED:GREEN);
         text(hero,"Recorded income less expenses, savings transfers and debt payments",13,false,muted());
-        stat(hero,"Income",income,GREEN); stat(hero,"Expenses",expenses,RED);
-        stat(hero,"Savings transfers",savingsFlow,GREEN); stat(hero,"Debt payments",debtFlow,muted());
+        stat(hero,"Income",s.income,GREEN); stat(hero,"Expenses",s.expenses,RED);
+        stat(hero,"Savings transfers",s.savingsFlow,GREEN); stat(hero,"Debt payments",s.debtFlow,muted());
         LinearLayout balances=card(); text(balances,"Where you stand",19,true,0);
-        stat(balances,"Total savings · all time",saved,GREEN); stat(balances,"Outstanding debt · all time",debt,debt>0?ORANGE:GREEN);
+        stat(balances,"Total savings · all time",s.saved,GREEN); stat(balances,"Outstanding debt · all time",s.debt,s.debt>0?ORANGE:GREEN);
         section("Income & expenses");
         LinearLayout chart=card();
-        long maximum=Math.max(1,Math.max(income,expenses));
-        bar(chart,"Income",income,maximum,GREEN); bar(chart,"Expenses",expenses,maximum,RED);
+        long maximum=Math.max(1,Math.max(s.income,s.expenses));
+        bar(chart,"Income",s.income,maximum,GREEN); bar(chart,"Expenses",s.expenses,maximum,RED);
         section("Budget health");
-        boolean hasBudget=false;
-        for(Budget b:app.data.budgets) if(b.currency.equals(app.currency)&&b.status.equals("ACTIVE")) { app.budgetsScreen.budgetCard(b,false); hasBudget=true; }
-        if(!hasBudget) empty("Build your first budget", "Give each part of your income a purpose.","Create budget",()->app.budgetsScreen.budgetForm(null));
+        for(Budget b:s.activeBudgets) app.budgetsScreen.budgetCard(b,false);
+        if(s.activeBudgets.isEmpty()) empty("Build your first budget", "Give each part of your income a purpose.","Create budget",()->app.budgetsScreen.budgetForm(null));
         section("Spending by category");
-        LinearLayout spending=card(); boolean any=false;
-        for(BudgetCategory c:app.data.categories) {
-            long total=0;
-            for(LedgerTransaction t:app.data.transactions) if(t.categoryId!=null&&t.categoryId==c.id&&matches(t.currency,t.date)) total=add(total,t.amountMinor);
-            if(total>0) { bar(spending,c.name,total,Math.max(1,expenses),GREEN); any=true; }
-        }
-        long uncategorized=0;
-        for(LedgerTransaction t:app.data.transactions) if(t.categoryId==null&&matches(t.currency,t.date)) uncategorized=add(uncategorized,t.amountMinor);
-        if(uncategorized>0) {bar(spending,"Uncategorized",uncategorized,Math.max(1,expenses),ORANGE);any=true;}
-        if(!any) text(spending,"Your spending breakdown appears as you record expenses.",14,false,muted());
+        LinearLayout spending=card();
+        for(OverviewState.CategoryTotal c:s.categories) bar(spending,c.name,c.total,Math.max(1,s.expenses),GREEN);
+        if(s.uncategorized>0) bar(spending,"Uncategorized",s.uncategorized,Math.max(1,s.expenses),ORANGE);
+        if(s.categories.isEmpty()&&s.uncategorized==0) text(spending,"Your spending breakdown appears as you record expenses.",14,false,muted());
         section("Insights");
         LinearLayout insights=card(); boolean found=false;
-        for(Budget b:app.data.budgets) if(b.currency.equals(app.currency)&&b.status.equals("ACTIVE")) for(BudgetCategory c:app.data.categories) if(c.budgetId==b.id) {
-            long spent=categorySpent(c,b), limit=categoryLimit(c,b);
-            if(limit>0&&spent*1.0/limit>=0.8) {text(insights,c.name+": "+percent(spent,limit)+"% used. "+(spent>limit?"Review this category and reallocate funds.":"Keep an eye on spending until "+b.endDate+"."),14,false,spent>limit?RED:ORANGE);found=true;}
-        }
-        if(income>0) {text(insights,"Your savings transfer rate is "+percent(savingsFlow,income)+"% of recorded income this period.",14,false,GREEN);found=true;}
-        if(available<0) {text(insights,"Recorded outflows exceed income by "+money(-available,app.currency)+". Review upcoming payments before spending more.",14,false,RED);found=true;}
-        long days=java.time.temporal.ChronoUnit.DAYS.between(rangeStart(),rangeEnd())+1;String priorStart=rangeStart().minusDays(days).toString(),priorEnd=rangeStart().minusDays(1).toString();long priorExpenses=0;for(LedgerTransaction t:app.data.transactions)if(t.currency.equals(app.currency)&&t.date.compareTo(priorStart)>=0&&t.date.compareTo(priorEnd)<=0)priorExpenses=add(priorExpenses,t.amountMinor);String change=FinancialAnalytics.spendingChangeInsight(expenses,priorExpenses,app.currency);if(!change.isEmpty()){text(insights,change+" Compared with "+priorStart+" to "+priorEnd+".",14,false,muted());found=true;}
-        if(app.period.equals("This month")&&(income>0||expenses>0)){monthEndInsight(insights,income,expenses,savingsFlow,debtFlow);found=true;}
+        for(OverviewState.CategoryAlert a:s.alerts) {text(insights,a.name+": "+percent(a.spent,a.limit)+"% used. "+(a.spent>a.limit?"Review this category and reallocate funds.":"Keep an eye on spending until "+a.budgetEnd+"."),14,false,a.spent>a.limit?RED:ORANGE);found=true;}
+        if(s.income>0) {text(insights,"Your savings transfer rate is "+percent(s.savingsFlow,s.income)+"% of recorded income this period.",14,false,GREEN);found=true;}
+        if(s.available<0) {text(insights,"Recorded outflows exceed income by "+money(-s.available,s.currency)+". Review upcoming payments before spending more.",14,false,RED);found=true;}
+        String change=FinancialAnalytics.spendingChangeInsight(s.expenses,s.priorExpenses,s.currency);if(!change.isEmpty()){text(insights,change+" Compared with "+s.priorStart+" to "+s.priorEnd+".",14,false,muted());found=true;}
+        if(app.period.equals("This month")&&(s.income>0||s.expenses>0)){monthEndInsight(insights,s.income,s.expenses,s.savingsFlow,s.debtFlow);found=true;}
         if(!found) text(insights,"Record income and expenses to reveal useful patterns in your own data.",14,false,muted());
         section("Upcoming payments"); upcoming();
         section("Recent activity");
-        List<LedgerTransaction> recent=new ArrayList<>();
-        for(LedgerTransaction t:app.data.transactions) if(matches(t.currency,t.date)) recent.add(t);
-        recent.sort((a,b)->b.date.compareTo(a.date));
-        for(int n=0;n<Math.min(4,recent.size());n++) app.activityScreen.expenseCard(recent.get(n));
-        if(recent.isEmpty()) text(app.content,"No expenses in this period.",14,false,muted());
+        for(LedgerTransaction t:s.recent) app.activityScreen.expenseCard(t);
+        if(s.recent.isEmpty()) text(app.content,"No expenses in this period.",14,false,muted());
     }
 
     void upcoming(){LinearLayout box=card();List<Debt> outstanding=new ArrayList<>();for(Debt d:app.data.debts)if(d.currency.equals(app.currency)&&d.outstandingMinor>0)outstanding.add(d);outstanding.sort(Comparator.comparing(d->d.deadline));for(int i=0;i<Math.min(3,outstanding.size());i++){Debt d=outstanding.get(i);text(box,d.creditor+" · "+d.deadline+" · "+money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),14,false,d.deadline.compareTo(LocalDate.now().toString())<0?RED:0);}if(outstanding.isEmpty())text(box,"No outstanding debt payments in "+app.currency+".",14,false,muted());}

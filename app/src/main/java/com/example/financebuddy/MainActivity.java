@@ -82,7 +82,7 @@ public class MainActivity extends AppCompatActivity {
         app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else app.activityScreen.quickAdd(); });
         app.scenarioModel.changes.observe(this, ignored -> { if (app.screen == 7 && app.content != null) app.scenarioScreen.refresh(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
-        app.model.state.observe(this, state -> { app.data = state; render(); });
+        app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
@@ -97,13 +97,20 @@ public class MainActivity extends AppCompatActivity {
     /** Called by a ScreenFragment whose views are going away. */
     public void hide(LinearLayout content) { if (app.content == content) app.content = null; }
 
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable renderNow = this::render;
+    /** Many tables report changes one after another (16 at startup): draw once after the burst. */
+    private void scheduleRender() { main.removeCallbacks(renderNow); main.post(renderNow); }
+    @Override protected void onDestroy() { main.removeCallbacks(renderNow); super.onDestroy(); }
+
     /** Draws the visible screen again (after a data change or a filter change). */
     public void render() {
         LinearLayout content = app.content;
         if (content == null) return;   // between screens; the next ScreenFragment draws itself
+        if (app.screen == 0) { app.overviewScreen.load(); return; }   // computed off the main thread; keeps the old numbers until then
         content.removeAllViews();
         try{switch (app.screen) { case 1: app.budgetsScreen.budgets(); break; case 2: app.activityScreen.transactions(); break; case 3: app.goalsScreen.goals(); break;
-            case 4: app.moreScreen.more(); app.common.button(content,"Scenario Planner",()->open(R.id.nav_planner)); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: app.scenarioScreen.setRoot(content); app.scenarioScreen.render(); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.dashboard(); }
+            case 4: app.moreScreen.more(); app.common.button(content,"Scenario Planner",()->open(R.id.nav_planner)); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: app.scenarioScreen.setRoot(content); app.scenarioScreen.render(); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */
