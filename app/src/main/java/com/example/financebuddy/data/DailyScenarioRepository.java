@@ -130,6 +130,7 @@ public final class DailyScenarioRepository {
                     LedgerTransaction target = new LedgerTransaction(); target.date = session.date; target.currency = session.currency;
                     target.description = item.name; target.amountMinor = actual; target.notes = explanation;
                     target.clientReference = "daily:" + item.id + ":" + UUID.randomUUID();
+                    if (session.scenarioId != null) BudgetLinks.tag(db, target, session.scenarioId, item.category);
                     targetId = LedgerWriter.insertExpense(db, target); owns = true;
                 }
             } else if (existingTransactionId != null) throw new IllegalArgumentException("Zero or pending outcomes cannot link a monetary transaction");

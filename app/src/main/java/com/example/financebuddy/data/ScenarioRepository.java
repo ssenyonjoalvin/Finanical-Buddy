@@ -205,6 +205,7 @@ public final class ScenarioRepository {
             LedgerTransaction t = new LedgerTransaction();
             t.amountMinor = amount; t.currency = p.currency; t.date = date; t.description = i.name;
             t.notes = notes; t.clientReference = reference;
+            BudgetLinks.tag(db, t, p.id, i.category);   // counts towards the budget made from this plan (D21)
             long transactionId = LedgerWriter.insertExpense(db, t);
             ScenarioActual a = new ScenarioActual();
             a.itemId = i.id; a.transactionId = transactionId; a.estimatedMinor = expected;
@@ -235,6 +236,7 @@ public final class ScenarioRepository {
                 BudgetCategory category = new BudgetCategory(); category.budgetId = budgetId;
                 category.name = entry.getKey(); category.limitMinor = entry.getValue(); db.dao().insertCategory(category);
             }
+            BudgetLinks.tagEarlierPayments(db, p.id);   // payments already made in these dates count too
         });
     }
     // ---- What-if (stage 3.3): resolve, save as variant, apply to base -------------------------------

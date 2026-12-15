@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.example.financebuddy.data.ScenarioRepository;
 import com.example.financebuddy.data.CashFlowInputs;
+import com.example.financebuddy.data.BudgetLinks;
 import com.example.financebuddy.data.WalletMath;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.*;
@@ -100,6 +101,7 @@ public final class ScenarioScreen {
         incomeSection(body, plan);
         if (!p.archived) button(body, "What if…? (try changes safely)", () -> whatIf(plan, null));
         button(body, "Cash flow · Can I afford it?", () -> cashFlow(plan, plan.name, resolved(plan).plan));
+        button(body, "Planned vs actual", () -> { actualMonth = YearMonth.now(); plannedVsActual(plan); });
         button(body, "Edit scenario & schedule", () -> planForm(plan));
         if (!p.archived) button(body, "+ Add expense item", () -> itemForm(plan, null));
         button(body, "Refresh totals", () -> detail(plan));
@@ -731,6 +733,39 @@ public final class ScenarioScreen {
         if (!saving.isEmpty()) text(body, saving, 14);
         text(body, "Nothing has been recorded. This is a check only.", 13);
         show(title, body);
+    }
+    // ---- Planned vs actual (stage 3.6, spec §9.4) ------------------------------------------------------
+    private YearMonth actualMonth = YearMonth.now();
+    private androidx.appcompat.app.AlertDialog actualDialog;
+    private void plannedVsActual(ScenarioPlan plan) {
+        if (actualDialog != null) actualDialog.dismiss();
+        String c = plan.currency; LocalDate today = LocalDate.now();
+        LocalDate end = actualMonth.atEndOfMonth().isAfter(today) ? today : actualMonth.atEndOfMonth();
+        LinearLayout body = column();
+        LinearLayout controls = new LinearLayout(activity); body.addView(controls);
+        button(controls, "◀ Earlier", () -> { actualMonth = actualMonth.minusMonths(1); plannedVsActual(plan); });
+        if (actualMonth.isBefore(YearMonth.now())) button(controls, "Later ▶", () -> { actualMonth = actualMonth.plusMonths(1); plannedVsActual(plan); });
+        if (end.isBefore(actualMonth.atDay(1))) { text(body, "This month has not started yet.", 15); actualDialog = show("Planned vs actual · " + actualMonth, body); return; }
+        ForecastVsActual f;
+        try {
+            Map<Long, String> payments = BudgetLinks.paymentsOf(plan.id, model.items, model.actuals, model.dailySessions, model.dailyItems, model.dailyRecords);
+            f = ForecastVsActual.of(resolved(plan).plan, 1, new FinanceMath.DateRange(actualMonth.atDay(1), end), BudgetLinks.actuals(payments, model.transactions, c));
+        } catch (RuntimeException error) { info("Planned vs actual", error.getMessage()); return; }
+        text(body, actualMonth + (end.equals(actualMonth.atEndOfMonth()) ? "" : " · up to today (" + end + ")") + " · realistic estimates of the plan as it is now, against payments recorded from this plan and its daily checklist.", 13);
+        if (f.lines.isEmpty()) text(body, "Nothing planned or recorded in these dates.", 15);
+        else {
+            String diff = f.difference() == 0 ? "exactly as planned" : (f.difference() > 0 ? "+" : "−") + money(Math.abs(f.difference()), c) + (f.difference() > 0 ? " more than planned" : " less than planned");
+            text(body, "You planned " + money(f.planned, c) + ", you spent " + money(f.actual, c) + " (" + diff + ").", 18);
+            ForecastVsActual.Line over = f.mostOver();
+            if (over != null) text(body, over.category + " ran over on " + over.daysOver + " of " + over.plannedDays + " planned days.", 16);
+            TableLayout table = table(body);
+            row(table, "Category", "Planned", "Spent", "Difference", "Days over");
+            for (ForecastVsActual.Line l : f.lines)
+                row(table, l.category, money(l.planned, c), money(l.actual, c), PlanComparison.deltaWords(l.difference(), money(Math.abs(l.difference()), c)),
+                        l.plannedDays == 0 ? "not planned" : l.daysOver + " of " + l.plannedDays);
+        }
+        text(body, "Only payments recorded through this plan count here. Expenses you add elsewhere are not matched to the plan.", 13);
+        actualDialog = show("Planned vs actual · " + plan.name, body);
     }
     private static final String[] INCOME_FREQUENCIES = {ScenarioIncome.MONTHLY, ScenarioIncome.WEEKLY, ScenarioIncome.DAILY};
     private void incomeSection(LinearLayout body, ScenarioPlan p) {
