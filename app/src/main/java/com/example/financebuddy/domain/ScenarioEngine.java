@@ -52,20 +52,22 @@ public final class ScenarioEngine {
     /**
      * How many times an income line is paid in the window.
      * MONTHLY: on {@code byMonthDay} of each month (31 → the month's last day). WEEKLY: every 7 days aligned to the plan
-     * start. DAILY: on the plan's planned days ({@code plannedDays}). Monthly and weekly pay do not depend on the plan
-     * start, so a whole month's income always faces a whole month's spending.
+     * start, from the start on. DAILY: on the plan's planned days ({@code plannedDays}). Monthly pay counts from the
+     * plan's first month, including a pay day earlier in that month, so a plan that starts mid-month still has its
+     * month's income; months before the plan existed have none.
      */
     public static int paymentsIn(IncomeLine line, LocalDate planStart, DateRange window, int plannedDays) {
         switch (line.frequency) {
             case "DAILY": return plannedDays;
             case "WEEKLY": {
-                long first = Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(planStart, window.start) + 6, 7);
+                long first = Math.max(0, Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(planStart, window.start) + 6, 7));
                 long last = Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(planStart, window.end), 7);
                 return (int) Math.max(0, last - first + 1);
             }
             default: {
                 int count = 0;
-                for (java.time.YearMonth m = java.time.YearMonth.from(window.start); !m.isAfter(java.time.YearMonth.from(window.end)); m = m.plusMonths(1)) {
+                java.time.YearMonth from = java.time.YearMonth.from(window.start), firstMonth = java.time.YearMonth.from(planStart);
+                for (java.time.YearMonth m = from.isBefore(firstMonth) ? firstMonth : from; !m.isAfter(java.time.YearMonth.from(window.end)); m = m.plusMonths(1)) {
                     LocalDate payday = m.atDay(Math.min(line.byMonthDay, m.lengthOfMonth()));
                     if (!payday.isBefore(window.start) && !payday.isAfter(window.end)) count++;
                 }

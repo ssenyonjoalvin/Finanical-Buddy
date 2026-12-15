@@ -66,7 +66,7 @@ public class ScenarioIncomeTest {
         assertEquals(5, ScenarioEngine.paymentsIn(weekly, friday, w("2027-01-01", "2027-01-31"), 0));      // 1, 8, 15, 22, 29
         assertEquals(0, ScenarioEngine.paymentsIn(weekly, friday, w("2027-01-02", "2027-01-07"), 0));
         assertEquals(1, ScenarioEngine.paymentsIn(weekly, friday, w("2027-01-02", "2027-01-08"), 0));
-        assertEquals(4, ScenarioEngine.paymentsIn(weekly, friday, w("2026-12-01", "2026-12-31"), 0));      // 4, 11, 18, 25
+        assertEquals(0, ScenarioEngine.paymentsIn(weekly, friday, w("2026-12-01", "2026-12-31"), 0));      // before the plan starts: none
     }
 
     @Test public void dailyWageIsPaidOnPlannedDays() {
@@ -95,6 +95,18 @@ public class ScenarioIncomeTest {
         ScenarioEngine.Projection now = ScenarioEngine.project("UGX", s, items, Collections.singletonList(monthly("Expected income", 1, 800_000, 800_000, 800_000)), december);
         ScenarioEngine.Projection old = ScenarioEngine.project("UGX", s, items, december);
         for (int c = 0; c < 3; c++) assertEquals(ScenarioEngine.remaining(800_000, old.totals[c]), now.net(c));
+    }
+
+    /** Gate 3 finding: a plan made in December had twelve salaries "this year" against one month of spending. */
+    @Test public void noIncomeBeforeThePlanStarts() {
+        ScenarioCalculations.Schedule s = monFri("2026-12-01");
+        DateRange year = new DateRange(d("2026-01-01"), d("2026-12-31"));
+        ScenarioEngine.Projection p = ScenarioEngine.project("UGX", s, Collections.emptyList(), Arrays.asList(monthly("Salary", 25, 700_000, 800_000, 900_000),
+                new ScenarioEngine.IncomeLine("w", "Side", "WEEKLY", 1, 10_000, 10_000, 10_000)), year);
+        assertEquals(800_000 + 5 * 10_000, p.income[1]);          // one salary; Tuesdays 1, 8, 15, 22, 29 December
+        ScenarioCalculations.Schedule lateStart = monFri("2026-12-28");
+        assertEquals(800_000, ScenarioEngine.project("UGX", lateStart, Collections.emptyList(),
+                Collections.singletonList(monthly("Salary", 25, 700_000, 800_000, 900_000)), Windows.calendarMonth(d("2026-12-10"))).income[1]);   // its first month keeps its pay
     }
 
     @Test(expected = ArithmeticException.class) public void overflowIsReported() {

@@ -367,7 +367,9 @@ public final class ScenarioScreen {
                 .setPositiveButton("Compare", (d, w) -> {
                     compareIds = new ArrayList<>(); for (int n = 0; n < checked.length; n++) if (checked[n]) compareIds.add(candidates.get(n).id);
                     if (compareIds.size() < 2 || compareIds.size() > 4) { info("Compare plans", "Choose 2 to 4 plans."); return; }
-                    compareReference = 0; renderComparison(hidden);
+                    compareReference = 0;   // measure against the first real plan, not a what-if, when there is one
+                    for (int n = 0; n < compareIds.size(); n++) { ScenarioPlan p = planById(compareIds.get(n)); if (p != null && !ScenarioPlan.VARIANT.equals(p.kind)) { compareReference = n; break; } }
+                    renderComparison(hidden);
                 }).show();
     }
     private void renderComparison(int hidden) {
@@ -384,7 +386,7 @@ public final class ScenarioScreen {
         try { c = PlanComparison.of(names, plans, window, compareCase, compareReference, new PlanComparison.Cash(liquid(currency), LocalDate.now(), debtsDue(currency, LocalDate.now()))); }
         catch (RuntimeException error) { info("Compare plans", error.getMessage()); return; }
         if (hidden > 0) text(body, hidden + " plan" + (hidden == 1 ? "" : "s") + " in other currencies hidden: amounts are never converted or combined.", 13);
-        text(body, COMPARE_WINDOWS[compareWindow] + " · " + window.start + " – " + window.end + " · " + TYPES[compareCase].toLowerCase(Locale.ROOT) + " case · " + c.currency, 15);
+        text(body, COMPARE_WINDOWS[compareWindow] + " · " + window.start + " – " + window.end + " · " + TYPES[compareCase].toLowerCase(Locale.ROOT) + " case · amounts in " + c.currency, 15);
         LinearLayout controls = new LinearLayout(activity); body.addView(controls);
         button(controls, "Window", () -> new MaterialAlertDialogBuilder(activity).setItems(COMPARE_WINDOWS, (d, w) -> { compareWindow = w; renderComparison(hidden); }).show());
         button(controls, "Case", () -> new MaterialAlertDialogBuilder(activity).setItems(TYPES, (d, w) -> { compareCase = w; renderComparison(hidden); }).show());
@@ -397,10 +399,10 @@ public final class ScenarioScreen {
             String[] cells = new String[names.size() + 1]; cells[0] = r.label;
             boolean lowRow = r.label.equals("Lowest balance") && !c.lowestDates.isEmpty();
             for (int n = 0; n < names.size(); n++)
-                cells[n + 1] = lowRow ? money(r.values[n], c.currency) + "\non " + c.lowestDates.get(n)
+                cells[n + 1] = lowRow ? num(r.values[n], c.currency) + "\non " + c.lowestDates.get(n)
                         : r.kind == PlanComparison.Kind.COUNT ? String.valueOf(r.values[n])
-                        : r.kind == PlanComparison.Kind.DELTA ? (n == compareReference ? "—" : PlanComparison.deltaWords(r.values[n], money(Math.abs(r.values[n]), c.currency)))
-                        : money(r.values[n], c.currency);
+                        : r.kind == PlanComparison.Kind.DELTA ? (n == compareReference ? "—" : twoLines(PlanComparison.deltaWords(r.values[n], num(Math.abs(r.values[n]), c.currency))))
+                        : num(r.values[n], c.currency);
             row(table, cells);
         }
         text(body, "◆ is the plan every difference is measured against. Every column uses the same dates. Lowest balance starts from today's cash, mobile money and current-account balances, including scheduled debt installments.", 13);
@@ -456,12 +458,12 @@ public final class ScenarioScreen {
         return WhatIf.apply(ScenarioRepository.planOf(p, model.items(p.id), model.incomes(p.id)), Collections.emptyList());
     }
     private List<WhatIf.Delta> session = new ArrayList<>();
-    private boolean sessionYear;
+    private int sessionWindow;   // 0 this month, 1 this year, 2 next 12 months
     private androidx.appcompat.app.AlertDialog whatIfDialog;
     /** Opens the what-if sheet; with a saved variant, its changes are loaded for review. Nothing is written until Save or Apply. */
     private void whatIf(ScenarioPlan base, ScenarioPlan variant) {
         session = variant == null ? new ArrayList<>() : new ArrayList<>(model.deltas(variant.id));
-        sessionYear = false;
+        sessionWindow = 0;
         renderWhatIf(base, variant);
     }
     private void renderWhatIf(ScenarioPlan base, ScenarioPlan variant) {
@@ -486,18 +488,20 @@ public final class ScenarioScreen {
             button(row, "✕", () -> { session.remove(index); renderWhatIf(base, variant); });
         }
         button(body, "+ Add a change", () -> addChange(base, variant, result.plan));
-        FinanceMath.DateRange window = sessionYear ? Windows.calendarYear(asOf) : Windows.calendarMonth(asOf);
-        button(body, sessionYear ? "Show this month" : "Show this year", () -> { sessionYear = !sessionYear; renderWhatIf(base, variant); });
+        String[] windowNames = {"This month", "This year", "Next 12 months"};
+        FinanceMath.DateRange window = sessionWindow == 0 ? Windows.calendarMonth(asOf) : sessionWindow == 1 ? Windows.calendarYear(asOf) : Windows.next12Months(asOf);
+        button(body, "Show " + windowNames[(sessionWindow + 1) % 3].toLowerCase(Locale.ROOT), () -> { sessionWindow = (sessionWindow + 1) % 3; renderWhatIf(base, variant); });
         ScenarioEngine.Comparison c = ScenarioEngine.compare(WhatIf.project(basePlan, window), WhatIf.project(result.plan, window));
-        text(body, (sessionYear ? "This year" : "This month") + " · " + window.start + " – " + window.end + " · realistic case", 16);
+        String cur = base.currency;
+        text(body, windowNames[sessionWindow] + " · " + window.start + " – " + window.end + " · realistic case · amounts in " + cur, 16);
         TableLayout table = table(body);
         row(table, "", "Now", "What-if", "Difference");
-        row(table, "Spending", money(c.base.totals[1], base.currency), money(c.other.totals[1], base.currency), signed(c.delta[1], base.currency, true));
+        row(table, "Spending", num(c.base.totals[1], cur), num(c.other.totals[1], cur), signed(c.delta[1], cur, true));
         if (c.base.hasIncome || c.other.hasIncome) {
-            row(table, "Income", money(c.base.income[1], base.currency), money(c.other.income[1], base.currency), signed(c.incomeDelta[1], base.currency, false));
-            row(table, "Income left", money(c.base.net(1), base.currency), money(c.other.net(1), base.currency), signed(c.netDelta[1], base.currency, false));
-            row(table, "Left · worst case", money(c.base.net(2), base.currency), money(c.other.net(2), base.currency), signed(c.netDelta[2], base.currency, false));
-            row(table, "Left · best case", money(c.base.net(0), base.currency), money(c.other.net(0), base.currency), signed(c.netDelta[0], base.currency, false));
+            row(table, "Income", num(c.base.income[1], cur), num(c.other.income[1], cur), signed(c.incomeDelta[1], cur, false));
+            row(table, "Income left", num(c.base.net(1), cur), num(c.other.net(1), cur), signed(c.netDelta[1], cur, false));
+            row(table, "Left · worst case", num(c.base.net(2), cur), num(c.other.net(2), cur), signed(c.netDelta[2], cur, false));
+            row(table, "Left · best case", num(c.base.net(0), cur), num(c.other.net(0), cur), signed(c.netDelta[0], cur, false));
         }
         for (Map.Entry<String, long[]> e : c.categoryDelta.entrySet())
             if (e.getValue()[1] != 0) row(table, e.getKey(), "", "", signed(e.getValue()[1], base.currency, true));
@@ -523,7 +527,7 @@ public final class ScenarioScreen {
     private String signed(long delta, String currency, boolean spending) {
         if (delta == 0) return "no change";
         String arrow = delta > 0 ? " ▲" : " ▼";
-        return (delta > 0 ? "+" : "−") + money(Math.abs(delta), currency) + arrow + ((delta > 0) == spending ? " worse" : " better");
+        return (delta > 0 ? "+" : "−") + num(Math.abs(delta), currency) + arrow + ((delta > 0) == spending ? "\nworse" : "\nbetter");
     }
     private String describe(WhatIf.Delta d, WhatIf.Plan base, String currency) {
         String item = d.target; for (WhatIf.Item i : base.items) if (i.key.equals(d.target)) item = i.name;
@@ -652,7 +656,7 @@ public final class ScenarioScreen {
         text(body, "Starts from " + money(opening, c) + " in your " + c + " cash, mobile money and current accounts today (wallets marked \"not for spending\" are left out).", 14);
         List<String> unscheduled = CashFlowInputs.debtsWithoutSchedule(finance().debts, finance().installments, c);
         if (!unscheduled.isEmpty()) text(body, "Not included: " + String.join(", ", unscheduled) + " (no repayment schedule). Add loan terms to include them.", 13);
-        text(body, (flowYear ? "Next 12 months" : "Next 90 days") + " · " + TYPES[flowCase].toLowerCase(Locale.ROOT) + " case · includes today's planned spending, debt installments and goal contributions", 14);
+        text(body, (flowYear ? "Next 12 months" : "Next 90 days") + " · " + TYPES[flowCase].toLowerCase(Locale.ROOT) + " case · amounts in " + c + " · includes today's planned spending, debt installments and goal contributions", 14);
         LinearLayout controls = new LinearLayout(activity); body.addView(controls);
         button(controls, flowYear ? "90 days" : "12 months", () -> { flowYear = !flowYear; cashFlow(owner, title, plan); });
         button(controls, "Case", () -> new MaterialAlertDialogBuilder(activity).setItems(TYPES, (d, w) -> { flowCase = w; cashFlow(owner, title, plan); }).show());
@@ -663,9 +667,9 @@ public final class ScenarioScreen {
             text(body, below == null ? "Stays above the " + money(owner.bufferMinor, c) + " you keep aside."
                     : "Goes below " + (owner.bufferMinor == 0 ? "zero" : "the " + money(owner.bufferMinor, c) + " you keep aside") + " on " + below.date + ".", 15);
         TableLayout table = table(body);
-        row(table, "Month", "Money in", "Money out", "End balance", "Lowest");
+        row(table, "Month", "In", "Out", "End · lowest");
         for (CashFlow.Month m : t.months())
-            row(table, m.month.toString(), money(m.in, c), money(m.out, c), money(m.closing, c), money(m.lowest, c) + "\non " + m.lowestDate);
+            row(table, m.month.toString(), num(m.in, c), num(m.out, c), num(m.closing, c) + "\nlow " + num(m.lowest, c) + "\non " + m.lowestDate.getDayOfMonth() + " " + m.lowestDate.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault()));
         button(body, "Can I afford…?", () -> affordForm(owner, plan));
         button(body, "Close", () -> flowDialog.dismiss());
         flowDialog = show("Cash flow · " + title, body);
@@ -759,9 +763,9 @@ public final class ScenarioScreen {
             ForecastVsActual.Line over = f.mostOver();
             if (over != null) text(body, over.category + " ran over on " + over.daysOver + " of " + over.plannedDays + " planned days.", 16);
             TableLayout table = table(body);
-            row(table, "Category", "Planned", "Spent", "Difference", "Days over");
+            row(table, "Category · " + c, "Planned", "Spent", "Difference", "Days over");
             for (ForecastVsActual.Line l : f.lines)
-                row(table, l.category, money(l.planned, c), money(l.actual, c), PlanComparison.deltaWords(l.difference(), money(Math.abs(l.difference()), c)),
+                row(table, l.category, num(l.planned, c), num(l.actual, c), twoLines(PlanComparison.deltaWords(l.difference(), num(Math.abs(l.difference()), c))),
                         l.plannedDays == 0 ? "not planned" : l.daysOver + " of " + l.plannedDays);
         }
         text(body, "Only payments recorded through this plan count here. Expenses you add elsewhere are not matched to the plan.", 13);
@@ -841,8 +845,17 @@ public final class ScenarioScreen {
         Button view = new Button(activity); view.setText(label); view.setAllCaps(false); parent.addView(view);
         view.setOnClickListener(v -> { try { action.run(); } catch (RuntimeException error) { info("Review input", error.getMessage() == null ? "Check the entered values" : error.getMessage()); } });
     }
-    private TableLayout table(LinearLayout parent) { HorizontalScrollView scroll = new HorizontalScrollView(activity); parent.addView(scroll); TableLayout table = new TableLayout(activity); scroll.addView(table); return table; }
-    private void row(TableLayout table, String... cells) { TableRow row = new TableRow(activity); for (String value : cells) { TextView cell = new TextView(activity); cell.setText(value); cell.setTextSize(14); cell.setMaxWidth(dp(220)); cell.setPadding(dp(12), dp(12), dp(12), dp(12)); row.addView(cell); } table.addView(row); }
+    /** Fits the screen width: columns shrink and wrap (Gate 3: wide tables hid their last columns off-screen). */
+    private TableLayout table(LinearLayout parent) {
+        TableLayout table = new TableLayout(activity);
+        table.setColumnShrinkable(0, true); table.setStretchAllColumns(true);   // labels wrap; numbers never break
+        parent.addView(table, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return table;
+    }
+    private static String twoLines(String delta) { return delta.replace(" higher", "\nhigher").replace(" lower", "\nlower"); }
+    /** An amount without the currency code, for tables whose heading names the currency. */
+    private String num(long value, String currency) { return money(value, currency).replace(currency, "").trim(); }
+    private void row(TableLayout table, String... cells) { TableRow row = new TableRow(activity); for (String value : cells) { TextView cell = new TextView(activity); cell.setText(value); cell.setTextSize(13); cell.setPadding(dp(4), dp(8), dp(8), dp(8)); row.addView(cell); } table.addView(row); }
     private androidx.appcompat.app.AlertDialog show(String title, LinearLayout body) { ScrollView scroll = new ScrollView(activity); scroll.addView(body); return new MaterialAlertDialogBuilder(activity).setTitle(title).setView(scroll).setPositiveButton("Close", null).show(); }
     private void info(String title, String message) { new MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setPositiveButton("OK", null).show(); }
     private void confirm(String title, String message, Runnable action) { new MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setNegativeButton("Cancel", null).setPositiveButton("Confirm", (d, w) -> action.run()).show(); }

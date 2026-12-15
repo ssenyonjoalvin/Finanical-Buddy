@@ -74,12 +74,13 @@ public final class CashFlow {
                     if (plannedDays == null) plannedDays = ScenarioCalculations.occurrences(plan.schedule(), "DAILY", 1, window.start, window.end);
                     dates = plannedDays; break;
                 case "WEEKLY": {
-                    long k = Math.floorDiv(ChronoUnit.DAYS.between(plan.start, window.start) + 6, 7);
+                    long k = Math.max(0, Math.floorDiv(ChronoUnit.DAYS.between(plan.start, window.start) + 6, 7));
                     for (LocalDate d = plan.start.plusWeeks(k); !d.isAfter(window.end); d = d.plusWeeks(1)) dates.add(d);
                     break;
                 }
                 default:
-                    for (YearMonth m = YearMonth.from(window.start); !m.isAfter(YearMonth.from(window.end)); m = m.plusMonths(1)) {
+                    YearMonth firstMonth = YearMonth.from(plan.start), from = YearMonth.from(window.start);
+                    for (YearMonth m = from.isBefore(firstMonth) ? firstMonth : from; !m.isAfter(YearMonth.from(window.end)); m = m.plusMonths(1)) {
                         LocalDate payday = m.atDay(Math.min(line.byMonthDay, m.lengthOfMonth()));
                         if (window.contains(payday)) dates.add(payday);
                     }
