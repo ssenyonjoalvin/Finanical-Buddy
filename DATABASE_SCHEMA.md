@@ -1,6 +1,6 @@
 # Database schema
 
-Room schema version 5 (24 tables); generated JSON under app/schemas is the authoritative column/index representation. Migrations: 1→2 scenario planner, 2→3 daily tracker (see SCENARIO_PLANNER.md, DAILY_TRACKER.md), 3→4 recurrence anchors, 4→5 wallets and void. Every path is covered by `MigrationTest` (MigrationTestHelper) on a device.
+Room schema version 6 (28 tables); generated JSON under app/schemas is the authoritative column/index representation. Migrations: 1→2 scenario planner, 2→3 daily tracker (see SCENARIO_PLANNER.md, DAILY_TRACKER.md), 3→4 recurrence anchors, 4→5 wallets and void, 5→6 simulation. Every path is covered by `MigrationTest` (MigrationTestHelper) on a device.
 
 | Entity | Purpose / relationships |
 |---|---|
@@ -43,3 +43,23 @@ Records use generated primary keys, createdAt/updatedAt audit timestamps and app
 4. It runs `PRAGMA foreign_key_check`. On any violation it throws "Upgrade stopped: … Your data is unchanged.", and the transaction leaves the database at version 4.
 
 Totals read posted rows only (`status = 'POSTED'`). Backups export every row, voided ones included. `getAll*` DAO queries exist for that.
+
+## Version 6 (simulation)
+
+`SchemaV6.MIGRATION_5_6`, in one transaction:
+1. New tables:
+   - `scenario_incomes`: a plan's income lines. Frequency MONTHLY / WEEKLY / DAILY, `byMonthDay`, min ≤ typical ≤ max, unique `incomeKey`, optional income source.
+   - `scenario_deltas`: a what-if's changes. Type, target key and JSON values, unique (plan, position).
+   - `debt_terms`: one per debt. REDUCING (rate per year) / FLAT (rate per installment) / FIXED_FEE, count, frequency, first due date, fees.
+   - `debt_installments`: the repayment schedule, unique (debt, number).
+2. Added columns:
+   - `scenario_plans`: `kind`, `baseScenarioId` (RESTRICT), `bufferMinor`.
+   - `budgets`: `sourceScenarioId`, `sourceRevisionId` (SET NULL) and `sourceCase`.
+   - `debt_payments`: `principalMinor` and `interestMinor`.
+3. Backfill:
+   - Old payments count as principal.
+   - A plan with a fixed income gets one MONTHLY "Expected income" line on day 1 with min = typical = max. The old columns are then cleared.
+4. `PRAGMA foreign_key_check`: any orphan row rolls back the upgrade.
+
+Backups are format 6. Formats 1–5 restore with the same backfill. Verified on the phone with a real v5 database: 414 values identical across 24 tables.
+

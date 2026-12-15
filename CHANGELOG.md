@@ -1,5 +1,15 @@
 # Changelog
 
+## Phase 3 simulation (schema v6) — 2026-12-15
+- Schema v6 (`SchemaV6.MIGRATION_5_6`): `scenario_incomes`, `scenario_deltas`, `debt_terms`, `debt_installments`; plan `kind` (STANDALONE / BASE / VARIANT), `baseScenarioId`, `bufferMinor`; budget link to its plan, version and case; debt payments split into principal and interest. A plan's old single income becomes an "Expected income" line; old debt payments count as principal. Rolls back on any orphan row.
+- Plan income: lines with lowest, usual and highest amounts, monthly (pay day), weekly or daily. Best case pairs the highest income with the lowest spending, worst the lowest with the highest. Income counts from the plan's first month onwards. Lines can be copied from income sources.
+- Loans: reducing balance, flat rate or fixed fee, with a repayment schedule and the true yearly cost. A repayment pays interest due first, then principal; paying only the interest is accepted (fixes D8).
+- What-if: try changes (amounts, % per category, new or stopped expenses, income, a loan, a one-off purchase, working days) without touching the plan. Discard, save as a what-if that follows its plan, or apply to the plan as one new version.
+- Compare 2–4 plans in one currency over the same dates, with differences against a chosen plan, income left and lowest balance; CSV export.
+- Cash flow from today's liquid wallets, day by day, with debt installments and goal contributions. "Can I afford it?" answers Yes / Yes, but… / Not yet and shows every term of the calculation.
+- Payments made through a plan count towards the budget made from it (fixes D21). Planned vs actual per month and category.
+- Tables in the planner fit the phone screen (Gate 3).
+
 ## Phase 2 wallets, transfers and a single write path (schema v5)
 - Schema v5 (`MIGRATION_4_5`): wallets (`accounts`), `transfers`, `mobile_money_fee_bands`, `income_sources`, `audit_log`. Every money row gets a wallet: Cash per currency, plus Mobile Money and Bank inferred from the payment method. All wallets open at 0, so every existing total is unchanged. The upgrade runs `PRAGMA foreign_key_check` and rolls back completely on any orphan row.
 - Void instead of delete: expenses and income are voided with a reason. They stay in Activity → Voided entries and count in no total. Every edit and void writes an `audit_log` entry holding the before and after values.

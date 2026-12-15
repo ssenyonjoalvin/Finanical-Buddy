@@ -82,6 +82,12 @@ An interim what-if sheet goes on the existing ScenarioScreen so the features are
 
 **Gate 3:** all spec §12 criteria pass. Manual device demo of the brief's questions: rent 200k, purchase 500k, salary change, transport change, new loan.
 
+> **Status 2026-12-15: done.** Stages 3.1–3.6 were built under schema v6, with the user's choices:
+> - income lines belong to each plan;
+> - loans cover both real debts and hypothetical what-ifs.
+>
+> Gate 3 was run on the phone. It found two problems, both fixed: income was counted for months before the plan started, and tables were cut off at the screen edge. See TESTING_REPORT.md.
+
 ## Phase 4: UX. About 4–6 weeks, incremental
 
 1. U1–U3: extract helpers, controllers and the exporter.

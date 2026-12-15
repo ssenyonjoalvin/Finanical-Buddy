@@ -1,6 +1,6 @@
 # Testing report
 
-Date: 2026-12-14. Status: Phases 0 and 1 complete. Phase 2 (schema v5, wallets) verified on a device; Gate 2 upgrade check recorded below. Not yet release-certified; see "Not covered" below.
+Date: 2026-12-15. Status: Phases 0–3 complete and verified on a device (Gate 2 and Gate 3 recorded below). Not yet release-certified; see "Not covered" below.
 The previous report (2026-11-03) recorded a blocked offline build and no executed device tests. It is superseded by this one.
 
 ## Environment
@@ -39,6 +39,42 @@ The previous report (2026-11-03) recorded a blocked offline build and no execute
 Manual device check:
 - The installed APK declares no `INTERNET` permission (`dumpsys package`).
 - The splash screen shows the bundled photo and the dashboard opens.
+
+## What Phase 3 tests prove
+- Unit tests: 141 pass.
+- Instrumentation: 88 pass on the Pixel 3a. One is skipped: the Gate 2 check, which runs only with `-e gate2 true`.
+- The v6 upgrade, from v5 and also from v1 and v2:
+  - turns a plan's fixed income into one income line, giving the same "income left";
+  - counts old debt payments as principal;
+  - can be run twice with the same result.
+- Real upgrade on the phone: a copied v5 database opened by the v6 app gives user_version 6, an empty `foreign_key_check`, and integrity ok. 414 values are identical across 24 tables. The only change is the recurring row's `updatedAt`, which the startup scheduler touches.
+- Income ranges: case pairing, monthly pay-day clamping, weekly, daily wages, and no income before the plan starts.
+- Loans:
+  - reducing, flat and fixed-fee schedules, and the true yearly cost;
+  - interest is paid before principal;
+  - a payment that covers only interest is accepted, and paying more than is owed is refused.
+- What-if:
+  - the base plan is unchanged after any what-if, and Discard writes nothing;
+  - changes apply in order, and a change to a removed item is reported;
+  - scaling rounds half-up;
+  - lunch 8,000 → 5,000 over 22 days gives −66,000;
+  - a one-off purchase changes only its month;
+  - a saved variant follows its base plan;
+  - Apply to base writes exactly one new revision.
+- Comparison: never mixes currencies; uses the same dates for every column; deltas measured against the chosen plan; the CSV keeps negative numbers numeric.
+- Cash flow and affordability:
+  - day-by-day totals equal the projection for every case;
+  - spec §8 example: 273,000 free, 227,000 short;
+  - Yes, but… shows the dip date and depth; the earliest safe date is the first that works.
+- Budget links: plan payments join the plan's budget, earlier ones on creation (audited). Planned vs actual per category with days over.
+- Gate 3, in the app on the phone (checked by hand):
+  - rent 200k (left 386,000 → 186,000);
+  - transport 10k → 14k (+92,000);
+  - salary 600k (worst case −52,000);
+  - a SACCO loan (installments from January);
+  - can I afford 500,000 (Yes, 865,500 free) and 1,000,000 (Not yet, 134,500 short, from 25 December);
+  - the comparison.
+  It found and fixed income counted before the plan started, and tables cut off at the screen edge.
 
 ## What Phase 2 tests prove
 - The 4→5 upgrade (also from v1 and v2) creates the right wallets and links every row. Totals per currency are unchanged. An orphan row rolls back the whole upgrade and leaves the version-4 data untouched.
