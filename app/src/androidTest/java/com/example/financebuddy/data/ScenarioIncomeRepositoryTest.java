@@ -114,7 +114,8 @@ public class ScenarioIncomeRepositoryTest {
         assertEquals(1, plans.dao.incomes(plan.id).size());
         assertEquals(1, plans.dao.deltas(variant.id).size());
         assertEquals(1, finance.dao.getInstallments(debtId).size());
-        assertEquals(100_000, finance.dao.getDebtPayments().get(0).principalMinor);   // until 3.2 splits interest, all principal
+        assertEquals(20_000, finance.dao.getDebtPayments().get(0).interestMinor);     // interest of installment 1 is paid first
+        assertEquals(80_000, finance.dao.getDebtPayments().get(0).principalMinor);
     }
 
     /** A format-5 backup (plan with one fixed income) restores exactly like the v6 migration: one income line. */
