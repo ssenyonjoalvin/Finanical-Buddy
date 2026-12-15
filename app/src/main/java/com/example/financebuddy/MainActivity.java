@@ -25,7 +25,7 @@ import com.example.financebuddy.domain.AmortisationEngine;
 import com.example.financebuddy.domain.FinanceMath;
 import com.example.financebuddy.domain.BudgetCalculations;
 import com.example.financebuddy.domain.FinancialAnalytics;
-import com.example.financebuddy.platform.AppSecurity;
+import com.example.financebuddy.platform.AppLockController;
 import com.example.financebuddy.platform.ReminderWorker;
 import com.example.financebuddy.platform.ScheduledFinanceWorker;
 import com.google.android.material.button.MaterialButton;
@@ -53,7 +53,7 @@ public class MainActivity extends AppCompatActivity {
         app.createScreens();
         app.binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(app.binding.getRoot());
-        AppSecurity.applyWindowProtection(this);
+        app.lock = new AppLockController(this, app.binding.getRoot());
         app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
         if(saved!=null){app.screen=saved.getInt("screen",0);app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));}
         String[] labels = {"Overview", "Budgets", "Activity", "Goals", "More"};
@@ -73,8 +73,6 @@ public class MainActivity extends AppCompatActivity {
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
-    @Override protected void onResume(){super.onResume();if(app.authenticationPending)return;if(AppSecurity.needsAuthentication(this)){app.binding.getRoot().setVisibility(View.INVISIBLE);app.authenticationPending=true;AppSecurity.authenticate(this);}else app.binding.getRoot().setVisibility(View.VISIBLE);}
-    @Override protected void onStop(){super.onStop();if(!app.authenticationPending)AppSecurity.onBackgrounded(this);}
     @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putInt("screen",app.screen);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());}
 
     public void render() {
@@ -89,7 +87,7 @@ public class MainActivity extends AppCompatActivity {
     public void exportCsv(String fileName,String contents){app.model.pendingText=contents;app.model.pendingReport=null;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,fileName);startActivityForResult(intent,701);}
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
-        if(request==818){app.authenticationPending=false;AppSecurity.onAuthenticated(result==Activity.RESULT_OK);if(result==Activity.RESULT_OK)app.binding.getRoot().setVisibility(View.VISIBLE);else finish();return;}
+        if(app.lock.onActivityResult(request,result))return;
         if(result!=Activity.RESULT_OK||intent==null||intent.getData()==null)return;
         android.net.Uri uri=intent.getData();
         if(request==703){app.model.repository.execute(()->{try(java.io.InputStream input=getContentResolver().openInputStream(uri)){if(input==null)throw new IllegalStateException("Unable to open backup");java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();byte[] bytes=new byte[8192];int count;while((count=input.read(bytes))!=-1){if(buffer.size()+count>20*1024*1024)throw new IllegalArgumentException("Backup is too large (maximum 20 MB)");buffer.write(bytes,0,count);}app.model.repository.restoreBackup(new String(buffer.toByteArray(),StandardCharsets.UTF_8));int mismatches=app.model.repository.countBalanceMismatches();runOnUiThread(()->app.common.toast(mismatches==0?"Backup restored":"Backup restored. "+mismatches+" goal or debt balance(s) do not match their payment history; review Goals and Debts."));}catch(Exception e){runOnUiThread(()->app.common.toast("Restore failed: "+e.getMessage()));}});return;}

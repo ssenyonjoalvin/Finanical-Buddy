@@ -24,7 +24,7 @@ public final class Shell {
     public String currency = "UGX", period = "This month", query = "";
     public LocalDate customStart = LocalDate.now().withDayOfMonth(1), customEnd = LocalDate.now();
     public boolean backupExport;
-    public boolean authenticationPending;
+    public com.example.financebuddy.platform.AppLockController lock;
     /** Light-theme colours; MainActivity swaps them for dark mode before creating the screens. */
     public int GREEN = 0xff167354, RED = 0xffbb3535, ORANGE = 0xff9a5b10;
 
