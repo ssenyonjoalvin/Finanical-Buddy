@@ -48,10 +48,10 @@ public final class WalletsScreen extends AppScreen {
 
     public void wallets(){
         heading("Wallets","Cash, mobile money and bank: balances from your own records.");
-        LinearLayout actions=new LinearLayout(activity);app.binding.content.addView(actions);button(actions,"+ Wallet",()->walletForm(null));button(actions,"Move money",this::transferForm);
-        button(app.binding.content,"Mobile money fees ("+app.data.feeBands.size()+" bands)",this::feeBands);
+        LinearLayout actions=new LinearLayout(activity);app.content.addView(actions);button(actions,"+ Wallet",()->walletForm(null));button(actions,"Move money",this::transferForm);
+        button(app.content,"Mobile money fees ("+app.data.feeBands.size()+" bands)",this::feeBands);
         Map<Long,Long> balances=com.example.financebuddy.data.WalletMath.balances(app.data.accounts,app.data.income,app.data.transactions,app.data.payments,app.data.contributions,app.data.transfers);
-        if(app.data.accounts.isEmpty())text(app.binding.content,"Wallets are created automatically when you record money (Cash, Mobile Money or Bank, by payment method). Add one yourself to set its opening balance.",14,false,muted());
+        if(app.data.accounts.isEmpty())text(app.content,"Wallets are created automatically when you record money (Cash, Mobile Money or Bank, by payment method). Add one yourself to set its opening balance.",14,false,muted());
         String group="";
         for(Account a:app.data.accounts){
             if(!a.currency.equals(group)){group=a.currency;long total=0;for(Account x:app.data.accounts)if(x.currency.equals(group)&&x.liquid&&"ACTIVE".equals(x.status))total=add(total,balances.get(x.id));section(group+" · available "+money(total,group));}
@@ -63,7 +63,7 @@ public final class WalletsScreen extends AppScreen {
             box.setOnClickListener(v->walletMenu(a));
         }
         section("Transfers");
-        if(app.data.transfers.isEmpty())text(app.binding.content,"Moving money between your wallets (for example cashing out mobile money at an agent) is neither income nor spending. Only its fee is an expense.",14,false,muted());
+        if(app.data.transfers.isEmpty())text(app.content,"Moving money between your wallets (for example cashing out mobile money at an agent) is neither income nor spending. Only its fee is an expense.",14,false,muted());
         int shown=0;for(Transfer t:app.data.transfers){if(shown++==20)break;boolean isVoid="VOID".equals(t.status);LinearLayout box=card();
             text(box,walletName(t.fromAccountId)+" → "+walletName(t.toAccountId)+(isVoid?" · void":""),15,true,0);
             text(box,money(t.amountMinor,t.currency)+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):""),17,true,isVoid?muted():0);

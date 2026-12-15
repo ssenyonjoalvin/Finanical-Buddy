@@ -21,6 +21,9 @@ public final class Shell {
     public ScenarioScreen scenarioScreen;
     public FinanceViewModel.State data = new FinanceViewModel.State();
     public int screen = 0;
+    /** The visible screen's column (from its ScreenFragment); null between screens. */
+    public android.widget.LinearLayout content;
+    public androidx.navigation.NavController nav;
     public String currency = "UGX", period = "This month", query = "";
     public LocalDate customStart = LocalDate.now().withDayOfMonth(1), customEnd = LocalDate.now();
     public boolean backupExport;

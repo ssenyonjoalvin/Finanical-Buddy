@@ -19,6 +19,11 @@ import com.example.financebuddy.ui.FinanceViewModel;
 import com.example.financebuddy.ui.ScenarioViewModel;
 import com.example.financebuddy.ui.ScenarioScreen;
 import com.example.financebuddy.ui.main.Shell;
+import androidx.annotation.NonNull;
+import androidx.navigation.NavController;
+import androidx.navigation.NavDestination;
+import androidx.navigation.fragment.NavHostFragment;
+import androidx.navigation.ui.NavigationUI;
 import com.example.financebuddy.data.ReportExporter;
 import com.example.financebuddy.platform.PdfReport;
 import com.example.financebuddy.domain.AmortisationEngine;
@@ -51,35 +56,55 @@ public class MainActivity extends AppCompatActivity {
         AppCompatDelegate.setDefaultNightMode(getPreferences(MODE_PRIVATE).getInt("theme",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
         if((getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES){app.GREEN=0xff74ddb0;app.RED=0xffffb4ab;app.ORANGE=0xffffc17d;}
         app.createScreens();
+        // The view models outlive rotation: take their current data now, so a re-created form dialog
+        // (FormDialog) finds its record before the first LiveData delivery.
+        app.model = new ViewModelProvider(this).get(FinanceViewModel.class);
+        app.scenarioModel = new ViewModelProvider(this).get(ScenarioViewModel.class);
+        if (app.model.state.getValue() != null) app.data = app.model.state.getValue();
+        app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
+        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));}
+        app.scenarioScreen = new ScenarioScreen(this, null, app.scenarioModel, app.currency);   // its column is set when the planner is shown
         app.binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(app.binding.getRoot());
         app.lock = new AppLockController(this, app.binding.getRoot());
-        app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
-        if(saved!=null){app.screen=saved.getInt("screen",0);app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));}
-        String[] labels = {"Overview", "Budgets", "Activity", "Goals", "More"};
-        int[] icons = {android.R.drawable.ic_menu_view, android.R.drawable.ic_menu_agenda,
-                android.R.drawable.ic_menu_sort_by_size, android.R.drawable.ic_menu_compass, android.R.drawable.ic_menu_manage};
-        for (int i=0;i<labels.length;i++) app.binding.navigation.getMenu().add(0, i+1, i, labels[i]).setIcon(icons[i]);
-        app.binding.navigation.setLabelVisibilityMode(1);
-        app.binding.navigation.setSelectedItemId(Math.min(5,app.screen+1));
-        app.binding.navigation.setOnItemSelectedListener(item -> { app.screen = item.getItemId()-1; app.query=""; render(); return true; });
+        // Navigation: one destination per screen; the bottom bar follows the current destination.
+        app.nav = ((NavHostFragment) getSupportFragmentManager().findFragmentById(R.id.nav_host)).getNavController();
+        NavigationUI.setupWithNavController(app.binding.navigation, app.nav);
+        // Tapping the current tab again (e.g. More while on Debts) goes back to that tab's own screen.
+        app.binding.navigation.setOnItemReselectedListener(item -> app.nav.popBackStack(item.getItemId(), false));
+        app.nav.addOnDestinationChangedListener(new NavController.OnDestinationChangedListener() {
+            private int last;   // 0: the first call, which only restores the current destination
+            @Override public void onDestinationChanged(@NonNull NavController controller, @NonNull NavDestination destination, Bundle arguments) {
+                if (last != 0 && last != destination.getId()) app.query = "";   // the Activity search is per visit
+                last = destination.getId();
+            }
+        });
         app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else app.activityScreen.quickAdd(); });
-        app.model = new ViewModelProvider(this).get(FinanceViewModel.class);
-        app.scenarioModel = new ViewModelProvider(this).get(ScenarioViewModel.class);
-        app.scenarioScreen = new ScenarioScreen(this, app.binding.content, app.scenarioModel, app.currency);
-        app.scenarioModel.changes.observe(this, ignored -> { if (app.screen == 7) app.scenarioScreen.refresh(); });
+        app.scenarioModel.changes.observe(this, ignored -> { if (app.screen == 7 && app.content != null) app.scenarioScreen.refresh(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; render(); });
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
-    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putInt("screen",app.screen);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());}
+    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());}
 
+    /** The state shared with the screens and FormDialog. */
+    public Shell shell() { return app; }
+    /** Opens a screen; Back returns to the one before. */
+    public void open(int destination) { app.nav.navigate(destination); }
+    /** Called by a ScreenFragment as it becomes visible. */
+    public void show(int screen, LinearLayout content) { app.screen = screen; app.content = content; render(); }
+    /** Called by a ScreenFragment whose views are going away. */
+    public void hide(LinearLayout content) { if (app.content == content) app.content = null; }
+
+    /** Draws the visible screen again (after a data change or a filter change). */
     public void render() {
-        app.binding.content.removeAllViews();
+        LinearLayout content = app.content;
+        if (content == null) return;   // between screens; the next ScreenFragment draws itself
+        content.removeAllViews();
         try{switch (app.screen) { case 1: app.budgetsScreen.budgets(); break; case 2: app.activityScreen.transactions(); break; case 3: app.goalsScreen.goals(); break;
-            case 4: app.moreScreen.more(); app.common.button(app.binding.content,"Scenario Planner",()->{app.screen=7;render();}); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: if(app.scenarioScreen!=null)app.scenarioScreen.render(); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.dashboard(); }
-        }catch(ArithmeticException e){app.common.text(app.binding.content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
+            case 4: app.moreScreen.more(); app.common.button(content,"Scenario Planner",()->open(R.id.nav_planner)); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: app.scenarioScreen.setRoot(content); app.scenarioScreen.render(); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.dashboard(); }
+        }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */
     public FinanceViewModel.State financeData(){return app.data;}

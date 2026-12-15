@@ -101,7 +101,7 @@ public final class OverviewScreen extends AppScreen {
         for(LedgerTransaction t:app.data.transactions) if(matches(t.currency,t.date)) recent.add(t);
         recent.sort((a,b)->b.date.compareTo(a.date));
         for(int n=0;n<Math.min(4,recent.size());n++) app.activityScreen.expenseCard(recent.get(n));
-        if(recent.isEmpty()) text(app.binding.content,"No expenses in this period.",14,false,muted());
+        if(recent.isEmpty()) text(app.content,"No expenses in this period.",14,false,muted());
     }
 
     void upcoming(){LinearLayout box=card();List<Debt> outstanding=new ArrayList<>();for(Debt d:app.data.debts)if(d.currency.equals(app.currency)&&d.outstandingMinor>0)outstanding.add(d);outstanding.sort(Comparator.comparing(d->d.deadline));for(int i=0;i<Math.min(3,outstanding.size());i++){Debt d=outstanding.get(i);text(box,d.creditor+" · "+d.deadline+" · "+money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),14,false,d.deadline.compareTo(LocalDate.now().toString())<0?RED:0);}if(outstanding.isEmpty())text(box,"No outstanding debt payments in "+app.currency+".",14,false,muted());}

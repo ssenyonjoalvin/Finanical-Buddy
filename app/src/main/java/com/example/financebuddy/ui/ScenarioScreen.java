@@ -29,7 +29,7 @@ public final class ScenarioScreen {
     private static final String[] TYPES = {"BEST", "REALISTIC", "WORST"};
     private final AppCompatActivity activity;
     private final Ui ui;
-    private final LinearLayout root;
+    private LinearLayout root;
     private final ScenarioViewModel model;
     private final String defaultCurrency;
     private final DailyTrackerScreen daily;
@@ -38,6 +38,8 @@ public final class ScenarioScreen {
     private long detailPlanId;
     /** Projections are anchored on this date (today unless the user picks another), never on the plan start. */
     private LocalDate asOf = LocalDate.now();
+    /** The planner's screen column (a new one each time its destination is shown). */
+    public void setRoot(LinearLayout root) { this.root = root; }
     public ScenarioScreen(AppCompatActivity activity, LinearLayout root, ScenarioViewModel model, String currency) {
         this.activity = activity; this.root = root; this.model = model; defaultCurrency = currency; ui = new Ui(activity);
         daily = new DailyTrackerScreen(activity, model);

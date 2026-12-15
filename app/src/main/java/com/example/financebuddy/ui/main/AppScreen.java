@@ -51,12 +51,12 @@ public abstract class AppScreen {
     protected AppScreen(Shell app) { this.app = app; activity = app.host; GREEN = app.GREEN; RED = app.RED; ORANGE = app.ORANGE; }
 
     public void filters() {
-        LinearLayout row=new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); app.binding.content.addView(row);
+        LinearLayout row=new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); app.content.addView(row);
         Spinner p=spinner(row,Arrays.asList("This week","This month","Last month","Last three months","Custom range"),app.period);
         Spinner c=spinner(row,currencies(),app.currency);
         p.setOnItemSelectedListener(new SimpleSelected(){public void selected(int pos){String next=p.getSelectedItem().toString();if(!next.equals(app.period)){app.period=next;if(next.equals("Custom range"))dateRange();else activity.render();}}});
         c.setOnItemSelectedListener(new SimpleSelected(){public void selected(int pos){String next=c.getSelectedItem().toString();if(!next.equals(app.currency)){app.currency=next;activity.getPreferences(MODE_PRIVATE).edit().putString("currency",app.currency).apply();activity.render();}}});
-        text(app.binding.content,rangeStart()+" — "+rangeEnd()+" · "+app.currency,12,false,muted());
+        text(app.content,rangeStart()+" — "+rangeEnd()+" · "+app.currency,12,false,muted());
     }
     public List<String> currencies(){Set<String> codes=new TreeSet<>();codes.add(app.currency);codes.add("UGX");codes.add("USD");codes.add("KES");codes.add("EUR");codes.add("GBP");for(Budget b:app.data.budgets)codes.add(b.currency);for(Income i:app.data.income)codes.add(i.currency);for(LedgerTransaction t:app.data.transactions)codes.add(t.currency);for(Debt d:app.data.debts)codes.add(d.currency);for(SavingsGoal g:app.data.goals)codes.add(g.currency);return new ArrayList<>(codes);}
     public void dateRange(){Form f=new Form();EditText start=f.field("Start date (YYYY-MM-DD)",app.customStart.toString(),false),end=f.field("End date (YYYY-MM-DD)",app.customEnd.toString(),false);f.show("Select dates",()->{LocalDate a=date(start),b=date(end);if(b.isBefore(a))throw new IllegalArgumentException("End date must follow start date");app.customStart=a;app.customEnd=b;activity.render();});}
@@ -114,9 +114,9 @@ public abstract class AppScreen {
     public android.widget.ArrayAdapter<String> adapter(List<String> labels){return app.ui.adapter(labels);}
     public Spinner spinner(LinearLayout parent,List<String> labels,String selected){return app.ui.spinner(parent,labels,selected);}
     public void confirm(String title,String message,Runnable action){app.ui.confirm(title,message,"Continue",action);}
-    public void heading(String title,String subtitle){text(app.binding.content,title,28,true,0);text(app.binding.content,subtitle,14,false,muted());}
-    public void section(String title){TextView view=text(app.binding.content,title,20,true,0);view.setPadding(0,dp(20),0,dp(8));}
-    public LinearLayout card(){return card(app.binding.content);}
+    public void heading(String title,String subtitle){text(app.content,title,28,true,0);text(app.content,subtitle,14,false,muted());}
+    public void section(String title){TextView view=text(app.content,title,20,true,0);view.setPadding(0,dp(20),0,dp(8));}
+    public LinearLayout card(){return card(app.content);}
     public void stat(LinearLayout parent,String label,long value,int color){LinearLayout row=new LinearLayout(activity);row.setGravity(android.view.Gravity.CENTER_VERTICAL);TextView left=new TextView(activity);left.setText(label);left.setTextSize(13);row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView right=new TextView(activity);right.setText(money(value,currencyFor(parent)));right.setTextSize(14);right.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)right.setTextColor(color);row.addView(right);row.setPadding(0,dp(7),0,dp(7));parent.addView(row);}
     public String currencyFor(LinearLayout parent){Object tag=parent.getTag();return tag instanceof String?(String)tag:app.currency;}
     public void progress(LinearLayout parent,long value,long total){LinearProgressIndicator bar=new LinearProgressIndicator(activity);bar.setMax(100);bar.setProgress(Math.max(0,Math.min(100,percent(value,total))));bar.setIndicatorColor(total>0&&value>total?RED:GREEN);bar.setTrackThickness(dp(6));bar.setTrackCornerRadius(dp(3));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(8));p.setMargins(0,dp(8),0,dp(8));parent.addView(bar,p);}

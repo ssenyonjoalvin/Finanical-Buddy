@@ -31,7 +31,7 @@ import static org.junit.Assume.assumeFalse;
  */
 @RunWith(AndroidJUnit4.class)
 public class ScenarioScreenDeviceTest {
-    private static final int MORE = 5;
+    private static final int MORE = R.id.nav_more;
     private Context context;
 
     @Before public void seedWorkingDayPlan() {

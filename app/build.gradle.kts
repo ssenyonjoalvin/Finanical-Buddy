@@ -29,6 +29,8 @@ dependencies {
     implementation("com.google.android.material:material:1.13.0")
     implementation("androidx.lifecycle:lifecycle-livedata:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel:2.11.0")
+    implementation("androidx.navigation:navigation-fragment:2.10.1")
+    implementation("androidx.navigation:navigation-ui:2.10.1")
     implementation("androidx.room:room-runtime:2.8.5")
     annotationProcessor("androidx.room:room-compiler:2.8.5")
     implementation("androidx.work:work-runtime:2.9.0")

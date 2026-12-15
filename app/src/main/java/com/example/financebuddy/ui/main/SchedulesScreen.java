@@ -48,11 +48,11 @@ public final class SchedulesScreen extends AppScreen {
 
     public void schedules(){
         heading("A little planning ahead","Regular transactions and reminders, managed on your device.");
-        button(app.binding.content,"+ Recurring transaction",()->recurringForm(null));
+        button(app.content,"+ Recurring transaction",()->recurringForm(null));
         section("Scheduled transactions");
         for(RecurringTransaction r:app.data.recurring){LinearLayout box=card();text(box,r.name,18,true,0);text(box,r.type+" · "+money(r.amountMinor,r.currency),16,true,r.type.equals("INCOME")?GREEN:RED);text(box,r.frequency+" · Next "+r.nextDate+" · "+(r.enabled?"Enabled":"Paused"),13,false,muted());if(com.example.financebuddy.data.FinanceRepository.NEEDS_ATTENTION.equals(r.status))text(box,"Needs attention: this schedule stopped recording because its budget ended or changed. Edit it to choose another budget or none.",14,true,ORANGE);if(com.example.financebuddy.data.FinanceRepository.CATCH_UP.equals(r.status))catchUpCard(box,r);text(box,budgetName(r.budgetId),13,false,muted());button(box,"Edit schedule",()->recurringForm(r));button(box,r.enabled?"Pause":"Enable",()->writeSchedule(()->{RecurringTransaction copy=detached(r);copy.enabled=!r.enabled;if(copy.enabled)copy.status="ACTIVE";copy.updatedAt=System.currentTimeMillis();app.model.repository.saveRecurring(copy);}));button(box,"Delete schedule",()->confirm("Delete schedule?","Previously recorded transactions stay in your history.",()->write(()->app.model.repository.deleteRecurring(r))));}
-        if(app.data.recurring.isEmpty())text(app.binding.content,"No recurring transactions yet.",14,false,muted());
-        section("Your reminders");button(app.binding.content,"+ Create reminder",()->reminderForm(null));
+        if(app.data.recurring.isEmpty())text(app.content,"No recurring transactions yet.",14,false,muted());
+        section("Your reminders");button(app.content,"+ Create reminder",()->reminderForm(null));
         for(FinancialReminder r:app.data.reminders){LinearLayout box=card();text(box,r.title,18,true,0);text(box,r.type+" · "+r.dueDate+" · "+r.frequency+" · "+(r.enabled?"Enabled":"Paused"),13,false,muted());button(box,"Edit reminder",()->reminderForm(r));button(box,r.enabled?"Pause":"Enable",()->writeSchedule(()->{FinancialReminder copy=detached(r);copy.enabled=!r.enabled;copy.updatedAt=System.currentTimeMillis();app.model.repository.saveReminder(copy);}));button(box,"Delete reminder",()->confirm("Delete reminder?","You can create another reminder at any time.",()->write(()->app.model.repository.deleteReminder(r))));}
     }
     /** Missed entries older than FinanceRepository.CATCH_UP_DAYS are shown for review, never posted silently. */

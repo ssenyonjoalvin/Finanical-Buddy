@@ -46,7 +46,7 @@ import com.example.financebuddy.ui.common.Ui;
 public final class BudgetsScreen extends AppScreen {
     public BudgetsScreen(Shell app) { super(app); }
 
-    public void budgets(){heading("Make room for what matters","Independent plans for every season of your life.");button(app.binding.content,"+ Create budget",()->budgetForm(null));if(app.data.budgets.isEmpty())empty("A fresh start","Create a plan with your own categories and amounts.","Create budget",()->budgetForm(null));for(Budget b:app.data.budgets)budgetCard(b,true);}
+    public void budgets(){heading("Make room for what matters","Independent plans for every season of your life.");button(app.content,"+ Create budget",()->budgetForm(null));if(app.data.budgets.isEmpty())empty("A fresh start","Create a plan with your own categories and amounts.","Create budget",()->budgetForm(null));for(Budget b:app.data.budgets)budgetCard(b,true);}
     public void budgetCard(Budget b,boolean actions){
         LinearLayout box=card();box.setTag(b.currency);text(box,b.name,20,true,0);text(box,b.status+" · "+b.currency+" · "+b.startDate+" to "+b.endDate,12,false,muted());if(!b.description.isEmpty())text(box,b.description,14,false,muted());
         long expenses=budgetExpenses(b),in=budgetIncome(b),reserved=add(b.savingsAllocationMinor,b.debtAllocationMinor);
