@@ -18,6 +18,8 @@ import com.example.financebuddy.databinding.ActivityMainBinding;
 import com.example.financebuddy.ui.FinanceViewModel;
 import com.example.financebuddy.ui.ScenarioViewModel;
 import com.example.financebuddy.ui.ScenarioScreen;
+import com.example.financebuddy.ui.common.MaterialForm;
+import com.example.financebuddy.ui.common.Ui;
 import com.example.financebuddy.domain.AmortisationEngine;
 import com.example.financebuddy.domain.FinanceMath;
 import com.example.financebuddy.domain.BudgetCalculations;
@@ -41,6 +43,7 @@ import java.util.*;
 
 /** Offline-first screens backed by observable Room data; no financial network access. */
 public class MainActivity extends AppCompatActivity {
+    private final Ui ui = new Ui(this);
     private ActivityMainBinding binding;
     private FinanceViewModel model;
     private ScenarioViewModel scenarioModel;
@@ -453,30 +456,23 @@ public class MainActivity extends AppCompatActivity {
         new MaterialAlertDialogBuilder(this).setTitle("Voided entries").setMessage(text.toString().trim()).setPositiveButton("Close",null).show();}
     /** Void, never delete: the entry stays in Activity → Voided with its reason and counts in no total. */
     private void voidForm(String what,java.util.function.Consumer<String> action){Form f=new Form();f.note("The "+what+" stays in your history, marked void, and is left out of every total and report. This cannot be undone.");EditText reason=f.field("Reason, e.g. entered twice","",false);f.show("Void "+what,()->{String r=required(reason);write(()->action.accept(r));});}
-    private void confirm(String title,String message,Runnable action){new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setNegativeButton("Cancel",null).setPositiveButton("Continue",(d,w)->action.run()).show();}
-    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private int muted(){android.content.res.TypedArray values=obtainStyledAttributes(new int[]{android.R.attr.textColorSecondary});int color=values.getColor(0,Color.GRAY);values.recycle();return color;}
+    private int dp(int n){return ui.dp(n);}
+    private int muted(){return ui.muted();}
+    private TextView text(LinearLayout parent,String value,int size,boolean bold,int color){return ui.text(parent,value,size,5,bold,color);}
+    private LinearLayout card(LinearLayout parent){return ui.card(parent);}
+    private void button(LinearLayout parent,String label,Runnable action){ui.outlinedButton(parent,label,action);}
+    private android.widget.ArrayAdapter<String> adapter(List<String> labels){return ui.adapter(labels);}
+    private Spinner spinner(LinearLayout parent,List<String> labels,String selected){return ui.spinner(parent,labels,selected);}
+    private void confirm(String title,String message,Runnable action){ui.confirm(title,message,"Continue",action);}
     private void heading(String title,String subtitle){text(binding.content,title,28,true,0);text(binding.content,subtitle,14,false,muted());}
     private void section(String title){TextView view=text(binding.content,title,20,true,0);view.setPadding(0,dp(20),0,dp(8));}
-    private TextView text(LinearLayout parent,String value,int size,boolean bold,int color){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setPadding(0,dp(5),0,dp(5));if(bold)v.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)v.setTextColor(color);parent.addView(v);return v;}
     private LinearLayout card(){return card(binding.content);}
-    private LinearLayout card(LinearLayout parent){MaterialCardView card=new MaterialCardView(this);card.setRadius(dp(20));card.setCardElevation(0);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.setMargins(0,dp(12),0,0);parent.addView(card,params);LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(14),dp(18),dp(14));card.addView(box);return box;}
     private void stat(LinearLayout parent,String label,long value,int color){LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);TextView left=new TextView(this);left.setText(label);left.setTextSize(13);row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView right=new TextView(this);right.setText(money(value,currencyFor(parent)));right.setTextSize(14);right.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)right.setTextColor(color);row.addView(right);row.setPadding(0,dp(7),0,dp(7));parent.addView(row);}
     private String currencyFor(LinearLayout parent){Object tag=parent.getTag();return tag instanceof String?(String)tag:currency;}
     private void progress(LinearLayout parent,long value,long total){LinearProgressIndicator bar=new LinearProgressIndicator(this);bar.setMax(100);bar.setProgress(Math.max(0,Math.min(100,percent(value,total))));bar.setIndicatorColor(total>0&&value>total?RED:GREEN);bar.setTrackThickness(dp(6));bar.setTrackCornerRadius(dp(3));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(8));p.setMargins(0,dp(8),0,dp(8));parent.addView(bar,p);}
     private void bar(LinearLayout parent,String label,long value,long max,int color){text(parent,label+" · "+money(value,currency),14,true,color);progress(parent,value,max);}
-    private void button(LinearLayout parent,String label,Runnable action){MaterialButton b=new MaterialButton(this,null,com.google.android.material.R.attr.materialButtonOutlinedStyle);b.setText(label);b.setAllCaps(false);b.setMinHeight(dp(48));b.setOnClickListener(v->action.run());parent.addView(b);}
     private void empty(String title,String subtitle,String action,Runnable run){LinearLayout box=card();text(box,title,20,true,0);text(box,subtitle,14,false,muted());button(box,action,run);}
-    private android.widget.ArrayAdapter<String> adapter(List<String> labels){ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);return a;}
-    private Spinner spinner(LinearLayout parent,List<String> labels,String selected){Spinner s=new Spinner(this);s.setMinimumHeight(dp(48));s.setAdapter(adapter(labels));int index=labels.indexOf(selected);s.setSelection(Math.max(0,index));if(parent.getOrientation()==LinearLayout.HORIZONTAL)parent.addView(s,new LinearLayout.LayoutParams(0,-2,1));else parent.addView(s,new LinearLayout.LayoutParams(-1,-2));return s;}
     private abstract static class SimpleSelected implements AdapterView.OnItemSelectedListener{public void onItemSelected(AdapterView<?> a,View v,int position,long id){selected(position);}public void onNothingSelected(AdapterView<?> a){}public abstract void selected(int position);}
-    private class Form {
-        final LinearLayout body=new LinearLayout(MainActivity.this);
-        Form(){body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(20),dp(8),dp(20),dp(16));}
-        EditText field(String hint,String initial,boolean number){TextInputLayout wrapper=new TextInputLayout(MainActivity.this);wrapper.setHint(hint);EditText input=new com.google.android.material.textfield.TextInputEditText(MainActivity.this);input.setText(initial);input.setTextSize(16);input.setSingleLine();if(number)input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);wrapper.addView(input);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(8),0,0);body.addView(wrapper,p);return input;}
-        Spinner choice(String label,List<String> options,String selected){text(body,label,12,true,muted());return spinner(body,options,selected);}
-        void note(String note){text(body,note,12,false,muted());}
-        void show(String title,Runnable save){ScrollView scroll=new ScrollView(MainActivity.this);scroll.addView(body);androidx.appcompat.app.AlertDialog dialog=new MaterialAlertDialogBuilder(MainActivity.this).setTitle(title).setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{try{save.run();dialog.dismiss();}catch(Exception e){new MaterialAlertDialogBuilder(MainActivity.this).setTitle("Check your entry").setMessage(e.getMessage()==null?"Please check the entered values.":e.getMessage()).setPositiveButton("OK",null).show();}}));dialog.show();}
-    }
+    private class Form extends MaterialForm { Form(){super(MainActivity.this.ui);} }
 }
 

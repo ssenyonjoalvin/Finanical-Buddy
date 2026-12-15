@@ -9,6 +9,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.*;
 import com.example.financebuddy.data.ScenarioRepository;
+import com.example.financebuddy.ui.common.Money;
+import com.example.financebuddy.ui.common.PlainForm;
+import com.example.financebuddy.ui.common.Ui;
 import org.json.*;
 import java.time.*;
 import java.math.BigDecimal;
@@ -18,12 +21,13 @@ import java.util.*;
 /** Daily snapshots share MainActivity's existing app-lock boundary. */
 public final class DailyTrackerScreen {
     private final AppCompatActivity activity;
+    private final Ui ui;
     private final ScenarioViewModel model;
     private AlertDialog sessionDialog, listDialog;
     private LinearLayout sessionBody, listBody;
     private long openId;
     public DailyTrackerScreen(AppCompatActivity activity, ScenarioViewModel model) {
-        this.activity = activity; this.model = model;
+        this.activity = activity; this.model = model; ui = new Ui(activity);
         model.openDailySession.observe(activity, id -> { if (id != null) { open(id); model.openDailySession.setValue(null); } });
     }
     public void start(ScenarioPlan plan) {
@@ -241,22 +245,18 @@ public final class DailyTrackerScreen {
         text(body, "Free, skipped and cancelled outcomes are reported separately from payment averages. Use the scenario editor’s recorded-history review to explicitly approve an estimate change.");
         show("Reconciliation", body);
     }
-    private String money(long value, String currency) { return FinanceMath.formatMoney(value, currency); }
-    private String amount(long value, String currency) { return BigDecimal.valueOf(value, FinanceMath.precision(currency)).toPlainString(); }
-    private long parse(EditText input, String currency) { long amount = FinanceMath.parseMoney(value(input), currency); if (amount < 0) throw new IllegalArgumentException("Amounts must not be negative"); return amount; }
-    private String value(EditText input) { return input.getText().toString().trim(); }
-    private String required(EditText input) { String text = value(input); if (text.isEmpty()) throw new IllegalArgumentException("Complete the required fields"); return text; }
-    private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
-    private LinearLayout column() { LinearLayout body = new LinearLayout(activity); body.setOrientation(LinearLayout.VERTICAL); body.setPadding(dp(16), dp(8), dp(16), dp(8)); return body; }
-    private void text(LinearLayout body, String value) { TextView text = new TextView(activity); text.setText(value); text.setTextSize(15); text.setPadding(0, dp(8), 0, dp(8)); body.addView(text); }
-    private void button(LinearLayout body, String title, Runnable action) { Button button = new Button(activity); button.setText(title); button.setAllCaps(false); body.addView(button); button.setOnClickListener(v -> { try { action.run(); } catch (RuntimeException e) { error(e); } }); }
-    private AlertDialog show(String title, LinearLayout body) { ScrollView scroll = new ScrollView(activity); scroll.addView(body); return new MaterialAlertDialogBuilder(activity).setTitle(title).setView(scroll).setPositiveButton("Close", null).show(); }
-    private void confirm(String title, String message, Runnable action) { new MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setNegativeButton("Cancel", null).setPositiveButton("Confirm", (d,w) -> action.run()).show(); }
-    private void error(RuntimeException error) { new MaterialAlertDialogBuilder(activity).setTitle("Review input").setMessage(error.getMessage() == null ? "Check the entered values" : error.getMessage()).setPositiveButton("OK", null).show(); }
-    private final class Form {
-        final LinearLayout body = column();
-        EditText field(String label, String initial, boolean numeric) { TextView caption = new TextView(activity); caption.setText(label); body.addView(caption); EditText edit = new EditText(activity); edit.setId(View.generateViewId()); caption.setLabelFor(edit.getId()); edit.setText(initial); if (numeric) edit.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL); body.addView(edit); return edit; }
-        Spinner choice(String label, String[] options, String selected) { text(body, label); Spinner spinner = new Spinner(activity); spinner.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, options)); for (int n = 0; n < options.length; n++) if (options[n].equals(selected)) spinner.setSelection(n); body.addView(spinner); return spinner; }
-        void show(String title, Runnable save) { ScrollView scroll = new ScrollView(activity); scroll.addView(body); AlertDialog dialog = new MaterialAlertDialogBuilder(activity).setTitle(title).setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save / review", null).create(); dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> { try { save.run(); dialog.dismiss(); } catch (RuntimeException e) { error(e); } })); dialog.show(); }
-    }
+    // Helpers forward to ui/common (step 4.1.1); the names stay so call sites are unchanged.
+    private String money(long value, String currency) { return Money.format(value, currency); }
+    private String amount(long value, String currency) { return Money.plain(value, currency); }
+    private long parse(EditText input, String currency) { return Money.parse(input, currency); }
+    private String value(EditText input) { return Money.value(input); }
+    private String required(EditText input) { return Money.required(input, "Complete the required fields"); }
+    private int dp(int value) { return ui.dp(value); }
+    private LinearLayout column() { return ui.column(16, 8); }
+    private void text(LinearLayout body, String value) { ui.text(body, value, 15, 8, false, 0); }
+    private void button(LinearLayout body, String title, Runnable action) { ui.plainButton(body, title, action); }
+    private AlertDialog show(String title, LinearLayout body) { return ui.showClosable(title, body); }
+    private void confirm(String title, String message, Runnable action) { ui.confirm(title, message, "Confirm", action); }
+    private void error(RuntimeException error) { ui.reviewInput(error); }
+    private final class Form extends PlainForm { Form() { super(DailyTrackerScreen.this.ui, "Save / review"); } }
 }
