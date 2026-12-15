@@ -25,7 +25,8 @@ import static org.junit.Assume.assumeFalse;
 public class NavigationSmokeTest {
     // Bottom-navigation items share the navigation destinations' ids. Matching the item by id is
     // unambiguous; matching by label text hits both the small and large label views of the item.
-    private static final int BUDGETS = R.id.nav_budgets, ACTIVITY = R.id.nav_activity, GOALS = R.id.nav_goals;
+    private static final int BUDGETS = R.id.nav_plan,   // Plan tab, Budgets half (the default)
+            ACTIVITY = R.id.nav_activity, GOALS = R.id.nav_goals;
     private Context context;
 
     private static org.hamcrest.Matcher<android.view.View> tab(int itemId) {

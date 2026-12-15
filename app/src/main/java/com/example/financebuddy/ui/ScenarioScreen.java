@@ -69,6 +69,8 @@ public final class ScenarioScreen {
         }
     }
     public void createPlan() { planForm(null); }
+    /** Home's "Plan day" quick action: the saved daily sessions (start a checklist from a plan). */
+    public void dailySessions() { daily.sessions(); }
     private long latestRevision(long id) {
         for (ScenarioRevision revision : model.revisions) if (revision.scenarioId == id) return revision.id;
         return 0;

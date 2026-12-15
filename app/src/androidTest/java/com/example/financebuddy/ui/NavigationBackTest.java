@@ -52,8 +52,8 @@ public class NavigationBackTest {
     @Test public void tappingMoreAgainLeavesTheSubScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(tab(R.id.nav_more)).perform(click());
-            onView(withText("Debts & repayment strategies")).perform(scrollTo(), click());
-            onView(withText("A path to debt freedom")).check(matches(isDisplayed()));
+            onView(withText("Wallets & transfers")).perform(scrollTo(), click());
+            onView(withText("Wallets")).check(matches(isDisplayed()));
             onView(tab(R.id.nav_more)).perform(click());
             onView(withText("Your financial toolkit")).check(matches(isDisplayed()));
         }
@@ -61,10 +61,24 @@ public class NavigationBackTest {
 
     @Test public void rotationKeepsTheScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_budgets)).perform(click());
+            onView(tab(R.id.nav_plan)).perform(click());
             onView(withText("Make room for what matters")).check(matches(isDisplayed()));
             scenario.recreate();
             onView(withText("Make room for what matters")).check(matches(isDisplayed()));
+        }
+    }
+
+    /** 4.2: Goals & Debts keeps its Debts half across rotation. */
+    @Test public void rotationKeepsTheChosenHalfOfATab() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(tab(R.id.nav_goals)).perform(click());
+            onView(withText("Save with a purpose")).check(matches(isDisplayed()));
+            onView(withText("Debts")).perform(click());
+            onView(withText("A path to debt freedom")).check(matches(isDisplayed()));
+            scenario.recreate();
+            onView(withText("A path to debt freedom")).check(matches(isDisplayed()));
+            pressBack();   // a top-level tab: Back goes Home
+            onView(tab(R.id.nav_overview)).check(matches(isSelected()));
         }
     }
 

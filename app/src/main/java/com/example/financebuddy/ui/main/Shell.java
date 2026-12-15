@@ -21,6 +21,10 @@ public final class Shell {
     public ScenarioScreen scenarioScreen;
     public FinanceViewModel.State data = new FinanceViewModel.State();
     public int screen = 0;
+    /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
+    public int planSegment = 0, goalsSegment = 0;
+    /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
+    public boolean openDailySessions;
     /** The visible screen's column (from its ScreenFragment); null between screens. */
     public android.widget.LinearLayout content;
     public androidx.navigation.NavController nav;
@@ -41,7 +45,8 @@ public final class Shell {
     public WalletsScreen walletsScreen;
     public SchedulesScreen schedulesScreen;
 
-    public Shell(MainActivity host) { this.host = host; ui = new Ui(host); }
+    public final com.example.financebuddy.ui.common.HomeWidgets homeWidgets;
+    public Shell(MainActivity host) { this.host = host; ui = new Ui(host); homeWidgets = new com.example.financebuddy.ui.common.HomeWidgets(ui); }
 
     /** Call once, after the colours are final. */
     public void createScreens() {
