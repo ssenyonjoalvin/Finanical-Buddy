@@ -84,16 +84,16 @@ public class NavigationBackTest {
 
     @Test public void rotationKeepsAHalfFilledExpenseForm() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_activity)).perform(click());
+            onView(tab(R.id.nav_more)).perform(click());           // + on More still opens the menu with the full forms
             onView(withId(R.id.addButton)).perform(click());
             onView(withText("Expense")).perform(click());
             onView(withText("Record expense")).check(matches(isDisplayed()));
             onView(withHint("Amount")).perform(replaceText("12345"));
-            onView(withHint("Description")).perform(replaceText("Boda to town"));
+            onView(withHint("Description (optional)")).perform(replaceText("Boda to town"));
             scenario.recreate();
             onView(withText("Record expense")).check(matches(isDisplayed()));
             onView(withHint("Amount")).check(matches(withText("12345")));
-            onView(withHint("Description")).check(matches(withText("Boda to town")));
+            onView(withHint("Description (optional)")).check(matches(withText("Boda to town")));
         }
     }
 }

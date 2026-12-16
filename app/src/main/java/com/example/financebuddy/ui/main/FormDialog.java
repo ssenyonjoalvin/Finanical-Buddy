@@ -29,10 +29,36 @@ public class FormDialog extends DialogFragment {
         dialog.show(activity.getSupportFragmentManager(), TAG);
     }
 
+    /** A new expense whose fields start with a quick-add draft ("More options"). */
+    public static void openExpenseDraft(FragmentActivity activity, LedgerTransaction draft) {
+        if (activity.getSupportFragmentManager().isStateSaved()) return;
+        FormDialog dialog = new FormDialog();
+        Bundle args = new Bundle(); args.putString("kind", EXPENSE); args.putLong("id", -1);
+        Bundle d = new Bundle();
+        d.putLong("amount", draft.amountMinor); d.putString("currency", draft.currency); d.putString("description", draft.description);
+        d.putString("date", draft.date); d.putString("method", draft.paymentMethod);
+        d.putLong("budget", draft.budgetId == null ? -1 : draft.budgetId); d.putLong("category", draft.categoryId == null ? -1 : draft.categoryId);
+        d.putLong("wallet", draft.accountId == null ? -1 : draft.accountId);
+        args.putBundle("draft", d);
+        dialog.setArguments(args);
+        dialog.show(activity.getSupportFragmentManager(), TAG);
+    }
+
+    private static LedgerTransaction draft(Bundle d) {
+        LedgerTransaction t = new LedgerTransaction();
+        t.amountMinor = d.getLong("amount"); t.currency = d.getString("currency", "UGX"); t.description = d.getString("description", "");
+        t.date = d.getString("date", ""); t.paymentMethod = d.getString("method", "Cash");
+        long b = d.getLong("budget", -1), c = d.getLong("category", -1), w = d.getLong("wallet", -1);
+        t.budgetId = b < 0 ? null : b; t.categoryId = c < 0 ? null : c; t.accountId = w < 0 ? null : w;
+        return t;
+    }
+
     @NonNull @Override public Dialog onCreateDialog(@Nullable Bundle saved) {
         Shell app = ((MainActivity) requireActivity()).shell();
         String kind = requireArguments().getString("kind");
         long id = requireArguments().getLong("id");
+        Bundle draft = requireArguments().getBundle("draft");
+        if (EXPENSE.equals(kind) && draft != null) return app.activityScreen.expenseDialog(null, draft(draft));
         if (EXPENSE.equals(kind)) {
             LedgerTransaction old = null;
             if (id >= 0) { for (LedgerTransaction t : app.data.transactions) if (t.id == id) old = t; if (old == null) return gone(); }
