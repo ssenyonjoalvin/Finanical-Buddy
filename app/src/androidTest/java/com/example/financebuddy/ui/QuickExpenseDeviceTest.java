@@ -2,6 +2,7 @@ package com.example.financebuddy.ui;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.action.ViewActions.typeText;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.*;
@@ -91,8 +92,8 @@ public class QuickExpenseDeviceTest {
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
             onView(withId(R.id.addButton)).perform(click());
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("2500"));
-            onView(chip("Yesterday")).perform(click());
-            onView(withId(QuickExpenseSheet.NOTE_ID)).perform(typeText("Boda"));
+            onView(chip("Yesterday")).perform(scrollTo(), click());
+            onView(withId(QuickExpenseSheet.NOTE_ID)).perform(scrollTo(), typeText("Boda"));
             onView(withText("Save")).perform(click());
             eventually(() -> {
                 LedgerTransaction t = onlyExpense();
@@ -121,10 +122,10 @@ public class QuickExpenseDeviceTest {
             onView(withId(R.id.addButton)).perform(click());
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("7000"));
             onView(chip("Food")).perform(click());
-            onView(withText("More options")).perform(click());
+            onView(withText(containsString("More options"))).perform(scrollTo(), click());
             onView(withText("Record expense")).check(matches(isDisplayed()));
             onView(withSpinnerText("Food")).check(matches(isDisplayed()));
-            onView(withSpinnerText("This month")).check(matches(isDisplayed()));
+            onView(withSpinnerText("This month · UGX")).check(matches(isDisplayed()));
         }
     }
 }

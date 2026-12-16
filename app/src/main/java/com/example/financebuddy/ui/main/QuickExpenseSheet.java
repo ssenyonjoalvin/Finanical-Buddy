@@ -98,8 +98,15 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         box.setPadding(dp(20), dp(8), dp(20), dp(20));
         scroll.addView(box);
 
-        TextView title = label(box, "Quick expense", 20, true);
+        // Save sits in the title row so the open keyboard never covers it: + → amount → category → Save.
+        LinearLayout header = new LinearLayout(c); header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(c); title.setText("Quick expense"); title.setTextSize(20); title.setTypeface(null, Typeface.BOLD);
         ViewCompat.setAccessibilityHeading(title, true);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        MaterialButton save = new MaterialButton(c); save.setText("Save"); save.setAllCaps(false); save.setMinHeight(dp(48));
+        save.setOnClickListener(v -> save());
+        header.addView(save);
+        box.addView(header);
 
         LinearLayout amountRow = new LinearLayout(c); amountRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView code = new TextView(c); code.setText(currency); code.setTextSize(20); code.setPadding(0, 0, dp(10), 0);
@@ -136,13 +143,10 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         box.addView(note);
 
-        LinearLayout buttons = new LinearLayout(c); buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL); buttons.setPadding(0, dp(12), 0, 0);
         MaterialButton more = new MaterialButton(c, null, androidx.appcompat.R.attr.borderlessButtonStyle);
-        more.setText("More options"); more.setAllCaps(false); more.setOnClickListener(v -> moreOptions());
-        MaterialButton save = new MaterialButton(c); save.setText("Save"); save.setAllCaps(false); save.setMinHeight(dp(48));
-        save.setOnClickListener(v -> save());
-        buttons.addView(more); buttons.addView(save);
-        box.addView(buttons);
+        more.setText("More options (budget, notes, recurring)"); more.setAllCaps(false); more.setOnClickListener(v -> moreOptions());
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT); ml.gravity = Gravity.END;
+        box.addView(more, ml);
 
         amount.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int d) {}
