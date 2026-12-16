@@ -144,6 +144,69 @@ public final class OverviewScreen extends AppScreen {
         }
     }
 
+    private static final String[] CHART_NAMES={"Week","Month","Year"};
+    /** Spending per week, month or year (expenses only, all dates, this currency); the current one is tagged. */
+    private void spendingChart(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
+        section("Spending over time");
+        w.segmented(app.content,CHART_NAMES,app.homeChart,i->{app.homeChart=i;activity.render();});
+        OverviewState.Chart c=s.charts.get(app.homeChart);
+        LinearLayout box=card();
+        String unit=app.homeChart==0?"this week":app.homeChart==1?"this month":"this year";
+        text(box,money(c.current(),s.currency)+" "+unit,19,true,0);
+        if(c.changePercent!=null) text(box,(c.changePercent>0?"▲ "+c.changePercent+"% more":c.changePercent<0?"▼ "+(-c.changePercent)+"% less":"The same")+" than the "+(app.homeChart==0?"week":app.homeChart==1?"month":"year")+" before",13,false,c.changePercent>0?RED:GREEN);
+        List<com.example.financebuddy.ui.common.BarChartView.Bar> bars=new ArrayList<>();
+        StringBuilder spoken=new StringBuilder("Spending by "+CHART_NAMES[app.homeChart].toLowerCase(java.util.Locale.ROOT)+": ");
+        for(int i=0;i<c.totals.size();i++){
+            bars.add(new com.example.financebuddy.ui.common.BarChartView.Bar(c.labels.get(i),c.totals.get(i),com.example.financebuddy.ui.common.Money.bare(c.totals.get(i),s.currency)));
+            spoken.append(c.labels.get(i)).append(' ').append(money(c.totals.get(i),s.currency)).append(i<c.totals.size()-1?", ":".");
+        }
+        com.example.financebuddy.ui.common.BarChartView chart=new com.example.financebuddy.ui.common.BarChartView(activity,w.color(com.example.financebuddy.R.color.fb_card_end),w.color(com.example.financebuddy.R.color.fb_track),muted(),w.onCard());
+        chart.setBars(bars,bars.size()-1,spoken.toString());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(180)); lp.topMargin=dp(8);
+        box.addView(chart,lp);
+    }
+
+    /** Donut of the period's spending with the five biggest categories and their share; the rest is "Other". */
+    private void topCategories(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
+        section("Where your money went");
+        LinearLayout box=card();
+        if(s.topCategories.isEmpty()){text(box,"Your spending breakdown appears as you record expenses.",14,false,muted());return;}
+        int[] palette=w.series(); int n=s.topCategories.size()+(s.othersTotal>0?1:0);
+        long[] values=new long[n]; int[] colors=new int[n];
+        StringBuilder spoken=new StringBuilder("Spending by category: ");
+        for(int i=0;i<s.topCategories.size();i++){OverviewState.TopCategory c=s.topCategories.get(i);values[i]=c.total;colors[i]=palette[i%palette.length];spoken.append(c.name).append(' ').append(c.percent).append("%, ");}
+        if(s.othersTotal>0){values[n-1]=s.othersTotal;colors[n-1]=w.color(com.example.financebuddy.R.color.fb_track);spoken.append("other ").append(s.othersPercent).append("%, ");}
+        spoken.append("total ").append(money(s.expenses,s.currency)).append('.');
+        com.example.financebuddy.ui.common.DonutView donut=new com.example.financebuddy.ui.common.DonutView(activity,w.color(com.example.financebuddy.R.color.fb_track),
+                com.google.android.material.color.MaterialColors.getColor(box,com.google.android.material.R.attr.colorOnSurface),muted());
+        donut.setShares(values,colors,com.example.financebuddy.ui.common.Money.bare(s.expenses,s.currency),"spent · "+s.currency,spoken.toString());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(180),dp(180)); lp.gravity=android.view.Gravity.CENTER_HORIZONTAL; lp.bottomMargin=dp(8);
+        box.addView(donut,lp);
+        for(int i=0;i<s.topCategories.size();i++){OverviewState.TopCategory c=s.topCategories.get(i);legend(box,colors[i],c.name,c.total,c.percent,s.currency);}
+        if(s.othersTotal>0) legend(box,colors[n-1],"Other",s.othersTotal,s.othersPercent,s.currency);
+    }
+    private void legend(LinearLayout box,int color,String name,long total,int percent,String currency){
+        LinearLayout row=new LinearLayout(activity); row.setGravity(android.view.Gravity.CENTER_VERTICAL); row.setPadding(0,dp(6),0,dp(6));
+        View dot=new View(activity); android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable(); d.setShape(android.graphics.drawable.GradientDrawable.OVAL); d.setColor(color); dot.setBackground(d);
+        LinearLayout.LayoutParams dl=new LinearLayout.LayoutParams(dp(12),dp(12)); dl.rightMargin=dp(10); row.addView(dot,dl);
+        android.widget.TextView label=text(row,name,14,false,0); label.setLayoutParams(new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));
+        text(row,percent+"%",13,false,muted()).setPadding(dp(8),0,dp(12),0);
+        text(row,money(total,currency),14,true,0);
+        box.addView(row);
+    }
+
+    /** The one most urgent message, drawn first and in bold: overspent category, then outflows above income, then a nearly used category. */
+    private OverviewState.CategoryAlert headlined; private boolean headlinedOverspend;
+    private boolean headline(LinearLayout box, OverviewState s){
+        String message=null; int color=0; headlined=null; headlinedOverspend=false;
+        for(OverviewState.CategoryAlert a:s.alerts) if(a.spent>a.limit){message="⚠ "+a.name+" is over its limit by "+money(a.spent-a.limit,s.currency)+".";color=RED;headlined=a;break;}
+        if(message==null&&s.available<0){message="⚠ You have spent "+money(-s.available,s.currency)+" more than you earned this period.";color=RED;headlinedOverspend=true;}
+        if(message==null) for(OverviewState.CategoryAlert a:s.alerts){message=a.name+" has used "+percent(a.spent,a.limit)+"% of its limit.";color=ORANGE;headlined=a;break;}
+        if(message==null) return false;
+        text(box,message,16,true,color);
+        return true;
+    }
+
     void dashboard(OverviewState s) {
         com.example.financebuddy.ui.common.HomeWidgets w=app.homeWidgets;
         text(app.content,greeting(),14,false,muted());
@@ -163,23 +226,16 @@ public final class OverviewScreen extends AppScreen {
         stat(period,"Savings transfers",s.savingsFlow,GREEN); stat(period,"Debt payments",s.debtFlow,muted());
         LinearLayout balances=card(); text(balances,"Where you stand",19,true,0);
         stat(balances,"Total savings · all time",s.saved,GREEN); stat(balances,"Outstanding debt · all time",s.debt,s.debt>0?ORANGE:GREEN);
-        section("Income & expenses");
-        LinearLayout chart=card();
-        long maximum=Math.max(1,Math.max(s.income,s.expenses));
-        bar(chart,"Income",s.income,maximum,GREEN); bar(chart,"Expenses",s.expenses,maximum,RED);
+        spendingChart(w,s);
         section("Budget health");
         for(Budget b:s.activeBudgets) app.budgetsScreen.budgetCard(b,false);
         if(s.activeBudgets.isEmpty()) empty("Build your first budget", "Give each part of your income a purpose.","Create budget",()->app.budgetsScreen.budgetForm(null));
-        section("Spending by category");
-        LinearLayout spending=card();
-        for(OverviewState.CategoryTotal c:s.categories) bar(spending,c.name,c.total,Math.max(1,s.expenses),GREEN);
-        if(s.uncategorized>0) bar(spending,"Uncategorized",s.uncategorized,Math.max(1,s.expenses),ORANGE);
-        if(s.categories.isEmpty()&&s.uncategorized==0) text(spending,"Your spending breakdown appears as you record expenses.",14,false,muted());
+        topCategories(w,s);
         section("Insights");
-        LinearLayout insights=card(); boolean found=false;
-        for(OverviewState.CategoryAlert a:s.alerts) {text(insights,a.name+": "+percent(a.spent,a.limit)+"% used. "+(a.spent>a.limit?"Review this category and reallocate funds.":"Keep an eye on spending until "+a.budgetEnd+"."),14,false,a.spent>a.limit?RED:ORANGE);found=true;}
+        LinearLayout insights=card(); boolean found=headline(insights,s);
+        for(OverviewState.CategoryAlert a:s.alerts) {if(a==headlined)continue;text(insights,a.name+": "+percent(a.spent,a.limit)+"% used. "+(a.spent>a.limit?"Review this category and reallocate funds.":"Keep an eye on spending until "+a.budgetEnd+"."),14,false,a.spent>a.limit?RED:ORANGE);found=true;}
         if(s.income>0) {text(insights,"Your savings transfer rate is "+percent(s.savingsFlow,s.income)+"% of recorded income this period.",14,false,GREEN);found=true;}
-        if(s.available<0) {text(insights,"Recorded outflows exceed income by "+money(-s.available,s.currency)+". Review upcoming payments before spending more.",14,false,RED);found=true;}
+        if(s.available<0&&!headlinedOverspend) {text(insights,"Recorded outflows exceed income by "+money(-s.available,s.currency)+". Review upcoming payments before spending more.",14,false,RED);found=true;}
         String change=FinancialAnalytics.spendingChangeInsight(s.expenses,s.priorExpenses,s.currency);if(!change.isEmpty()){text(insights,change+" Compared with "+s.priorStart+" to "+s.priorEnd+".",14,false,muted());found=true;}
         if(app.period.equals("This month")&&(s.income>0||s.expenses>0)){monthEndInsight(insights,s.income,s.expenses,s.savingsFlow,s.debtFlow);found=true;}
         if(!found) text(insights,"Record income and expenses to reveal useful patterns in your own data.",14,false,muted());

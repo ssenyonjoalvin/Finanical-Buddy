@@ -92,6 +92,51 @@ public class OverviewCalculatorTest {
         for (SavingsGoal g : OverviewCalculator.compute(d, "UGX", DEC_1, DEC_31).topGoals) ids.add(g.id);
         assertEquals(Arrays.asList(3L, 2L, 1L), ids);   // priority 1 by date, then priority 2; completed, USD and the fourth left out
     }
+    @Test public void chartsBucketSpendingByWeekMonthAndYear() {
+        FinanceViewModel.State d = new FinanceViewModel.State();
+        d.transactions = List.of(tx(1, "2026-12-16", 10_000, "UGX"), tx(2, "2026-12-14", 5_000, "UGX"),   // Wed 16th; Mon 14th starts the week
+                tx(3, "2026-12-13", 7_000, "UGX"), tx(4, "2026-11-30", 20_000, "UGX"),                       // previous week (Dec 7–13); Nov
+                tx(5, "2025-06-01", 1_000, "UGX"), tx(6, "2026-12-15", 99_000, "USD"));                       // 2025; other currency
+        LocalDate today = LocalDate.of(2026, 12, 16);
+        OverviewState.Chart week = OverviewCalculator.chart(d, "UGX", today, OverviewCalculator.WEEK);
+        assertEquals(6, week.totals.size());
+        assertEquals(15_000, week.current());
+        assertEquals(Long.valueOf(7_000), week.totals.get(4));    // Dec 7–13
+        assertEquals(Long.valueOf(20_000), week.totals.get(3));   // Nov 30 – Dec 6
+        assertEquals(Integer.valueOf(114), week.changePercent);   // 15,000 vs 7,000 = +114.3%
+        OverviewState.Chart month = OverviewCalculator.chart(d, "UGX", today, OverviewCalculator.MONTH);
+        assertEquals(22_000, month.current());
+        assertEquals(Long.valueOf(20_000), month.totals.get(4));
+        assertEquals(Integer.valueOf(10), month.changePercent);           // 22,000 vs 20,000
+        OverviewState.Chart year = OverviewCalculator.chart(d, "UGX", today, OverviewCalculator.YEAR);
+        assertEquals(Arrays.asList(0L, 0L, 1_000L, 42_000L), year.totals);
+        assertEquals("2026", year.labels.get(3));
+    }
+
+    @Test public void noChangeWhenThePreviousBucketIsEmpty() {
+        FinanceViewModel.State d = new FinanceViewModel.State();
+        d.transactions = List.of(tx(1, "2026-12-16", 10_000, "UGX"));
+        assertNull(OverviewCalculator.chart(d, "UGX", LocalDate.of(2026, 12, 16), OverviewCalculator.MONTH).changePercent);
+    }
+
+    @Test public void topFiveCategoriesWithSharesAndTheRestAsOther() {
+        List<OverviewState.CategoryTotal> cats = new ArrayList<>();
+        String[] names = {"Food", "Rent", "Transport", "Food", "Airtime", "Fees", "Gifts"};
+        long[] totals = {10_000, 40_000, 15_000, 5_000, 8_000, 6_000, 1_000};
+        for (int i = 0; i < names.length; i++) cats.add(category(names[i], totals[i]));
+        long expenses = 40_000 + 15_000 + 15_000 + 8_000 + 6_000 + 1_000 + 3_000;   // + 3,000 uncategorized = 88,000
+        List<String> top = new ArrayList<>();
+        for (OverviewState.TopCategory c : OverviewCalculator.topCategories(cats, 3_000, expenses)) top.add(c.name + " " + c.total + " " + c.percent);
+        // Food's two budgets add up to 15,000 and tie with Transport: the first listed comes first
+        assertEquals(Arrays.asList("Rent 40000 45", "Food 15000 17", "Transport 15000 17", "Airtime 8000 9", "Fees 6000 7"), top);
+        assertEquals(4_000, OverviewCalculator.others(cats, 3_000, expenses));      // Uncategorized 3,000 + Gifts 1,000
+        assertEquals(0, OverviewCalculator.share(5, 0));
+    }
+
+    private static LedgerTransaction tx(long id, String date, long minor, String currency) {
+        LedgerTransaction t = expense(id, minor, date, null); t.currency = currency; return t;
+    }
+    private static OverviewState.CategoryTotal category(String name, long total) { return new OverviewState.CategoryTotal(name, total); }
     private static SavingsGoal goal(long id, int priority, String date, String status, String currency) {
         SavingsGoal g = new SavingsGoal(); g.id = id; g.priority = priority; g.targetDate = date; g.status = status; g.currency = currency; return g;
     }

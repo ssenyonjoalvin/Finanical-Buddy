@@ -45,7 +45,29 @@ public final class OverviewState {
         }
     }
 
+    /** Spending per week, month or year, oldest first; the last bucket is the current one. */
+    public static final class Chart {
+        public final List<String> labels; public final List<Long> totals;
+        /** Percent change of the current bucket against the one before; null when the one before is 0. */
+        public final Integer changePercent;
+        Chart(List<String> labels, List<Long> totals, Integer changePercent) {
+            this.labels = Collections.unmodifiableList(labels); this.totals = Collections.unmodifiableList(totals); this.changePercent = changePercent;
+        }
+        public long current() { return totals.isEmpty() ? 0 : totals.get(totals.size() - 1); }
+    }
+    /** A category's share of the period's spending (same-named categories of different budgets added together). */
+    public static final class TopCategory {
+        public final String name; public final long total; public final int percent;
+        TopCategory(String name, long total, int percent) { this.name = name; this.total = total; this.percent = percent; }
+    }
+
     public final String currency;
+    /** Week, Month and Year charts (index 0, 1, 2). */
+    public final List<Chart> charts;
+    /** Up to five biggest categories of the period, then othersTotal for the rest. */
+    public final List<TopCategory> topCategories;
+    public final long othersTotal;
+    public final int othersPercent;
     /** True when the currency has at least one active, liquid wallet; walletCash is then their balance today. */
     public final boolean hasWallets;
     public final long walletCash;
@@ -70,7 +92,10 @@ public final class OverviewState {
     OverviewState(String currency, LocalDate start, LocalDate end, long income, long expenses, long savingsFlow, long debtFlow, long available,
                   long uncategorized, long saved, long debt, LocalDate priorStart, LocalDate priorEnd, long priorExpenses,
                   List<CategoryTotal> categories, List<CategoryAlert> alerts, List<Budget> activeBudgets, List<RecentEntry> recent,
-                  List<com.example.financebuddy.data.entity.SavingsGoal> topGoals, boolean hasWallets, long walletCash, SafeToSpend safeToSpend) {
+                  List<com.example.financebuddy.data.entity.SavingsGoal> topGoals, boolean hasWallets, long walletCash, SafeToSpend safeToSpend,
+                  List<Chart> charts, List<TopCategory> topCategories, long othersTotal, int othersPercent) {
+        this.charts = Collections.unmodifiableList(charts); this.topCategories = Collections.unmodifiableList(topCategories);
+        this.othersTotal = othersTotal; this.othersPercent = othersPercent;
         this.topGoals = Collections.unmodifiableList(topGoals);
         this.currency = currency; this.hasWallets = hasWallets; this.walletCash = walletCash; this.safeToSpend = safeToSpend; this.start = start; this.end = end;
         this.income = income; this.expenses = expenses; this.savingsFlow = savingsFlow; this.debtFlow = debtFlow; this.available = available;

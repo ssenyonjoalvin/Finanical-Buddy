@@ -62,7 +62,7 @@ public class MainActivity extends AppCompatActivity {
         app.scenarioModel = new ViewModelProvider(this).get(ScenarioViewModel.class);
         if (app.model.state.getValue() != null) app.data = app.model.state.getValue();
         app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
-        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.goalsSegment=saved.getInt("goalsSegment",0);}
+        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.homeChart=saved.getInt("homeChart",1);app.goalsSegment=saved.getInt("goalsSegment",0);}
         app.scenarioScreen = new ScenarioScreen(this, null, app.scenarioModel, app.currency);   // its column is set when the planner is shown
         app.binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(app.binding.getRoot());
@@ -86,7 +86,7 @@ public class MainActivity extends AppCompatActivity {
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
-    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("goalsSegment",app.goalsSegment);}
+    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("homeChart",app.homeChart);saved.putInt("goalsSegment",app.goalsSegment);}
 
     /** The state shared with the screens and FormDialog. */
     public Shell shell() { return app; }

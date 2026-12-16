@@ -23,6 +23,8 @@ public final class Shell {
     public int screen = 0;
     /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
     public int planSegment = 0, goalsSegment = 0;
+    /** Home spending chart: 0 week, 1 month, 2 year. */
+    public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
     public boolean openDailySessions;
     /** The visible screen's column (from its ScreenFragment); null between screens. */
