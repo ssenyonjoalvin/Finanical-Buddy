@@ -21,10 +21,16 @@ public class ScreenFragment extends Fragment {
     @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle saved) {
         View view = inflater.inflate(R.layout.fragment_screen, container, false);
         content = view.findViewById(R.id.content);
+        // The + button hides while scrolling down so it never covers the rows being read; it returns on the way up.
+        view.findViewById(R.id.scroll).setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
+            com.google.android.material.floatingactionbutton.FloatingActionButton add = ((MainActivity) requireActivity()).shell().binding.addButton;
+            if (y > oldY + 4) add.hide(); else if (y < oldY - 4 || y == 0) add.show();
+        });
         return view;
     }
     @Override public void onStart() {
         super.onStart();
+        ((MainActivity) requireActivity()).shell().binding.addButton.show();
         ((MainActivity) requireActivity()).show(requireArguments().getInt("screen"), content);
     }
     @Override public void onDestroyView() {

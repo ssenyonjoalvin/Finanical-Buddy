@@ -79,7 +79,7 @@ public class MainActivity extends AppCompatActivity {
                 last = destination.getId();
             }
         });
-        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else app.activityScreen.quickAdd(); });
+        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==0||app.screen==2)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
         app.scenarioModel.changes.observe(this, ignored -> { if (app.screen == 7 && app.content != null) app.scenarioScreen.refresh(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });

@@ -1,0 +1,130 @@
+package com.example.financebuddy.ui;
+
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.typeText;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.*;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assume.assumeFalse;
+
+import android.content.Context;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import com.example.financebuddy.MainActivity;
+import com.example.financebuddy.R;
+import com.example.financebuddy.data.FinanceRepository;
+import com.example.financebuddy.data.entity.*;
+import com.example.financebuddy.platform.AppSecurity;
+import com.example.financebuddy.ui.main.QuickExpenseSheet;
+import com.google.android.material.chip.Chip;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+/** Phase 4.3: + → amount → category → Save records an expense in three taps. In-memory database only. */
+@RunWith(AndroidJUnit4.class)
+public class QuickExpenseDeviceTest {
+    private Context context;
+    private FinanceRepository repository;
+    private long budget, food, pocket;
+
+    @Before public void seed() {
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        repository = FinanceRepository.useInMemoryDatabaseForTesting(context);
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        LocalDate today = LocalDate.now();
+        Account c = new Account(); c.name = "Pocket"; c.type = Account.CASH; c.currency = "UGX"; c.openingDate = today.withDayOfMonth(1).toString();
+        pocket = repository.saveAccount(c);
+        Budget b = new Budget(); b.name = "This month"; b.currency = "UGX"; b.status = "ACTIVE"; b.incomeMinor = 500_000;
+        b.startDate = today.withDayOfMonth(1).toString(); b.endDate = today.withDayOfMonth(today.lengthOfMonth()).toString();
+        budget = repository.dao.insertBudget(b);
+        BudgetCategory f = new BudgetCategory(); f.budgetId = budget; f.name = "Food"; f.limitMinor = 10_000; f.allocationType = "FIXED";
+        food = repository.dao.insertCategory(f);
+        Income salary = new Income(); salary.amountMinor = 300_000; salary.currency = "UGX"; salary.date = today.withDayOfMonth(1).toString(); salary.source = "Salary"; salary.accountId = pocket;
+        repository.saveIncome(salary);
+    }
+
+    private static org.hamcrest.Matcher<android.view.View> chip(String text) { return allOf(withText(text), isAssignableFrom(Chip.class)); }
+
+    /** Retries for up to 5 s: writes run on the repository's background executor. */
+    private static void eventually(Runnable check) {
+        long end = System.currentTimeMillis() + 5000;
+        while (true) {
+            try { check.run(); return; }
+            catch (RuntimeException | AssertionError e) { if (System.currentTimeMillis() > end) throw e; android.os.SystemClock.sleep(200); }
+        }
+    }
+
+    private LedgerTransaction onlyExpense() {
+        List<LedgerTransaction> all = repository.dao.getTransactions();
+        assertEquals(1, all.size());
+        return all.get(0);
+    }
+
+    @Test public void threeTapsRecordAnExpenseWithAnInlineWarning() {
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            onView(withId(R.id.addButton)).perform(click());                                  // tap 1
+            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("15000"));           // keyboard is already open
+            onView(chip("Food")).perform(click());                                            // tap 2
+            onView(withText(containsString("over the Food limit"))).check(matches(isDisplayed()));   // 15,000 > 10,000: shown, not blocking
+            onView(withText("Save")).perform(click());                                        // tap 3
+            eventually(() -> {
+                LedgerTransaction t = onlyExpense();
+                assertEquals(15_000, t.amountMinor);
+                assertEquals(Long.valueOf(food), t.categoryId);
+                assertEquals(Long.valueOf(budget), t.budgetId);
+                assertEquals(Long.valueOf(pocket), t.accountId);
+                assertEquals(LocalDate.now().toString(), t.date);
+                assertEquals("", t.description);
+            });
+        }
+    }
+
+    @Test public void yesterdayAndANoteAreOneTapAway() {
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            onView(withId(R.id.addButton)).perform(click());
+            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("2500"));
+            onView(chip("Yesterday")).perform(click());
+            onView(withId(QuickExpenseSheet.NOTE_ID)).perform(typeText("Boda"));
+            onView(withText("Save")).perform(click());
+            eventually(() -> {
+                LedgerTransaction t = onlyExpense();
+                assertEquals(LocalDate.now().minusDays(1).toString(), t.date);
+                assertEquals("Boda", t.description);
+                assertNull("Uncategorized", t.categoryId);
+            });
+        }
+    }
+
+    @Test public void rotationKeepsTheAmountAndTheCategory() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(withId(R.id.addButton)).perform(click());
+            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("4000"));
+            onView(chip("Food")).perform(click());
+            scenario.recreate();
+            onView(withId(QuickExpenseSheet.AMOUNT_ID)).check(matches(withText("4000")));
+            onView(chip("Food")).check(matches(isChecked()));
+            onView(withText("Save")).perform(click());
+            eventually(() -> assertEquals(Long.valueOf(food), onlyExpense().categoryId));
+        }
+    }
+
+    @Test public void moreOptionsOpensTheFullFormWithTheDraft() {
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            onView(withId(R.id.addButton)).perform(click());
+            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("7000"));
+            onView(chip("Food")).perform(click());
+            onView(withText("More options")).perform(click());
+            onView(withText("Record expense")).check(matches(isDisplayed()));
+            onView(withSpinnerText("Food")).check(matches(isDisplayed()));
+            onView(withSpinnerText("This month")).check(matches(isDisplayed()));
+        }
+    }
+}
