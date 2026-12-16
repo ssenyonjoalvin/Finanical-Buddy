@@ -89,11 +89,11 @@ public class NavigationBackTest {
             onView(withText("Expense")).perform(click());
             onView(withText("Record expense")).check(matches(isDisplayed()));
             onView(withHint("Amount")).perform(replaceText("12345"));
-            onView(withHint("Description")).perform(replaceText("Boda to town"));
+            onView(withHint("Description (optional)")).perform(replaceText("Boda to town"));
             scenario.recreate();
             onView(withText("Record expense")).check(matches(isDisplayed()));
             onView(withHint("Amount")).check(matches(withText("12345")));
-            onView(withHint("Description")).check(matches(withText("Boda to town")));
+            onView(withHint("Description (optional)")).check(matches(withText("Boda to town")));
         }
     }
 }

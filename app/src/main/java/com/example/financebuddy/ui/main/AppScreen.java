@@ -64,12 +64,12 @@ public abstract class AppScreen {
     public LocalDate rangeEnd(){LocalDate now=LocalDate.now();if(app.period.equals("Last month"))return now.minusMonths(1).with(TemporalAdjusters.lastDayOfMonth());if(app.period.equals("Custom range"))return app.customEnd;return now;}
     public boolean matches(String c,String date){return app.currency.equals(c)&&date.compareTo(rangeStart().toString())>=0&&date.compareTo(rangeEnd().toString())<=0;}
 
-    public long budgetExpenses(Budget b){long sum=0;for(LedgerTransaction t:app.data.transactions)if(Objects.equals(t.budgetId,b.id)&&t.currency.equals(b.currency)&&within(t.date,b))sum=add(sum,t.amountMinor);return sum;}
+    public long budgetExpenses(Budget b){return ExpenseChecks.budgetExpenses(app.data,b);}
     public long budgetIncome(Budget b){long sum=0;for(Income i:app.data.income)if(Objects.equals(i.budgetId,b.id)&&i.currency.equals(b.currency)&&within(i.date,b))sum=add(sum,i.amountMinor);return sum;}
-    public long categorySpent(BudgetCategory c,Budget b){long sum=0;for(LedgerTransaction t:app.data.transactions)if(Objects.equals(t.categoryId,c.id)&&t.currency.equals(b.currency)&&within(t.date,b))sum=add(sum,t.amountMinor);return sum;}
-    public boolean within(String date,Budget b){return date.compareTo(b.startDate)>=0&&date.compareTo(b.endDate)<=0;}
-    public long categoryLimit(BudgetCategory c,Budget b){return BudgetCalculations.categoryLimit(b.incomeMinor,c.allocationType,c.limitMinor,c.allocationPercentBasisPoints);}
-    public long cashBeforeExpense(String code,String day,LedgerTransaction excluded){long income=0,expenses=0,savings=0,debtPayments=0;for(Income i:app.data.income)if(i.currency.equals(code)&&i.date.compareTo(day)<=0)income=add(income,i.amountMinor);for(LedgerTransaction t:app.data.transactions)if(t.currency.equals(code)&&t.date.compareTo(day)<=0&&(excluded==null||t.id!=excluded.id))expenses=add(expenses,t.amountMinor);for(SavingsContribution c:app.data.contributions)if(c.currency.equals(code)&&c.date.compareTo(day)<=0)savings=add(savings,c.amountMinor);for(DebtPayment p:app.data.payments)if(p.currency.equals(code)&&p.date.compareTo(day)<=0)debtPayments=add(debtPayments,p.amountMinor);return BudgetCalculations.actualAvailable(income,expenses,savings,debtPayments);}
+    public long categorySpent(BudgetCategory c,Budget b){return ExpenseChecks.categorySpent(app.data,c,b);}
+    public boolean within(String date,Budget b){return ExpenseChecks.within(date,b);}
+    public long categoryLimit(BudgetCategory c,Budget b){return ExpenseChecks.categoryLimit(c,b);}
+    public long cashBeforeExpense(String code,String day,LedgerTransaction excluded){return ExpenseChecks.cashBefore(app.data,code,day,excluded==null?null:excluded.id);}
     public long percentage(long base,int basis){return FinanceMath.allocatePercent(base,BigDecimal.valueOf(basis,2));}
     public long add(long a,long b){return Math.addExact(a,b);}
     public long subtract(long a,long b){return Math.subtractExact(a,b);}
