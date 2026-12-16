@@ -121,9 +121,13 @@ public final class OverviewScreen extends AppScreen {
         LinearLayout box=card();
         if(s.recent.isEmpty()){text(box,"Nothing recorded in this period yet. Use Expense or Income above.",14,false,muted());return;}
         for(OverviewState.RecentEntry e:s.recent){
-            String glyph=e.title.substring(0,1).toUpperCase(java.util.Locale.getDefault());
-            w.listRow(box,glyph,e.title,e.category,(e.income?"+ ":"− ")+money(e.amount,s.currency),e.income?GREEN:0,e.when,()->openEntry(e));
+            w.listRow(box,initial(e.title),e.title,e.category,(e.income?"+ ":"− ")+money(e.amount,s.currency),e.income?GREEN:0,e.when,()->openEntry(e));
         }
+    }
+    /** First letter or digit, upper case; "•" when there is none (e.g. a name of only spaces or emoji). */
+    static String initial(String name){
+        for(int i=0;i<name.length();){int c=name.codePointAt(i);if(Character.isLetterOrDigit(c))return new String(Character.toChars(Character.toUpperCase(c)));i+=Character.charCount(c);}
+        return "•";
     }
     private void openEntry(OverviewState.RecentEntry e){
         if(e.income){for(Income i:app.data.income)if(i.id==e.id){app.activityScreen.incomeOptions(i);return;}}
@@ -138,7 +142,7 @@ public final class OverviewScreen extends AppScreen {
         if(s.topGoals.isEmpty()){text(box,"Give your savings a purpose: a laptop, school fees, an emergency fund.",14,false,muted());button(box,"+ New savings goal",()->app.goalsScreen.goalForm(null));return;}
         for(SavingsGoal g:s.topGoals){
             String by=g.targetDate.isEmpty()?"":" · by "+g.targetDate;
-            w.listRow(box,g.name.isEmpty()?"★":g.name.substring(0,1).toUpperCase(java.util.Locale.getDefault()),g.name,money(g.currentMinor,s.currency)+" of "+money(g.targetMinor,s.currency)+by,
+            w.listRow(box,initial(g.name),g.name,money(g.currentMinor,s.currency)+" of "+money(g.targetMinor,s.currency)+by,
                     percent(g.currentMinor,g.targetMinor)+"%",GREEN,null,()->app.goalsScreen.goalDetails(g));
             progress(box,g.currentMinor,g.targetMinor);
         }

@@ -76,6 +76,18 @@ public class OverviewCalculatorTest {
         assertEquals("an expense without a description is titled by its category", "Uncategorized", s.recent.get(1).title);
     }
 
+    @Test public void badgesUseTheFirstLetterOrDigit() {
+        assertEquals("S", OverviewScreen.initial(" side gig"));
+        assertEquals("3", OverviewScreen.initial("3-month fund"));
+        assertEquals("•", OverviewScreen.initial("  "));
+    }
+
+    @Test public void titlesAreTrimmed() {
+        FinanceViewModel.State d = new FinanceViewModel.State();
+        Income i = income(1_000, "UGX", "2026-12-07"); i.source = " Side gig "; d.income = List.of(i);
+        assertEquals("Side gig", OverviewCalculator.compute(d, "UGX", DEC_1, DEC_31).recent.get(0).title);
+    }
+
     @Test public void datesReadAsTodayYesterdayOrMonthDay() {
         LocalDate today = LocalDate.of(2026, 12, 16);
         assertEquals("Today", OverviewCalculator.when("2026-12-16", today));

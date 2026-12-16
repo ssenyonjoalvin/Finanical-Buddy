@@ -63,10 +63,10 @@ public final class OverviewCalculator {
             if (row instanceof LedgerTransaction) {
                 LedgerTransaction t = (LedgerTransaction) row;
                 String category = t.categoryId == null ? "Uncategorized" : categoryNames.getOrDefault(t.categoryId, "Uncategorized");
-                recent.add(new OverviewState.RecentEntry(false, t.id, t.description.isEmpty() ? category : t.description, category, when(t.date, today), t.amountMinor));
+                recent.add(new OverviewState.RecentEntry(false, t.id, t.description.trim().isEmpty() ? category : t.description.trim(), category, when(t.date, today), t.amountMinor));
             } else {
                 Income i = (Income) row;
-                recent.add(new OverviewState.RecentEntry(true, i.id, i.source.isEmpty() ? "Income" : i.source, "Income", when(i.date, today), i.amountMinor));
+                recent.add(new OverviewState.RecentEntry(true, i.id, i.source.trim().isEmpty() ? "Income" : i.source.trim(), "Income", when(i.date, today), i.amountMinor));
             }
         }
 
