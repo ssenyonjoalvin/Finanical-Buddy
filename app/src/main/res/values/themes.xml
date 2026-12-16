@@ -7,4 +7,8 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+    <!-- Bottom tabs: 11sp so "Goals &amp; Debts" fits a fifth of a 360 dp screen -->
+    <style name="TextAppearance.FinanceBuddy.TabLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">11sp</item>
+    </style>
 </resources>

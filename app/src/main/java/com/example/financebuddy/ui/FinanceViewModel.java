@@ -7,41 +7,49 @@ import androidx.lifecycle.MediatorLiveData;
 import com.example.financebuddy.data.FinanceRepository;
 import com.example.financebuddy.data.entity.*;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Room is the only source of truth. Every affected screen observes one combined state. */
 public class FinanceViewModel extends AndroidViewModel {
     public final FinanceRepository repository;
     public final MediatorLiveData<State> state = new MediatorLiveData<>();
-    private final State current = new State();
-    /** Report text waiting for the document picker. Kept here, not in the saved-state Bundle:
-     *  large reports would exceed the Binder limit (TransactionTooLargeException), and the Bundle
-     *  would hold financial data outside the app's database. */
-    public String pendingExport;
-    public boolean pendingExportPdf;
+    /** The latest published snapshot. Never changed after publishing: a change publishes a copy. */
+    private State current = new State();
+    /** The report the user asked for while the document picker is open. The report text is built
+     *  only when the file location comes back, so it is never held in memory or in the saved-state
+     *  Bundle (Binder size limit; financial data outside the database). */
+    public com.example.financebuddy.data.ReportExporter.Request pendingReport;
+    /** Ready-made CSV (the planner's comparison) waiting for the document picker. */
+    public String pendingText;
     public FinanceViewModel(@NonNull Application application) {
         super(application);
         repository = FinanceRepository.getInstance(application);
         state.setValue(current);
-        state.addSource(repository.dao.observeBudgets(), value -> { current.budgets = value; state.setValue(current); });
-        state.addSource(repository.dao.observeCategories(), value -> { current.categories = value; state.setValue(current); });
-        state.addSource(repository.dao.observeIncome(), value -> { current.income = value; state.setValue(current); });
-        state.addSource(repository.dao.observeTransactions(), value -> { current.transactions = value; state.setValue(current); });
-        state.addSource(repository.dao.observeDebts(), value -> { current.debts = value; state.setValue(current); });
-        state.addSource(repository.dao.observeDebtPayments(), value -> { current.payments = value; state.setValue(current); });
-        state.addSource(repository.dao.observeGoals(), value -> { current.goals = value; state.setValue(current); });
-        state.addSource(repository.dao.observeContributions(), value -> { current.contributions = value; state.setValue(current); });
-        state.addSource(repository.dao.observeRecurringTransactions(), value -> { current.recurring = value; state.setValue(current); });
-        state.addSource(repository.dao.observeReminders(), value -> { current.reminders = value; state.setValue(current); });
-        state.addSource(repository.dao.observeAccounts(), value -> { current.accounts = value; state.setValue(current); });
-        state.addSource(repository.dao.observeTransfers(), value -> { current.transfers = value; state.setValue(current); });
-        state.addSource(repository.dao.observeFeeBands(), value -> { current.feeBands = value; state.setValue(current); });
-        state.addSource(repository.dao.observeIncomeSources(), value -> { current.incomeSources = value; state.setValue(current); });
-        state.addSource(repository.dao.observeVoidedTransactions(), value -> { current.voidedTransactions = value; state.setValue(current); });
-        state.addSource(repository.dao.observeVoidedIncome(), value -> { current.voidedIncome = value; state.setValue(current); });
-        state.addSource(repository.dao.observeDebtTerms(), value -> { current.debtTerms = value; state.setValue(current); });
-        state.addSource(repository.dao.observeInstallments(), value -> { current.installments = value; state.setValue(current); });
+        state.addSource(repository.dao.observeBudgets(), value -> publish(next -> next.budgets = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeCategories(), value -> publish(next -> next.categories = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeIncome(), value -> publish(next -> next.income = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeTransactions(), value -> publish(next -> next.transactions = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeDebts(), value -> publish(next -> next.debts = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeDebtPayments(), value -> publish(next -> next.payments = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeGoals(), value -> publish(next -> next.goals = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeContributions(), value -> publish(next -> next.contributions = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeRecurringTransactions(), value -> publish(next -> next.recurring = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeReminders(), value -> publish(next -> next.reminders = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeAccounts(), value -> publish(next -> next.accounts = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeTransfers(), value -> publish(next -> next.transfers = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeFeeBands(), value -> publish(next -> next.feeBands = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeIncomeSources(), value -> publish(next -> next.incomeSources = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeVoidedTransactions(), value -> publish(next -> next.voidedTransactions = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeVoidedIncome(), value -> publish(next -> next.voidedIncome = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeDebtTerms(), value -> publish(next -> next.debtTerms = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeInstallments(), value -> publish(next -> next.installments = Collections.unmodifiableList(value)));
     }
+    /** Copy, change, publish: screens and background calculations can keep reading the State they were given. */
+    private void publish(java.util.function.Consumer<State> change) {
+        State next = current.copy(); change.accept(next); current = next; state.setValue(next);
+    }
+    /** A snapshot of all observed tables. The view model publishes a new one per change, with read-only lists. */
     public static class State {
         public List<Budget> budgets = new ArrayList<>();
         public List<BudgetCategory> categories = new ArrayList<>();
@@ -62,5 +70,27 @@ public class FinanceViewModel extends AndroidViewModel {
         public List<Income> voidedIncome = new ArrayList<>();
         public List<DebtTerms> debtTerms = new ArrayList<>();
         public List<DebtInstallment> installments = new ArrayList<>();
+        State copy() {
+            State s = new State();
+            s.budgets = budgets;
+            s.categories = categories;
+            s.income = income;
+            s.transactions = transactions;
+            s.debts = debts;
+            s.payments = payments;
+            s.goals = goals;
+            s.contributions = contributions;
+            s.recurring = recurring;
+            s.reminders = reminders;
+            s.accounts = accounts;
+            s.transfers = transfers;
+            s.feeBands = feeBands;
+            s.incomeSources = incomeSources;
+            s.voidedTransactions = voidedTransactions;
+            s.voidedIncome = voidedIncome;
+            s.debtTerms = debtTerms;
+            s.installments = installments;
+            return s;
+        }
     }
 }

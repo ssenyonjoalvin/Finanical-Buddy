@@ -31,7 +31,7 @@ import static org.junit.Assume.assumeFalse;
  */
 @RunWith(AndroidJUnit4.class)
 public class ScenarioScreenDeviceTest {
-    private static final int MORE = 5;
+    private static final int PLAN = R.id.nav_plan;
     private Context context;
 
     @Before public void seedWorkingDayPlan() {
@@ -60,8 +60,8 @@ public class ScenarioScreenDeviceTest {
     @Test public void detailShowsSpecWorkedExampleForJanuary2027() {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(MORE), isDescendantOfA(withId(R.id.navigation)))).perform(click());
-            onView(withText("Scenario Planner")).perform(scrollTo(), click());
+            onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
+            onView(withText("Planner")).perform(click());   // Plan tab: Budgets | Planner
             onView(withText("Open spending plan")).perform(scrollTo(), click());
             onView(withText("Project from another date")).perform(scrollTo(), click());
             onView(allOf(isAssignableFrom(EditText.class), withText(LocalDate.now().toString()))).perform(replaceText("2027-01-15"));

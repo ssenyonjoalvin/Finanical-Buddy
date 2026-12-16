@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 4.2 home (dark): the card stays deep green; tints and series are lighter for contrast on dark surfaces -->
+    <color name="fb_card_start">#FF0B3F2F</color>
+    <color name="fb_card_end">#FF15684C</color>
+    <color name="fb_on_card">#FFFFFFFF</color>
+    <color name="fb_on_card_muted">#CCFFFFFF</color>
+    <color name="fb_tint">#FF1D3A30</color>
+    <color name="fb_on_tint">#FF74DDB0</color>
+    <color name="fb_track">#3374DDB0</color>
+    <color name="fb_series_1">#FF74DDB0</color>
+    <color name="fb_series_2">#FF8AB4F8</color>
+    <color name="fb_series_3">#FFFFC86B</color>
+    <color name="fb_series_4">#FFFF8FAB</color>
+    <color name="fb_series_5">#FFC3A6FF</color>
+    <color name="fb_series_6">#FFA9B8B2</color>
+</resources>

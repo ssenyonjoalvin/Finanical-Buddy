@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.2 tabs: Home · Activity · Plan [Budgets | Planner] · Goals & Debts [Goals | Debts] · More.
+     "screen" is the destination's first screen number in MainActivity.render(); Plan and Goals & Debts
+     switch between two screens with a segmented control (Shell.planSegment / goalsSegment). -->
+<navigation xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/main_graph" app:startDestination="@id/nav_overview">
+    <fragment android:id="@+id/nav_overview" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Home">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="0" /></fragment>
+    <fragment android:id="@+id/nav_activity" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Activity">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="2" /></fragment>
+    <fragment android:id="@+id/nav_plan" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Plan">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="1" /></fragment>
+    <fragment android:id="@+id/nav_goals" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Goals &amp; Debts">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="3" /></fragment>
+    <fragment android:id="@+id/nav_more" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="More">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="4" /></fragment>
+    <fragment android:id="@+id/nav_schedules" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Bills">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="6" /></fragment>
+    <fragment android:id="@+id/nav_wallets" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Wallets">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="8" /></fragment>
+</navigation>

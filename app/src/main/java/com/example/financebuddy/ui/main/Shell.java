@@ -1,0 +1,65 @@
+package com.example.financebuddy.ui.main;
+
+import com.example.financebuddy.MainActivity;
+import com.example.financebuddy.databinding.ActivityMainBinding;
+import com.example.financebuddy.ui.FinanceViewModel;
+import com.example.financebuddy.ui.ScenarioScreen;
+import com.example.financebuddy.ui.ScenarioViewModel;
+import com.example.financebuddy.ui.common.Ui;
+import java.time.LocalDate;
+
+/**
+ * The state MainActivity and its screens share: which screen is open, the filters and the latest data.
+ * One instance per activity. (4.1 step 2: these were MainActivity's private fields.)
+ */
+public final class Shell {
+    public final MainActivity host;
+    public final Ui ui;
+    public ActivityMainBinding binding;
+    public FinanceViewModel model;
+    public ScenarioViewModel scenarioModel;
+    public ScenarioScreen scenarioScreen;
+    public FinanceViewModel.State data = new FinanceViewModel.State();
+    public int screen = 0;
+    /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
+    public int planSegment = 0, goalsSegment = 0;
+    /** Home spending chart: 0 week, 1 month, 2 year. */
+    public int homeChart = 1;
+    /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
+    public boolean openDailySessions;
+    /** The visible screen's column (from its ScreenFragment); null between screens. */
+    public android.widget.LinearLayout content;
+    public androidx.navigation.NavController nav;
+    public String currency = "UGX", period = "This month", query = "";
+    public LocalDate customStart = LocalDate.now().withDayOfMonth(1), customEnd = LocalDate.now();
+    public boolean backupExport;
+    public com.example.financebuddy.platform.AppLockController lock;
+    /** Light-theme colours; MainActivity swaps them for dark mode before creating the screens. */
+    public int GREEN = 0xff167354, RED = 0xffbb3535, ORANGE = 0xff9a5b10;
+
+    public AppScreen common;
+    public OverviewScreen overviewScreen;
+    public BudgetsScreen budgetsScreen;
+    public ActivityScreen activityScreen;
+    public GoalsScreen goalsScreen;
+    public MoreScreen moreScreen;
+    public DebtsScreen debtsScreen;
+    public WalletsScreen walletsScreen;
+    public SchedulesScreen schedulesScreen;
+
+    public final com.example.financebuddy.ui.common.HomeWidgets homeWidgets;
+    public Shell(MainActivity host) { this.host = host; ui = new Ui(host); homeWidgets = new com.example.financebuddy.ui.common.HomeWidgets(ui); }
+
+    /** Call once, after the colours are final. */
+    public void createScreens() {
+        common = new AppScreen(this) {};
+        overviewScreen = new OverviewScreen(this);
+        budgetsScreen = new BudgetsScreen(this);
+        activityScreen = new ActivityScreen(this);
+        goalsScreen = new GoalsScreen(this);
+        moreScreen = new MoreScreen(this);
+        debtsScreen = new DebtsScreen(this);
+        walletsScreen = new WalletsScreen(this);
+        schedulesScreen = new SchedulesScreen(this);
+    }
+}

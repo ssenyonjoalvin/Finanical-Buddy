@@ -17,8 +17,9 @@ import android.view.WindowManager;
 public final class AppSecurity {
     /** Time the app may spend in the background (e.g. choosing an export location) before locking again. */
     public static final long GRACE_PERIOD_MS = 60_000;
-    private static boolean unlockedInProcess;
-    private static long backgroundedAt;
+    /** Request code of the OS credential screen. */
+    public static final int REQUEST_UNLOCK = 818;
+    private static final LockSession SESSION = new LockSession(GRACE_PERIOD_MS);
 
     private AppSecurity() { }
     public static boolean isEnabled(Context context) { return context.getSharedPreferences("preferences",0).getBoolean("app_lock",false); }
@@ -26,8 +27,7 @@ public final class AppSecurity {
         KeyguardManager manager = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
         if (enabled && !manager.isDeviceSecure()) throw new IllegalArgumentException("Set a device PIN, password or pattern in Android settings first.");
         context.getSharedPreferences("preferences",0).edit().putBoolean("app_lock",enabled).apply();
-        unlockedInProcess = false;
-        backgroundedAt = 0;
+        SESSION.reset();
     }
 
     /** Keeps financial screens out of the Recents thumbnail and screenshots while the lock is enabled. */
@@ -40,27 +40,22 @@ public final class AppSecurity {
 
     /** True when the user must authenticate before content is shown. */
     public static boolean needsAuthentication(Context context) {
-        if (!isEnabled(context)) return false;
-        if (unlockedInProcess && backgroundedAt > 0
-                && SystemClock.elapsedRealtime() - backgroundedAt > GRACE_PERIOD_MS) unlockedInProcess = false;
-        backgroundedAt = 0;
-        return !unlockedInProcess;
+        return SESSION.needsAuthentication(isEnabled(context), SystemClock.elapsedRealtime());
     }
 
     /** Call from onStop. Configuration changes (rotation) are not treated as leaving the app. */
     public static void onBackgrounded(Activity activity) {
-        if (!activity.isChangingConfigurations() && unlockedInProcess) backgroundedAt = SystemClock.elapsedRealtime();
+        SESSION.backgrounded(activity.isChangingConfigurations(), SystemClock.elapsedRealtime());
     }
 
     public static void onAuthenticated(boolean success) {
-        unlockedInProcess = success;
-        backgroundedAt = 0;
+        SESSION.authenticated(success);
     }
 
     public static void authenticate(Activity activity) {
         KeyguardManager manager = (KeyguardManager) activity.getSystemService(Context.KEYGUARD_SERVICE);
         Intent intent = manager.createConfirmDeviceCredentialIntent("Unlock FinanceBuddy","Confirm your device credential to view financial records");
         if (intent == null) { activity.finish(); return; }
-        activity.startActivityForResult(intent,818);
+        activity.startActivityForResult(intent, REQUEST_UNLOCK);
     }
 }

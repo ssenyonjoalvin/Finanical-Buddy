@@ -23,9 +23,10 @@ import static org.junit.Assume.assumeFalse;
 /** Device smoke checks. They run against an in-memory database, never the user's real records. */
 @RunWith(AndroidJUnit4.class)
 public class NavigationSmokeTest {
-    // MainActivity adds bottom-navigation items with ids 1..5 (screen index + 1). Matching the item by id
-    // is unambiguous; matching by label text hits both the small and large label views of the item.
-    private static final int BUDGETS = 2, ACTIVITY = 3, GOALS = 4;
+    // Bottom-navigation items share the navigation destinations' ids. Matching the item by id is
+    // unambiguous; matching by label text hits both the small and large label views of the item.
+    private static final int BUDGETS = R.id.nav_plan,   // Plan tab, Budgets half (the default)
+            ACTIVITY = R.id.nav_activity, GOALS = R.id.nav_goals;
     private Context context;
 
     private static org.hamcrest.Matcher<android.view.View> tab(int itemId) {

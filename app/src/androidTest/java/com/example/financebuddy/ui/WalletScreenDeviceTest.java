@@ -24,7 +24,7 @@ import static org.junit.Assume.assumeFalse;
 /** Stage 2.5: the Wallets screen shows balances, and a transfer with a fee moves them correctly. In-memory database only. */
 @RunWith(AndroidJUnit4.class)
 public class WalletScreenDeviceTest {
-    private static final int MORE = 5;
+    private static final int MORE = R.id.nav_more;
     private Context context;
     private FinanceRepository repository;
     private long momo, cash;

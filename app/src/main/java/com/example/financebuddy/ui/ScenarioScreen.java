@@ -8,6 +8,9 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.example.financebuddy.data.ScenarioRepository;
+import com.example.financebuddy.ui.common.Money;
+import com.example.financebuddy.ui.common.PlainForm;
+import com.example.financebuddy.ui.common.Ui;
 import com.example.financebuddy.data.CashFlowInputs;
 import com.example.financebuddy.data.BudgetLinks;
 import com.example.financebuddy.data.WalletMath;
@@ -25,7 +28,8 @@ import java.util.*;
 public final class ScenarioScreen {
     private static final String[] TYPES = {"BEST", "REALISTIC", "WORST"};
     private final AppCompatActivity activity;
-    private final LinearLayout root;
+    private final Ui ui;
+    private LinearLayout root;
     private final ScenarioViewModel model;
     private final String defaultCurrency;
     private final DailyTrackerScreen daily;
@@ -34,8 +38,10 @@ public final class ScenarioScreen {
     private long detailPlanId;
     /** Projections are anchored on this date (today unless the user picks another), never on the plan start. */
     private LocalDate asOf = LocalDate.now();
+    /** The planner's screen column (a new one each time its destination is shown). */
+    public void setRoot(LinearLayout root) { this.root = root; }
     public ScenarioScreen(AppCompatActivity activity, LinearLayout root, ScenarioViewModel model, String currency) {
-        this.activity = activity; this.root = root; this.model = model; defaultCurrency = currency;
+        this.activity = activity; this.root = root; this.model = model; defaultCurrency = currency; ui = new Ui(activity);
         daily = new DailyTrackerScreen(activity, model);
     }
     public void render() {
@@ -63,6 +69,8 @@ public final class ScenarioScreen {
         }
     }
     public void createPlan() { planForm(null); }
+    /** Home's "Plan day" quick action: the saved daily sessions (start a checklist from a plan). */
+    public void dailySessions() { daily.sessions(); }
     private long latestRevision(long id) {
         for (ScenarioRevision revision : model.revisions) if (revision.scenarioId == id) return revision.id;
         return 0;
@@ -831,46 +839,25 @@ public final class ScenarioScreen {
         copy.startDate = p.startDate; copy.weekdays = p.weekdays; copy.monthlyDays = p.monthlyDays; copy.customDates = p.customDates;
         copy.hasIncome = p.hasIncome; copy.incomeMinor = p.incomeMinor; copy.archived = p.archived; return copy;
     }
-    private String money(long value, String currency) { return FinanceMath.formatMoney(value, currency); }
-    private String amount(long value, String currency) { return BigDecimal.valueOf(value, FinanceMath.precision(currency)).toPlainString(); }
-    private String variance(long difference, String currency) { return difference >= 0 ? "below plan " + money(difference, currency) : "over plan " + money(Math.negateExact(difference), currency); }
-    private long parse(EditText field, String currency) { long value = FinanceMath.parseMoney(value(field), currency); if (value < 0) throw new IllegalArgumentException("Amounts must not be negative"); return value; }
-    private String value(EditText field) { return field.getText().toString().trim(); }
-    private String required(EditText field) { String text = value(field); if (text.isEmpty()) throw new IllegalArgumentException("Enter a name or description"); return text; }
-    private LinearLayout column() { LinearLayout view = new LinearLayout(activity); view.setOrientation(LinearLayout.VERTICAL); int p = dp(16); view.setPadding(p, p, p, p); return view; }
+    // Helpers forward to ui/common (step 4.1.1); the names stay so call sites are unchanged.
+    private String money(long value, String currency) { return Money.format(value, currency); }
+    private String amount(long value, String currency) { return Money.plain(value, currency); }
+    private String num(long value, String currency) { return Money.bare(value, currency); }
+    private long parse(EditText field, String currency) { return Money.parse(field, currency); }
+    private String value(EditText field) { return Money.value(field); }
+    private String required(EditText field) { return Money.required(field, "Enter a name or description"); }
+    private LinearLayout column() { return ui.column(16, 16); }
     private LinearLayout box(LinearLayout parent) { LinearLayout view = column(); parent.addView(view); return view; }
-    private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
-    private TextView text(LinearLayout parent, String value, int size) { TextView view = new TextView(activity); view.setText(value); view.setTextSize(size); view.setPadding(0, dp(8), 0, dp(8)); parent.addView(view); return view; }
-    private void button(LinearLayout parent, String label, Runnable action) {
-        Button view = new Button(activity); view.setText(label); view.setAllCaps(false); parent.addView(view);
-        view.setOnClickListener(v -> { try { action.run(); } catch (RuntimeException error) { info("Review input", error.getMessage() == null ? "Check the entered values" : error.getMessage()); } });
-    }
-    /** Fits the screen width: columns shrink and wrap (Gate 3: wide tables hid their last columns off-screen). */
-    private TableLayout table(LinearLayout parent) {
-        TableLayout table = new TableLayout(activity);
-        table.setColumnShrinkable(0, true); table.setStretchAllColumns(true);   // labels wrap; numbers never break
-        parent.addView(table, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        return table;
-    }
+    private int dp(int value) { return ui.dp(value); }
+    private TextView text(LinearLayout parent, String value, int size) { return ui.text(parent, value, size, 8, false, 0); }
+    private void button(LinearLayout parent, String label, Runnable action) { ui.plainButton(parent, label, action); }
+    private TableLayout table(LinearLayout parent) { return ui.table(parent); }
+    private void row(TableLayout table, String... cells) { ui.row(table, cells); }
+    private androidx.appcompat.app.AlertDialog show(String title, LinearLayout body) { return ui.showClosable(title, body); }
+    private void info(String title, String message) { ui.info(title, message); }
+    private void confirm(String title, String message, Runnable action) { ui.confirm(title, message, "Confirm", action); }
     private static String twoLines(String delta) { return delta.replace(" higher", "\nhigher").replace(" lower", "\nlower"); }
-    /** An amount without the currency code, for tables whose heading names the currency. */
-    private String num(long value, String currency) { return money(value, currency).replace(currency, "").trim(); }
-    private void row(TableLayout table, String... cells) { TableRow row = new TableRow(activity); for (String value : cells) { TextView cell = new TextView(activity); cell.setText(value); cell.setTextSize(13); cell.setPadding(dp(4), dp(8), dp(8), dp(8)); row.addView(cell); } table.addView(row); }
-    private androidx.appcompat.app.AlertDialog show(String title, LinearLayout body) { ScrollView scroll = new ScrollView(activity); scroll.addView(body); return new MaterialAlertDialogBuilder(activity).setTitle(title).setView(scroll).setPositiveButton("Close", null).show(); }
-    private void info(String title, String message) { new MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setPositiveButton("OK", null).show(); }
-    private void confirm(String title, String message, Runnable action) { new MaterialAlertDialogBuilder(activity).setTitle(title).setMessage(message).setNegativeButton("Cancel", null).setPositiveButton("Confirm", (d, w) -> action.run()).show(); }
+    private String variance(long difference, String currency) { return difference >= 0 ? "below plan " + money(difference, currency) : "over plan " + money(Math.negateExact(difference), currency); }
     private TextWatcher watcher(Runnable update) { return new TextWatcher() { public void beforeTextChanged(CharSequence s, int a, int c, int f) {} public void onTextChanged(CharSequence s, int a, int b, int c) { update.run(); } public void afterTextChanged(Editable e) {} }; }
-    private final class Form {
-        final LinearLayout body = column();
-        EditText field(String label, String initial, boolean numeric) { TextView caption = text(body, label, 14); EditText input = new EditText(activity); input.setId(View.generateViewId()); caption.setLabelFor(input.getId()); input.setText(initial); input.setSingleLine(false); if (numeric) input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL); body.addView(input); return input; }
-        Spinner choice(String label, String[] options, String selected) { text(body, label, 14); Spinner spinner = new Spinner(activity); spinner.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, options)); for (int n = 0; n < options.length; n++) if (options[n].equals(selected)) spinner.setSelection(n); body.addView(spinner); return spinner; }
-        void show(String title, Runnable save) {
-            ScrollView scroll = new ScrollView(activity); scroll.addView(body);
-            androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(activity).setTitle(title).setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Review / save", null).create();
-            dialog.setOnShowListener(ignored -> dialog.getButton(-1).setOnClickListener(view -> {
-                try { save.run(); dialog.dismiss(); } catch (RuntimeException error) { info("Review input", error.getMessage() == null ? "Check the entered values" : error.getMessage()); }
-            }));
-            dialog.show();
-        }
-    }
+    private final class Form extends PlainForm { Form() { super(ScenarioScreen.this.ui, "Review / save"); } }
 }
