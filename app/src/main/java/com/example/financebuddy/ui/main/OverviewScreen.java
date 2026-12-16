@@ -115,6 +115,35 @@ public final class OverviewScreen extends AppScreen {
                 +"\n\nOnly what you have recorded counts; income you expect later is not included."));
     }
 
+    /** Compact rows, newest first; a row opens the same edit / void menu as in Activity. */
+    private void recent(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
+        w.sectionHeader(app.content,"Recent transactions","See all",()->activity.selectTab(com.example.financebuddy.R.id.nav_activity));
+        LinearLayout box=card();
+        if(s.recent.isEmpty()){text(box,"Nothing recorded in this period yet. Use Expense or Income above.",14,false,muted());return;}
+        for(OverviewState.RecentEntry e:s.recent){
+            String glyph=e.title.substring(0,1).toUpperCase(java.util.Locale.getDefault());
+            w.listRow(box,glyph,e.title,e.category,(e.income?"+ ":"− ")+money(e.amount,s.currency),e.income?GREEN:0,e.when,()->openEntry(e));
+        }
+    }
+    private void openEntry(OverviewState.RecentEntry e){
+        if(e.income){for(Income i:app.data.income)if(i.id==e.id){app.activityScreen.incomeOptions(i);return;}}
+        else for(LedgerTransaction t:app.data.transactions)if(t.id==e.id){app.activityScreen.expenseOptions(t);return;}
+        toast("This entry was changed or removed.");
+    }
+
+    /** The top three goals with their progress; a row opens the goal's details. */
+    private void goalsStrip(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
+        w.sectionHeader(app.content,"Your goals","See all",()->{app.goalsSegment=0;activity.selectTab(com.example.financebuddy.R.id.nav_goals);});
+        LinearLayout box=card();
+        if(s.topGoals.isEmpty()){text(box,"Give your savings a purpose: a laptop, school fees, an emergency fund.",14,false,muted());button(box,"+ New savings goal",()->app.goalsScreen.goalForm(null));return;}
+        for(SavingsGoal g:s.topGoals){
+            String by=g.targetDate.isEmpty()?"":" · by "+g.targetDate;
+            w.listRow(box,g.name.isEmpty()?"★":g.name.substring(0,1).toUpperCase(java.util.Locale.getDefault()),g.name,money(g.currentMinor,s.currency)+" of "+money(g.targetMinor,s.currency)+by,
+                    percent(g.currentMinor,g.targetMinor)+"%",GREEN,null,()->app.goalsScreen.goalDetails(g));
+            progress(box,g.currentMinor,g.targetMinor);
+        }
+    }
+
     void dashboard(OverviewState s) {
         com.example.financebuddy.ui.common.HomeWidgets w=app.homeWidgets;
         text(app.content,greeting(),14,false,muted());
@@ -127,6 +156,8 @@ public final class OverviewScreen extends AppScreen {
         w.quickAction(actions,"✓","Plan day",activity::planDay);
         w.quickAction(actions,"≡","Bills",()->activity.open(com.example.financebuddy.R.id.nav_schedules));
         if(s.safeToSpend!=null) safeToSpend(s);
+        recent(w,s);
+        goalsStrip(w,s);
         LinearLayout period=card(); text(period,"This period",19,true,0);
         stat(period,"Income",s.income,GREEN); stat(period,"Expenses",s.expenses,RED);
         stat(period,"Savings transfers",s.savingsFlow,GREEN); stat(period,"Debt payments",s.debtFlow,muted());
@@ -153,9 +184,6 @@ public final class OverviewScreen extends AppScreen {
         if(app.period.equals("This month")&&(s.income>0||s.expenses>0)){monthEndInsight(insights,s.income,s.expenses,s.savingsFlow,s.debtFlow);found=true;}
         if(!found) text(insights,"Record income and expenses to reveal useful patterns in your own data.",14,false,muted());
         section("Upcoming payments"); upcoming();
-        section("Recent activity");
-        for(LedgerTransaction t:s.recent) app.activityScreen.expenseCard(t);
-        if(s.recent.isEmpty()) text(app.content,"No expenses in this period.",14,false,muted());
     }
 
     void upcoming(){LinearLayout box=card();List<Debt> outstanding=new ArrayList<>();for(Debt d:app.data.debts)if(d.currency.equals(app.currency)&&d.outstandingMinor>0)outstanding.add(d);outstanding.sort(Comparator.comparing(d->d.deadline));for(int i=0;i<Math.min(3,outstanding.size());i++){Debt d=outstanding.get(i);text(box,d.creditor+" · "+d.deadline+" · "+money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),14,false,d.deadline.compareTo(LocalDate.now().toString())<0?RED:0);}if(outstanding.isEmpty())text(box,"No outstanding debt payments in "+app.currency+".",14,false,muted());}

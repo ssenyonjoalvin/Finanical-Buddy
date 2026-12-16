@@ -67,11 +67,33 @@ public class OverviewCalculatorTest {
         assertEquals(40_000, s.priorExpenses);
     }
 
-    @Test public void recentShowsTheFourNewestOfThePeriod() {
-        OverviewState s = OverviewCalculator.compute(data(), "UGX", DEC_1, DEC_31);
+    @Test public void recentMixesIncomeAndExpensesNewestFirst() {
+        OverviewState s = OverviewCalculator.compute(data(), "UGX", DEC_1, DEC_31, DEC_31);
+        List<String> rows = new ArrayList<>();
+        for (OverviewState.RecentEntry e : s.recent) rows.add((e.income ? "income " : "expense ") + e.id + " " + e.category);
+        // Salary 12-25, then expenses 12-09 (no category), 12-07 (none), 12-05 (Food); November and USD left out
+        assertEquals(Arrays.asList("income 0 Income", "expense 2 Uncategorized", "expense 4 Uncategorized", "expense 3 Food"), rows);
+        assertEquals("an expense without a description is titled by its category", "Uncategorized", s.recent.get(1).title);
+    }
+
+    @Test public void datesReadAsTodayYesterdayOrMonthDay() {
+        LocalDate today = LocalDate.of(2026, 12, 16);
+        assertEquals("Today", OverviewCalculator.when("2026-12-16", today));
+        assertEquals("Yesterday", OverviewCalculator.when("2026-12-15", today));
+        assertNotEquals("Today", OverviewCalculator.when("2026-12-05", today));
+        assertEquals("an unreadable date is shown as stored", "soon", OverviewCalculator.when("soon", today));
+    }
+
+    @Test public void topGoalsByPriorityThenDate() {
+        FinanceViewModel.State d = new FinanceViewModel.State();
+        d.goals = List.of(goal(1, 2, "2027-01-01", "ACTIVE", "UGX"), goal(2, 1, "2027-09-01", "ACTIVE", "UGX"), goal(3, 1, "2027-03-01", "ACTIVE", "UGX"),
+                goal(4, 1, "2027-02-01", "COMPLETED", "UGX"), goal(5, 1, "2027-02-01", "ACTIVE", "USD"), goal(6, 3, "2027-01-01", "ACTIVE", "UGX"));
         List<Long> ids = new ArrayList<>();
-        for (LedgerTransaction t : s.recent) ids.add(t.id);
-        assertEquals(Arrays.asList(2L, 4L, 3L, 1L), ids);
+        for (SavingsGoal g : OverviewCalculator.compute(d, "UGX", DEC_1, DEC_31).topGoals) ids.add(g.id);
+        assertEquals(Arrays.asList(3L, 2L, 1L), ids);   // priority 1 by date, then priority 2; completed, USD and the fourth left out
+    }
+    private static SavingsGoal goal(long id, int priority, String date, String status, String currency) {
+        SavingsGoal g = new SavingsGoal(); g.id = id; g.priority = priority; g.targetDate = date; g.status = status; g.currency = currency; return g;
     }
 
     @Test public void resultIsReadOnly() {

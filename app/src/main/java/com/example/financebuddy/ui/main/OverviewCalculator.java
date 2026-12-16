@@ -52,10 +52,28 @@ public final class OverviewCalculator {
         long priorExpenses = 0;
         for (LedgerTransaction t : data.transactions) if (t.currency.equals(currency) && t.date.compareTo(ps) >= 0 && t.date.compareTo(pe) <= 0) priorExpenses = Math.addExact(priorExpenses, t.amountMinor);
 
-        List<LedgerTransaction> recent = new ArrayList<>();
-        for (LedgerTransaction t : data.transactions) if (in(t.currency, t.date, currency, from, to)) recent.add(t);
-        recent.sort((a, b) -> b.date.compareTo(a.date));
-        recent = new ArrayList<>(recent.subList(0, Math.min(4, recent.size())));
+        List<OverviewState.RecentEntry> recent = new ArrayList<>();
+        Map<Long, String> categoryNames = new HashMap<>();
+        for (BudgetCategory c : data.categories) categoryNames.put(c.id, c.name);
+        List<Object> rows = new ArrayList<>();
+        for (LedgerTransaction t : data.transactions) if (in(t.currency, t.date, currency, from, to)) rows.add(t);
+        for (Income i : data.income) if (in(i.currency, i.date, currency, from, to)) rows.add(i);
+        rows.sort((a, b) -> dateOf(b).compareTo(dateOf(a)));   // stable: same-day entries keep their database order
+        for (Object row : rows.subList(0, Math.min(4, rows.size()))) {
+            if (row instanceof LedgerTransaction) {
+                LedgerTransaction t = (LedgerTransaction) row;
+                String category = t.categoryId == null ? "Uncategorized" : categoryNames.getOrDefault(t.categoryId, "Uncategorized");
+                recent.add(new OverviewState.RecentEntry(false, t.id, t.description.isEmpty() ? category : t.description, category, when(t.date, today), t.amountMinor));
+            } else {
+                Income i = (Income) row;
+                recent.add(new OverviewState.RecentEntry(true, i.id, i.source.isEmpty() ? "Income" : i.source, "Income", when(i.date, today), i.amountMinor));
+            }
+        }
+
+        List<SavingsGoal> topGoals = new ArrayList<>();
+        for (SavingsGoal g : data.goals) if (g.currency.equals(currency) && "ACTIVE".equals(g.status)) topGoals.add(g);
+        topGoals.sort(Comparator.comparingInt((SavingsGoal g) -> g.priority).thenComparing(g -> g.targetDate));
+        topGoals = new ArrayList<>(topGoals.subList(0, Math.min(3, topGoals.size())));
 
         boolean hasWallets = false;
         for (Account a : data.accounts) if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency)) hasWallets = true;
@@ -70,7 +88,7 @@ public final class OverviewCalculator {
         }
 
         return new OverviewState(currency, start, end, income, expenses, savingsFlow, debtFlow, available, uncategorized, saved, debt,
-                priorStart, priorEnd, priorExpenses, categories, alerts, active, recent, hasWallets, walletCash, safe);
+                priorStart, priorEnd, priorExpenses, categories, alerts, active, recent, topGoals, hasWallets, walletCash, safe);
     }
 
     /**
@@ -109,6 +127,16 @@ public final class OverviewCalculator {
             left = Math.addExact(left, Math.max(0, b.debtAllocationMinor - repaid));
         }
         return left;
+    }
+    private static String dateOf(Object row) { return row instanceof Income ? ((Income) row).date : ((LedgerTransaction) row).date; }
+    /** "Today", "Yesterday", else e.g. "Dec 5" in the phone's language. */
+    static String when(String date, LocalDate today) {
+        try {
+            LocalDate d = LocalDate.parse(date);
+            if (d.equals(today)) return "Today";
+            if (d.equals(today.minusDays(1))) return "Yesterday";
+            return d.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()));
+        } catch (RuntimeException e) { return date; }
     }
     private static boolean countsFor(Long budgetId, String date, Budget b) {
         if (budgetId != null) return budgetId == b.id;

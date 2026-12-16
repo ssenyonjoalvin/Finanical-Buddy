@@ -90,6 +90,8 @@ public class MainActivity extends AppCompatActivity {
 
     /** The state shared with the screens and FormDialog. */
     public Shell shell() { return app; }
+    /** Switches the bottom bar to a top-level tab, as if the user tapped it. */
+    public void selectTab(int destination) { app.binding.navigation.setSelectedItemId(destination); }
     /** Opens a screen; Back returns to the one before. */
     public void open(int destination) { app.nav.navigate(destination); }
     /** Called by a ScreenFragment as it becomes visible. */

@@ -37,6 +37,14 @@ public final class OverviewState {
         }
     }
 
+    /** One line of "Recent transactions": an expense or an income entry. */
+    public static final class RecentEntry {
+        public final boolean income; public final long id; public final String title, category, when; public final long amount;
+        RecentEntry(boolean income, long id, String title, String category, String when, long amount) {
+            this.income = income; this.id = id; this.title = title; this.category = category; this.when = when; this.amount = amount;
+        }
+    }
+
     public final String currency;
     /** True when the currency has at least one active, liquid wallet; walletCash is then their balance today. */
     public final boolean hasWallets;
@@ -54,13 +62,16 @@ public final class OverviewState {
     public final List<CategoryTotal> categories;
     public final List<CategoryAlert> alerts;
     public final List<Budget> activeBudgets;
-    /** Up to four newest expenses in the period. */
-    public final List<LedgerTransaction> recent;
+    /** Up to four newest expenses and income entries in the period, newest first. */
+    public final List<RecentEntry> recent;
+    /** Up to three active goals of the currency, highest priority (1) first, then the nearest target date. */
+    public final List<com.example.financebuddy.data.entity.SavingsGoal> topGoals;
 
     OverviewState(String currency, LocalDate start, LocalDate end, long income, long expenses, long savingsFlow, long debtFlow, long available,
                   long uncategorized, long saved, long debt, LocalDate priorStart, LocalDate priorEnd, long priorExpenses,
-                  List<CategoryTotal> categories, List<CategoryAlert> alerts, List<Budget> activeBudgets, List<LedgerTransaction> recent,
-                  boolean hasWallets, long walletCash, SafeToSpend safeToSpend) {
+                  List<CategoryTotal> categories, List<CategoryAlert> alerts, List<Budget> activeBudgets, List<RecentEntry> recent,
+                  List<com.example.financebuddy.data.entity.SavingsGoal> topGoals, boolean hasWallets, long walletCash, SafeToSpend safeToSpend) {
+        this.topGoals = Collections.unmodifiableList(topGoals);
         this.currency = currency; this.hasWallets = hasWallets; this.walletCash = walletCash; this.safeToSpend = safeToSpend; this.start = start; this.end = end;
         this.income = income; this.expenses = expenses; this.savingsFlow = savingsFlow; this.debtFlow = debtFlow; this.available = available;
         this.uncategorized = uncategorized; this.saved = saved; this.debt = debt;
