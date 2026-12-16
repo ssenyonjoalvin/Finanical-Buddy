@@ -90,4 +90,63 @@ public class OverviewCalculatorTest {
         OverviewState s = OverviewCalculator.compute(new FinanceViewModel.State(), "UGX", DEC_1, DEC_31);
         assertEquals(0, s.available); assertTrue(s.recent.isEmpty()); assertTrue(s.categories.isEmpty()); assertTrue(s.alerts.isEmpty());
     }
+
+    // ---- 4.2: wallet cash and "safe to spend today" (today = 2026-12-15, period = this month to date)
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 15);
+
+    private static FinanceViewModel.State month() {
+        FinanceViewModel.State s = new FinanceViewModel.State();
+        s.income = List.of(income(800_000, "UGX", "2026-12-10"));
+        s.transactions = List.of(expense(1, 100_000, "2026-12-12", null));
+        Budget b = new Budget(); b.id = 1; b.currency = "UGX"; b.status = "ACTIVE"; b.startDate = "2026-12-01"; b.endDate = "2026-12-31";
+        b.savingsAllocationMinor = 100_000; b.debtAllocationMinor = 50_000; s.budgets = List.of(b);
+        SavingsContribution c = new SavingsContribution(); c.currency = "UGX"; c.date = "2026-12-05"; c.amountMinor = 30_000; c.budgetId = 1L;
+        s.contributions = List.of(c);
+        DebtPayment p = new DebtPayment(); p.currency = "UGX"; p.date = "2026-12-05"; p.amountMinor = 60_000;   // unlinked, inside the budget
+        s.payments = List.of(p);
+        s.recurring = List.of(bill(150_000, "2026-12-20", true, "EXPENSE"), bill(99_000, "2026-12-20", false, "EXPENSE"),
+                bill(77_000, "2026-12-20", true, "INCOME"), bill(55_000, "", true, "EXPENSE"));
+        return s;
+    }
+    private static RecurringTransaction bill(long minor, String next, boolean enabled, String type) {
+        RecurringTransaction r = new RecurringTransaction(); r.amountMinor = minor; r.currency = "UGX"; r.frequency = "MONTHLY";
+        r.nextDate = next; r.enabled = enabled; r.type = type; return r;
+    }
+
+    @Test public void safeToSpendBreaksDownTheMonth() {
+        OverviewState.SafeToSpend t = OverviewCalculator.compute(month(), "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY).safeToSpend;
+        assertNotNull(t);
+        assertEquals(610_000, t.available);       // 800,000 − 100,000 − 30,000 − 60,000
+        assertEquals("disabled, income and undated schedules are left out", 150_000, t.billsStillDue);
+        assertEquals("savings 100,000 − 30,000; debt 50,000 − 60,000 floors at 0", 70_000, t.reservesLeft);
+        assertEquals(17, t.daysLeft);             // 15 … 31 December
+        assertEquals(22_941, t.perDay);           // 390,000 ÷ 17, rounded down
+    }
+
+    @Test public void safeToSpendOnlyForThisMonthWithIncome() {
+        assertNull("another period", OverviewCalculator.compute(month(), "UGX", LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), TODAY).safeToSpend);
+        FinanceViewModel.State noIncome = month(); noIncome.income = List.of();
+        assertNull("no income recorded", OverviewCalculator.compute(noIncome, "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY).safeToSpend);
+    }
+
+    @Test public void safeToSpendGoesNegativeWhenThePlanIsOver() {
+        FinanceViewModel.State s = month();
+        s.recurring = List.of(bill(600_000, "2026-12-20", true, "EXPENSE"));
+        OverviewState.SafeToSpend t = OverviewCalculator.compute(s, "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY).safeToSpend;
+        assertEquals(-3_530, t.perDay);           // (610,000 − 600,000 − 70,000) ÷ 17 = −3,529.4 → rounded down
+    }
+
+    @Test public void walletCashUsesActiveLiquidWalletsOfTheCurrency() {
+        FinanceViewModel.State s = month();
+        Account cash = new Account(); cash.id = 1; cash.currency = "UGX"; cash.openingBalanceMinor = 200_000;
+        Account saved = new Account(); saved.id = 2; saved.currency = "UGX"; saved.openingBalanceMinor = 900_000; saved.liquid = false;
+        Account dollars = new Account(); dollars.id = 3; dollars.currency = "USD"; dollars.openingBalanceMinor = 5_000;
+        s.accounts = List.of(cash, saved, dollars);
+        LedgerTransaction paid = expense(9, 45_000, "2026-12-14", null); paid.accountId = 1L;
+        s.transactions = List.of(paid);
+        OverviewState o = OverviewCalculator.compute(s, "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY);
+        assertTrue(o.hasWallets);
+        assertEquals(155_000, o.walletCash);
+        assertFalse(OverviewCalculator.compute(month(), "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY).hasWallets);
+    }
 }

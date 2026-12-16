@@ -67,7 +67,7 @@ public final class OverviewScreen extends AppScreen {
             if (request != generation) return;   // a newer request is already queued
             OverviewState state; RuntimeException failure = null;
             try { state = OverviewCalculator.compute(data, currency, start, end); }
-            catch (ArithmeticException e) { state = null; failure = e; }
+            catch (RuntimeException e) { state = null; failure = e; }   // never let a background error end the app
             OverviewState result = state; RuntimeException error = failure;
             activity.runOnUiThread(() -> draw(request, () -> { if (error != null) throw error; return result; }));
         });
@@ -77,17 +77,59 @@ public final class OverviewScreen extends AppScreen {
         app.content.removeAllViews();
         try { dashboard(state.get()); }
         catch (ArithmeticException e) { text(app.content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,RED); }
+        catch (RuntimeException e) { text(app.content,"The overview could not be calculated: "+e.getMessage()+". Your records are unchanged; try another period or currency.",16,true,RED); }
+    }
+
+    /** "Good morning" etc.; the app has no account, so no name. */
+    static String greeting() {
+        int hour=java.time.LocalTime.now().getHour();
+        return hour<12?"Good morning":hour<17?"Good afternoon":"Good evening";
+    }
+
+    /** The green card: wallet cash when the currency has wallets, else recorded available cash; the period's change underneath. */
+    private void balanceCard(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
+        LinearLayout card=w.gradientCard(app.content);
+        text(card,(s.hasWallets?"Cash in your wallets · ":"Available cash · ")+s.currency,13,false,w.onCardMuted());
+        text(card,money(s.hasWallets?s.walletCash:s.available,s.currency),32,true,w.onCard());
+        String change=(s.available<0?"− ":"+ ")+money(Math.abs(s.available),s.currency)+" this period";
+        text(card,s.hasWallets?change+" (income less spending, savings and debt payments)":"Recorded income less expenses, savings transfers and debt payments",12,false,w.onCardMuted());
+    }
+
+    /** One number for today, and a tap that shows exactly how it was worked out. */
+    private void safeToSpend(OverviewState s) {
+        OverviewState.SafeToSpend t=s.safeToSpend;
+        LinearLayout box=card();
+        text(box,"SAFE TO SPEND TODAY",12,true,GREEN);
+        text(box,money(Math.max(0,t.perDay),s.currency),26,true,t.perDay<0?RED:0);
+        String month=java.time.LocalDate.now().getMonth().getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.getDefault());
+        if(t.perDay<0) text(box,"Bills still due and money set aside for savings and debt are more than your cash for "+month+". Tap to see why.",13,false,RED);
+        else text(box,"For each of the "+t.daysLeft+" days left in "+month+", after bills and money set aside. Tap to see how.",13,false,muted());
+        View card=(View)box.getParent();
+        card.setContentDescription("Safe to spend today, "+money(Math.max(0,t.perDay),s.currency)+". Double tap for the breakdown.");
+        card.setOnClickListener(v->app.ui.info("How \"safe to spend\" is worked out",
+                "Cash this month (income less spending, savings and debt payments): "+money(t.available,s.currency)
+                +"\n− Bills still due this month: "+money(t.billsStillDue,s.currency)
+                +"\n− Still set aside in your budget for savings and debt: "+money(t.reservesLeft,s.currency)
+                +"\n= Left for the month: "+money(t.available-t.billsStillDue-t.reservesLeft,s.currency)
+                +"\n÷ "+t.daysLeft+" days left, today included = "+money(t.perDay,s.currency)+" a day"
+                +"\n\nOnly what you have recorded counts; income you expect later is not included."));
     }
 
     void dashboard(OverviewState s) {
-        heading("Your money, in focus", "A clear view of what comes in, goes out, and moves you forward.");
+        com.example.financebuddy.ui.common.HomeWidgets w=app.homeWidgets;
+        text(app.content,greeting(),14,false,muted());
+        text(app.content,"Your money, in focus",26,true,0);
         filters();
-        LinearLayout hero=card();
-        text(hero,"AVAILABLE CASH · "+s.currency,12,true,GREEN);
-        text(hero,money(s.available,s.currency),34,true,s.available<0?RED:GREEN);
-        text(hero,"Recorded income less expenses, savings transfers and debt payments",13,false,muted());
-        stat(hero,"Income",s.income,GREEN); stat(hero,"Expenses",s.expenses,RED);
-        stat(hero,"Savings transfers",s.savingsFlow,GREEN); stat(hero,"Debt payments",s.debtFlow,muted());
+        balanceCard(w,s);
+        LinearLayout actions=w.actionRow(app.content);
+        w.quickAction(actions,"−","Expense",()->app.activityScreen.expenseForm(null));
+        w.quickAction(actions,"+","Income",()->app.activityScreen.incomeForm(null));
+        w.quickAction(actions,"✓","Plan day",activity::planDay);
+        w.quickAction(actions,"≡","Bills",()->activity.open(com.example.financebuddy.R.id.nav_schedules));
+        if(s.safeToSpend!=null) safeToSpend(s);
+        LinearLayout period=card(); text(period,"This period",19,true,0);
+        stat(period,"Income",s.income,GREEN); stat(period,"Expenses",s.expenses,RED);
+        stat(period,"Savings transfers",s.savingsFlow,GREEN); stat(period,"Debt payments",s.debtFlow,muted());
         LinearLayout balances=card(); text(balances,"Where you stand",19,true,0);
         stat(balances,"Total savings · all time",s.saved,GREEN); stat(balances,"Outstanding debt · all time",s.debt,s.debt>0?ORANGE:GREEN);
         section("Income & expenses");

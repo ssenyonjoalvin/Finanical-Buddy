@@ -19,7 +19,30 @@ public final class OverviewState {
         CategoryAlert(String name, long spent, long limit, String budgetEnd) { this.name = name; this.spent = spent; this.limit = limit; this.budgetEnd = budgetEnd; }
     }
 
+    /** "Safe to spend today" and the parts it is made of (all in minor units of the currency). */
+    public static final class SafeToSpend {
+        /** Recorded income less recorded outflows, month to date. */
+        public final long available;
+        /** Recurring expenses still to come this month (after today). */
+        public final long billsStillDue;
+        /** Savings and debt amounts the active budget still sets aside this month. */
+        public final long reservesLeft;
+        /** Days left in the month, today included. */
+        public final int daysLeft;
+        /** (available − bills − reserves) ÷ days, rounded down; negative when the plan is already over. */
+        public final long perDay;
+        SafeToSpend(long available, long billsStillDue, long reservesLeft, int daysLeft) {
+            this.available = available; this.billsStillDue = billsStillDue; this.reservesLeft = reservesLeft; this.daysLeft = daysLeft;
+            perDay = Math.floorDiv(Math.subtractExact(Math.subtractExact(available, billsStillDue), reservesLeft), daysLeft);
+        }
+    }
+
     public final String currency;
+    /** True when the currency has at least one active, liquid wallet; walletCash is then their balance today. */
+    public final boolean hasWallets;
+    public final long walletCash;
+    /** Null unless the period is this month to date and income has been recorded. */
+    public final SafeToSpend safeToSpend;
     public final LocalDate start, end;
     /** Over the period. */
     public final long income, expenses, savingsFlow, debtFlow, available, uncategorized;
@@ -36,8 +59,9 @@ public final class OverviewState {
 
     OverviewState(String currency, LocalDate start, LocalDate end, long income, long expenses, long savingsFlow, long debtFlow, long available,
                   long uncategorized, long saved, long debt, LocalDate priorStart, LocalDate priorEnd, long priorExpenses,
-                  List<CategoryTotal> categories, List<CategoryAlert> alerts, List<Budget> activeBudgets, List<LedgerTransaction> recent) {
-        this.currency = currency; this.start = start; this.end = end;
+                  List<CategoryTotal> categories, List<CategoryAlert> alerts, List<Budget> activeBudgets, List<LedgerTransaction> recent,
+                  boolean hasWallets, long walletCash, SafeToSpend safeToSpend) {
+        this.currency = currency; this.hasWallets = hasWallets; this.walletCash = walletCash; this.safeToSpend = safeToSpend; this.start = start; this.end = end;
         this.income = income; this.expenses = expenses; this.savingsFlow = savingsFlow; this.debtFlow = debtFlow; this.available = available;
         this.uncategorized = uncategorized; this.saved = saved; this.debt = debt;
         this.priorStart = priorStart; this.priorEnd = priorEnd; this.priorExpenses = priorExpenses;

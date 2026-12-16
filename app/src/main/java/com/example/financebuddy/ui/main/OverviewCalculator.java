@@ -11,8 +11,11 @@ import java.util.*;
 public final class OverviewCalculator {
     private OverviewCalculator() {}
 
-    /** @throws ArithmeticException when totals exceed the supported range */
     public static OverviewState compute(FinanceViewModel.State data, String currency, LocalDate start, LocalDate end) {
+        return compute(data, currency, start, end, LocalDate.now());
+    }
+    /** @throws ArithmeticException when totals exceed the supported range */
+    public static OverviewState compute(FinanceViewModel.State data, String currency, LocalDate start, LocalDate end, LocalDate today) {
         String from = start.toString(), to = end.toString();
         long income = 0, expenses = 0, savingsFlow = 0, debtFlow = 0, saved = 0, debt = 0;
         for (Income i : data.income) if (in(i.currency, i.date, currency, from, to)) income = Math.addExact(income, i.amountMinor);
@@ -54,8 +57,62 @@ public final class OverviewCalculator {
         recent.sort((a, b) -> b.date.compareTo(a.date));
         recent = new ArrayList<>(recent.subList(0, Math.min(4, recent.size())));
 
+        boolean hasWallets = false;
+        for (Account a : data.accounts) if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency)) hasWallets = true;
+        long walletCash = hasWallets ? com.example.financebuddy.data.CashFlowInputs.liquid(data.accounts,
+                com.example.financebuddy.data.WalletMath.balances(data.accounts, data.income, data.transactions, data.payments, data.contributions, data.transfers), currency) : 0;
+
+        OverviewState.SafeToSpend safe = null;
+        boolean thisMonthToDate = start.equals(today.withDayOfMonth(1)) && end.equals(today);
+        if (thisMonthToDate && income > 0) {
+            int daysLeft = today.lengthOfMonth() - today.getDayOfMonth() + 1;
+            safe = new OverviewState.SafeToSpend(available, billsStillDue(data, currency, today), reservesLeft(data, currency, today), daysLeft);
+        }
+
         return new OverviewState(currency, start, end, income, expenses, savingsFlow, debtFlow, available, uncategorized, saved, debt,
-                priorStart, priorEnd, priorExpenses, categories, alerts, active, recent);
+                priorStart, priorEnd, priorExpenses, categories, alerts, active, recent, hasWallets, walletCash, safe);
+    }
+
+    /**
+     * Active recurring expenses still to come this month, after today (today's are already recorded by the
+     * recurring processor). Same rule as the month-end forecast (D11).
+     */
+    static long billsStillDue(FinanceViewModel.State data, String currency, LocalDate today) {
+        LocalDate monthEnd = today.withDayOfMonth(today.lengthOfMonth());
+        long due = 0;
+        for (RecurringTransaction r : data.recurring) {
+            if (!r.enabled || !"ACTIVE".equals(r.status) || !"EXPENSE".equals(r.type) || !r.currency.equals(currency)) continue;
+            try {
+                LocalDate next = LocalDate.parse(r.nextDate), anchor = com.example.financebuddy.domain.RecurrenceEngine.anchorOrDefault(r.anchorDate, next);
+                LocalDate from = next.isAfter(today) ? next : today.plusDays(1);
+                due = Math.addExact(due, Math.multiplyExact(r.amountMinor, com.example.financebuddy.domain.RecurrenceEngine.countBetween(anchor, r.frequency, from, monthEnd)));
+            } catch (ArithmeticException tooLarge) { throw tooLarge;
+            } catch (RuntimeException ignored) { }   // a schedule with a missing or bad date is skipped, as in the forecast
+        }
+        return due;
+    }
+
+    /**
+     * What active budgets covering today still set aside for savings and debt: each budget's allocation less
+     * what was already transferred. A transfer counts for a budget when it is linked to it, or unlinked and
+     * dated inside it. Never below zero per budget.
+     */
+    static long reservesLeft(FinanceViewModel.State data, String currency, LocalDate today) {
+        String day = today.toString();
+        long left = 0;
+        for (Budget b : data.budgets) {
+            if (!"ACTIVE".equals(b.status) || !b.currency.equals(currency) || day.compareTo(b.startDate) < 0 || day.compareTo(b.endDate) > 0) continue;
+            long saved = 0, repaid = 0;
+            for (SavingsContribution c : data.contributions) if (c.currency.equals(currency) && countsFor(c.budgetId, c.date, b)) saved = Math.addExact(saved, c.amountMinor);
+            for (DebtPayment p : data.payments) if (p.currency.equals(currency) && countsFor(p.budgetId, p.date, b)) repaid = Math.addExact(repaid, p.amountMinor);
+            left = Math.addExact(left, Math.max(0, b.savingsAllocationMinor - saved));
+            left = Math.addExact(left, Math.max(0, b.debtAllocationMinor - repaid));
+        }
+        return left;
+    }
+    private static boolean countsFor(Long budgetId, String date, Budget b) {
+        if (budgetId != null) return budgetId == b.id;
+        return date.compareTo(b.startDate) >= 0 && date.compareTo(b.endDate) <= 0;
     }
 
     private static boolean in(String c, String date, String currency, String from, String to) {
