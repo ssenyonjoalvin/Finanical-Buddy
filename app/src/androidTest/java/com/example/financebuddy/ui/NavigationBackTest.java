@@ -72,11 +72,11 @@ public class NavigationBackTest {
     @Test public void rotationKeepsTheChosenHalfOfATab() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(tab(R.id.nav_goals)).perform(click());
-            onView(withText("Save with a purpose")).check(matches(isDisplayed()));
+            onView(withText("Your goals")).check(matches(isDisplayed()));
             onView(withText("Debts")).perform(click());
-            onView(withText("A path to debt freedom")).check(matches(isDisplayed()));
+            onView(withText("Your debts")).check(matches(isDisplayed()));
             scenario.recreate();
-            onView(withText("A path to debt freedom")).check(matches(isDisplayed()));
+            onView(withText("Your debts")).check(matches(isDisplayed()));
             pressBack();   // a top-level tab: Back goes Home
             onView(tab(R.id.nav_overview)).check(matches(isSelected()));
         }

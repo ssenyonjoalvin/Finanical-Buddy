@@ -61,7 +61,7 @@ public class NavigationSmokeTest {
             onView(withText("OK")).perform(click());
             onView(withText("Cancel")).perform(click());
             onView(tab(GOALS)).perform(click());
-            onView(withText("Save with a purpose")).check(matches(isDisplayed()));
+            onView(withText("Your goals")).check(matches(isDisplayed()));
             onView(tab(ACTIVITY)).perform(click());
             onView(withId(R.id.addButton)).perform(click());
             onView(withText("Quick expense")).check(matches(isDisplayed()));   // 4.3: + on Home and Activity opens the quick sheet

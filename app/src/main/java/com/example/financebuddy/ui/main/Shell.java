@@ -36,6 +36,8 @@ public final class Shell {
     public boolean activitySearch; public int activityFilter;
     /** UI refresh, Budgets: which budget is shown in full (null = the first). */
     public Long selectedBudget;
+    /** UI refresh, Debts: sort pill 0 priority, 1 smallest first, 2 highest rate. */
+    public int debtSort;
     /** 4.6: which period each repeating budget card shows, as an offset from the current one (0 = now). */
     public final java.util.Map<Long, Integer> periodOffsets = new java.util.HashMap<>();
     public DebtPayoffCard payoff;
