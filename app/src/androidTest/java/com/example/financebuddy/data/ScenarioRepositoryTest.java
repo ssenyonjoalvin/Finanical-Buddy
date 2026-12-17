@@ -67,6 +67,24 @@ public class ScenarioRepositoryTest {
         repository.restore(b.id);                         // a second Undo changes nothing
         assertEquals("User-defined journey,B,C", names());
     }
+    @Test public void quickCreateSavesPlanItemsAndIncomeTogetherOrNothing() {
+        int plans = repository.dao.plans().size(), revisions = repository.dao.revisions().size();
+        ScenarioPlan p = new ScenarioPlan(); p.name = "Work day"; p.startDate = "2027-01-01"; p.weekdays = 31;
+        ScenarioItem a = new ScenarioItem(); a.name = "Boda"; a.category = "Transport"; a.bestMinor = 5000; a.realisticMinor = 7000; a.worstMinor = 10000;
+        ScenarioItem b = new ScenarioItem(); b.name = "Lunch"; b.category = "Food"; b.realisticMinor = b.bestMinor = b.worstMinor = 8000;
+        ScenarioIncome in = new ScenarioIncome(); in.name = "Expected income"; in.minMinor = in.typicalMinor = in.maxMinor = 800000;
+        long id = repository.create(p, java.util.Arrays.asList(a, b), in);
+        assertEquals(2, repository.dao.activeItems(id).size());
+        assertEquals("Lunch", repository.dao.activeItems(id).get(1).name);
+        assertEquals(1, repository.dao.incomes(id).size());
+        assertEquals(revisions + 1, repository.dao.revisions().size());   // one version for the whole start
+        assertTrue(db.dao().getTransactions().isEmpty());                 // estimates never become spending
+        ScenarioPlan bad = new ScenarioPlan(); bad.name = "Bad"; bad.startDate = "2027-01-01";
+        ScenarioItem broken = new ScenarioItem(); broken.name = ""; broken.category = "";
+        try { repository.create(bad, java.util.Collections.singletonList(broken), null); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals(plans + 1, repository.dao.plans().size());            // nothing half-saved
+    }
     @Test public void actualConfirmationIsAtomicIdempotentAndKeepsFrozenEstimate() {
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));

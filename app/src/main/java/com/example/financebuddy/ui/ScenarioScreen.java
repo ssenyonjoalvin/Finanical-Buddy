@@ -53,7 +53,7 @@ public final class ScenarioScreen {
         TextView title = ui.text(head, "Scenarios", 26, 8, true, 0);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
-        ui.outlinedButton(head, "+ New", () -> planForm(null));
+        ui.outlinedButton(head, "+ New", this::createPlan);
         root.addView(head);
         text(root, "Plan before you spend. Every estimate is yours to enter.", 15);
         FinanceMath.DateRange month = Windows.calendarMonth(LocalDate.now());
@@ -102,7 +102,8 @@ public final class ScenarioScreen {
             row.setContentDescription("What-if " + v.name + ", " + delta + " a month than " + p.name);
         }
     }
-    public void createPlan() { planForm(null); }
+    /** "+ New" and the + button on Scenarios: S2, the new-scenario screen. */
+    public void createPlan() { ((com.example.financebuddy.MainActivity) activity).newScenario(); }
     /** The Plan tab's Daily segment: the saved daily sessions, drawn into the tab. */
     public void dailyList(LinearLayout into) { daily.list(into); }
     private long latestRevision(long id) {

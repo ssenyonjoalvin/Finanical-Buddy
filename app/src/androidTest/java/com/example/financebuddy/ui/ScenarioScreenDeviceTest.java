@@ -163,4 +163,31 @@ public class ScenarioScreenDeviceTest {
             onView(withText("+ New")).check(matches(isDisplayed()));
         }
     }
+
+    @Test public void newScenarioScreenSavesRowsAndSurvivesRotation() throws Exception {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
+            onView(withText("Scenarios")).perform(click());
+            onView(withText("+ New")).perform(click());
+            onView(withHint("Name, e.g. Work day")).perform(replaceText("Weekend"));
+            onView(withHint("Category")).perform(scrollTo(), replaceText("Transport"));
+            onView(withHint("Name (optional)")).perform(scrollTo(), replaceText("Boda"));
+            onView(withHint("Realistic")).perform(scrollTo(), replaceText("7000"));
+            onView(withText(org.hamcrest.Matchers.startsWith("A planned day UGX"))).check(matches(isAssignableFrom(TextView.class)));
+            scenario.recreate();                                   // rotation: the draft comes back from the bundle
+            onView(withHint("Realistic")).perform(scrollTo()).check(matches(withText("7000")));
+            onView(withHint("Name, e.g. Work day")).perform(scrollTo()).check(matches(withText("Weekend")));
+            onView(withText("Save")).perform(scrollTo(), click());
+            shown("Expense items (1)");                             // S3 page of the new plan
+            ScenarioPlan saved = null;
+            for (ScenarioPlan plan : scenarios.dao.plans()) if (plan.name.equals("Weekend")) saved = plan;
+            org.junit.Assert.assertNotNull(saved);
+            ScenarioItem item = scenarios.dao.activeItems(saved.id).get(0);
+            org.junit.Assert.assertEquals(7000, item.bestMinor);   // best and worst default to realistic
+            org.junit.Assert.assertEquals(7000, item.worstMinor);
+            androidx.test.espresso.Espresso.pressBack();            // Back skips the finished form
+            onView(withText("+ New")).check(matches(isDisplayed()));
+        }
+    }
 }

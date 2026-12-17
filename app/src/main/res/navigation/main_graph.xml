@@ -21,4 +21,7 @@
     <!-- S3: one scenario full screen; which one is Shell.scenarioId (saved across rotation). -->
     <fragment android:id="@+id/nav_scenario" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Scenario">
         <argument android:name="screen" app:argType="integer" android:defaultValue="10" /></fragment>
+    <!-- S2: create a scenario on one screen (draft in Shell.newScenario, saved across rotation). -->
+    <fragment android:id="@+id/nav_scenario_new" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="New scenario">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="11" /></fragment>
 </navigation>

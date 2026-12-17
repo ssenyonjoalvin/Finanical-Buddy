@@ -90,6 +90,30 @@ public final class ScenarioRepository {
         });
         return id[0];
     }
+    /**
+     * S2 quick create: the plan, its items and an optional income line in one transaction, so a half-saved
+     * scenario can never appear. One revision records the whole starting point. Returns the new plan's id.
+     */
+    public long create(ScenarioPlan p, List<ScenarioItem> items, ScenarioIncome income) {
+        if (p.id != 0) throw new IllegalArgumentException("Use savePlan to change an existing scenario");
+        validatePlan(p);
+        for (ScenarioItem i : items) validateItem(i);
+        if (income != null) { income.name = income.name.trim(); validateIncome(income); }
+        final long[] id = new long[1];
+        db.runInTransaction(() -> {
+            p.updatedAt = System.currentTimeMillis();
+            p.hasIncome = false; p.incomeMinor = 0;
+            p.id = dao.insertPlan(p);
+            for (int n = 0; n < items.size(); n++) {
+                ScenarioItem i = items.get(n);
+                i.id = 0; i.scenarioId = p.id; i.position = n; i.removed = false;
+                i.id = dao.insertItem(i);
+            }
+            if (income != null) { income.id = 0; income.scenarioId = p.id; income.position = 0; income.id = dao.insertIncome(income); }
+            snapshot(p.id); id[0] = p.id;
+        });
+        return id[0];
+    }
     public void saveItem(ScenarioItem i) {
         validateItem(i);
         db.runInTransaction(() -> {

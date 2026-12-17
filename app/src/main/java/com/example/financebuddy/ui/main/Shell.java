@@ -19,6 +19,8 @@ public final class Shell {
     public FinanceViewModel model;
     public ScenarioViewModel scenarioModel;
     public ScenarioScreen scenarioScreen;
+    /** S2, screen 11. */
+    public com.example.financebuddy.ui.planner.NewScenarioScreen newScenario;
     public FinanceViewModel.State data = new FinanceViewModel.State();
     public int screen = 0;
     /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
