@@ -71,6 +71,8 @@ public final class OverviewState {
     /** True when the currency has at least one active, liquid wallet; walletCash is then their balance today. */
     public final boolean hasWallets;
     public final long walletCash;
+    /** v9: of walletCash, how much is reserved for goals and other purposes (not free to use). */
+    public long reservedCash;
     /** Null unless the period is this month to date and income has been recorded. */
     public final SafeToSpend safeToSpend;
     public final LocalDate start, end;

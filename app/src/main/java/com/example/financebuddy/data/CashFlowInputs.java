@@ -19,6 +19,15 @@ public final class CashFlowInputs {
         return total;
     }
 
+    /** v9: free to use: per active liquid wallet in {@code currency}, balance less reserved (never below 0), summed. */
+    public static long free(List<Account> accounts, Map<Long, Long> balances, Map<Long, Long> reserved, String currency) {
+        long total = 0;
+        for (Account a : accounts)
+            if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency))
+                total = Math.addExact(total, WalletMath.free(balances.getOrDefault(a.id, a.openingBalanceMinor), reserved.getOrDefault(a.id, 0L)));
+        return total;
+    }
+
     /**
      * What is still owed on each active debt with a repayment schedule: payments so far are taken off the
      * installments in order; any part of an installment that is overdue is due on {@code from}.

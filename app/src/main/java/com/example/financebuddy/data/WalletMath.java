@@ -9,23 +9,35 @@ public final class WalletMath {
     private WalletMath() {}
 
     /**
-     * Balance per wallet id = opening balance + income − expenses − debt payments − savings moved to goals
-     * (a withdrawal is negative, so it returns) + transfers in − transfers out. Voided rows are ignored.
-     * Transfer fees are ordinary expenses of the sending wallet.
+     * Balance per wallet id = opening balance + income − expenses − debt payments + transfers in − transfers out.
+     * Voided rows are ignored. Transfer fees are ordinary expenses of the sending wallet.
+     * v9: saving for a goal is a reservation inside the wallet, so it no longer changes a balance (see {@link #reserved}).
      */
     public static Map<Long, Long> balances(List<Account> accounts, List<Income> income, List<LedgerTransaction> expenses,
-                                           List<DebtPayment> payments, List<SavingsContribution> savings, List<Transfer> transfers) {
+                                           List<DebtPayment> payments, List<Transfer> transfers) {
         Map<Long, Long> result = new LinkedHashMap<>();
         for (Account a : accounts) result.put(a.id, a.openingBalanceMinor);
         for (Income i : income) if ("POSTED".equals(i.status)) add(result, i.accountId, i.amountMinor);
         for (LedgerTransaction t : expenses) if ("POSTED".equals(t.status)) add(result, t.accountId, Math.negateExact(t.amountMinor));
         for (DebtPayment p : payments) add(result, p.accountId, Math.negateExact(p.amountMinor));
-        for (SavingsContribution c : savings) add(result, c.accountId, Math.negateExact(c.amountMinor));
         for (Transfer t : transfers) if ("POSTED".equals(t.status)) {
             add(result, t.fromAccountId, Math.negateExact(t.amountMinor));
             add(result, t.toAccountId, t.amountMinor);
         }
         return result;
+    }
+
+    /** v9: money reserved per wallet id (active reservations; releases are negative rows). Wallets with none are absent. */
+    public static Map<Long, Long> reserved(List<Reservation> reservations) {
+        Map<Long, Long> result = new LinkedHashMap<>();
+        for (Reservation r : reservations)
+            if (Reservation.ACTIVE.equals(r.status)) result.put(r.accountId, Math.addExact(result.getOrDefault(r.accountId, 0L), r.amountMinor));
+        return result;
+    }
+
+    /** v9: what can be used from one wallet: its balance less what is reserved in it, never below 0. */
+    public static long free(long balance, long reserved) {
+        return Math.max(0, Math.subtractExact(balance, Math.max(0, reserved)));
     }
 
     private static void add(Map<Long, Long> balances, Long accountId, long amount) {

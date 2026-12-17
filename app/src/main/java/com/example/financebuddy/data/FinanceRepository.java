@@ -23,7 +23,7 @@ public final class FinanceRepository {
 
     public FinanceRepository(Context context) {
         database = Room.databaseBuilder(context.getApplicationContext(), FinanceDatabase.class,
-                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8).build();
+                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8, SchemaV9.MIGRATION_8_9).build();
         dao = database.dao();
     }
 
@@ -434,7 +434,7 @@ public final class FinanceRepository {
         if (account.name == null || account.name.trim().isEmpty()) throw new IllegalArgumentException("Wallet name is required");
         validateCurrency(account.currency);
         validateDate(account.openingDate);
-        if (!java.util.Arrays.asList(Account.CASH, Account.MOBILE_MONEY, Account.BANK, Account.SACCO, Account.OTHER).contains(account.type))
+        if (!java.util.Arrays.asList(Account.CASH, Account.MOBILE_MONEY, Account.BANK, Account.SACCO, Account.OTHER, Account.SAVINGS).contains(account.type))
             throw new IllegalArgumentException("Choose a wallet type");
         account.name = account.name.trim();
         account.provider = account.provider == null ? "" : account.provider.trim();
@@ -869,7 +869,12 @@ public final class FinanceRepository {
         recordSavingsContribution(goalId, signedAmountMinor, date, notes, clientReference, null);
     }
 
-    /** @param accountId wallet the money leaves (or returns to, for a withdrawal); null = Cash */
+    /**
+     * v9: saving is a reservation inside a wallet. The money stays in the wallet (its balance is unchanged) and is
+     * earmarked for the goal; a withdrawal releases it. The contribution row is kept as the goal's history.
+     * @param accountId wallet the money is kept in. null: for saving, the goal's savings fund, else Cash; for a
+     *                  withdrawal, the wallet holding most of this goal's money.
+     */
     public void recordSavingsContribution(long goalId, long signedAmountMinor, String date, String notes, String clientReference, Long accountId) {
         validateDate(date);
         if (signedAmountMinor == 0) throw new IllegalArgumentException("Contribution cannot be zero");
@@ -878,6 +883,13 @@ public final class FinanceRepository {
             if (goal == null) throw new IllegalArgumentException("Goal no longer exists");
             long balance = Math.addExact(goal.currentMinor, signedAmountMinor);
             if (balance < 0) throw new IllegalArgumentException("Withdrawal exceeds savings balance");
+            Long chosen = accountId;
+            if (chosen == null) chosen = signedAmountMinor > 0 ? goal.fundAccountId : dao.largestGoalWallet(goalId);
+            long wallet = LedgerWriter.accountFor(database, chosen, goal.currency);
+            if (signedAmountMinor < 0) {
+                long here = dao.reservedForGoalIn(goalId, wallet);
+                if (here < -signedAmountMinor) throw new IllegalArgumentException("Only " + com.example.financebuddy.domain.FinanceMath.formatMoney(here, goal.currency) + " of this goal is kept in that wallet");
+            }
             SavingsContribution contribution = new SavingsContribution();
             if (clientReference == null || clientReference.trim().isEmpty())
                 throw new IllegalArgumentException("Financial event reference is required");
@@ -888,8 +900,19 @@ public final class FinanceRepository {
             contribution.currency = goal.currency;
             contribution.date = date;
             contribution.notes = notes == null ? "" : notes;
-            contribution.accountId = LedgerWriter.accountFor(database, accountId, goal.currency);
+            contribution.accountId = wallet;
             dao.insertContribution(contribution);
+            Reservation r = new Reservation();
+            r.clientReference = "contribution:" + clientReference;
+            r.accountId = wallet;
+            r.currency = goal.currency;
+            r.amountMinor = signedAmountMinor;
+            r.date = date;
+            r.purpose = Reservation.GOAL;
+            r.goalId = goalId;
+            r.label = goal.name;
+            r.notes = contribution.notes;
+            dao.insertReservation(r);
             goal.currentMinor = balance;
             goal.status = balance >= goal.targetMinor ? "COMPLETED" : "ACTIVE";
             goal.updatedAt = System.currentTimeMillis();

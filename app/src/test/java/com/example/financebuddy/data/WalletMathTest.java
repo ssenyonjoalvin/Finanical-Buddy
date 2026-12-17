@@ -16,21 +16,35 @@ public class WalletMathTest {
         LedgerTransaction fee = new LedgerTransaction(); fee.accountId = 2L; fee.amountMinor = 1_500;
         LedgerTransaction voided = new LedgerTransaction(); voided.accountId = 1L; voided.amountMinor = 50_000; voided.status = "VOID";
         DebtPayment sacco = new DebtPayment(); sacco.accountId = 2L; sacco.amountMinor = 200_000;
-        SavingsContribution saved = new SavingsContribution(); saved.accountId = 2L; saved.amountMinor = 100_000;
-        SavingsContribution withdrawn = new SavingsContribution(); withdrawn.accountId = 1L; withdrawn.amountMinor = -30_000;
         Transfer cashOut = new Transfer(); cashOut.fromAccountId = 2; cashOut.toAccountId = 1; cashOut.amountMinor = 100_000;
         Transfer voidedTransfer = new Transfer(); voidedTransfer.fromAccountId = 1; voidedTransfer.toAccountId = 2; voidedTransfer.amountMinor = 7; voidedTransfer.status = "VOID";
         Map<Long, Long> b = WalletMath.balances(Arrays.asList(account(1, 20_000), account(2, 0)),
                 Arrays.asList(salary, voidedIncome), Arrays.asList(taxi, fee, voided), Collections.singletonList(sacco),
-                Arrays.asList(saved, withdrawn), Arrays.asList(cashOut, voidedTransfer));
-        assertEquals(20_000 - 14_000 + 30_000 + 100_000, (long) b.get(1L));                 // 136,000 cash
-        assertEquals(1_500_000 - 1_500 - 200_000 - 100_000 - 100_000, (long) b.get(2L));    // 1,098,500 mobile money
+                Arrays.asList(cashOut, voidedTransfer));
+        assertEquals(20_000 - 14_000 + 100_000, (long) b.get(1L));                 // 106,000 cash
+        assertEquals(1_500_000 - 1_500 - 200_000 - 100_000, (long) b.get(2L));     // 1,198,500 mobile money
     }
+
+    /** v9: 300,000 in the bank with 200,000 for land: the bank still holds 300,000, of which 100,000 is free. */
+    @Test public void reservationsSplitABalanceWithoutChangingIt() {
+        Reservation land = reservation(1, 250_000), released = reservation(1, -50_000), rent = reservation(2, 40_000), voided = reservation(1, 999);
+        voided.status = Reservation.VOID;
+        Map<Long, Long> r = WalletMath.reserved(Arrays.asList(land, released, rent, voided));
+        assertEquals(200_000, (long) r.get(1L));
+        assertEquals(40_000, (long) r.get(2L));
+        assertEquals(100_000, WalletMath.free(300_000, r.get(1L)));
+        assertEquals(0, WalletMath.free(30_000, r.get(2L)));          // reserved more than is there: nothing free, never negative
+        Account bank = account(1, 0), momo = account(2, 0), sacco = account(3, 0); sacco.liquid = false;
+        bank.currency = momo.currency = sacco.currency = "UGX";
+        Map<Long, Long> balances = new HashMap<>(); balances.put(1L, 300_000L); balances.put(2L, 50_000L); balances.put(3L, 900_000L);
+        assertEquals(100_000 + 10_000, CashFlowInputs.free(Arrays.asList(bank, momo, sacco), balances, r, "UGX"));   // SACCO is not free money
+    }
+    private static Reservation reservation(long wallet, long amount) { Reservation r = new Reservation(); r.accountId = wallet; r.amountMinor = amount; return r; }
 
     @Test(expected = ArithmeticException.class) public void overflowIsReported() {
         Income huge = new Income(); huge.accountId = 1L; huge.amountMinor = Long.MAX_VALUE;
         WalletMath.balances(Collections.singletonList(account(1, 1)), Collections.singletonList(huge), Collections.emptyList(),
-                Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+                Collections.emptyList(), Collections.emptyList());
     }
 
     private static MobileMoneyFeeBand band(long min, long max, long fee, String from) {

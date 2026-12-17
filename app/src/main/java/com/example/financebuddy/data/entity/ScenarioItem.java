@@ -22,4 +22,6 @@ public class ScenarioItem {
     @androidx.annotation.NonNull @androidx.room.ColumnInfo(defaultValue = "") public String itemKey = java.util.UUID.randomUUID().toString();
     /** MONTHLY only: 1–31 for that day (clamped to short months), -1 for the last day, 0 = first applicable day (v5). */
     @androidx.room.ColumnInfo(defaultValue = "0") public int byMonthDay;
+    /** v9: the wallet a routine item is usually paid from. */
+    public Long accountId;
 }

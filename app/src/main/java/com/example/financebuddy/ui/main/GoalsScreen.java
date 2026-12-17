@@ -86,7 +86,27 @@ public final class GoalsScreen extends AppScreen {
         com.google.android.material.button.MaterialButton b=app.ui.outlinedButton(top,action,run);b.setContentDescription(actionLabel);
     }
     public void goalForm(SavingsGoal old){Form f=new Form();EditText name=f.field("Goal name",old==null?"":old.name,false),code=f.field("Currency code",old==null?app.currency:old.currency,false),target=f.field("Target amount",old==null?"":amount(old.targetMinor,old.currency),true),date=f.field("Target date (YYYY-MM-DD)",old==null?LocalDate.now().plusMonths(6).toString():old.targetDate,false),monthly=f.field("Planned monthly contribution",old==null?"0":amount(old.monthlyContributionMinor,old.currency),true),priority=f.field("Priority (1 is highest)",old==null?"1":String.valueOf(old.priority),true);f.show(old==null?"New savings goal":"Edit savings goal",()->{String c=currency(code),n=required(name),day=date(date).toString();long t=minor(target,c,false),m=minor(monthly,c,true);int p=Integer.parseInt(required(priority));if(p<1)throw new IllegalArgumentException("Priority must be at least 1");if(old!=null&&!c.equals(old.currency))throw new IllegalArgumentException("Create a new goal to change currency");SavingsGoal g=old==null?new SavingsGoal():detached(old);g.name=n;g.currency=c;g.targetMinor=t;g.targetDate=day;g.monthlyContributionMinor=m;g.priority=p;g.updatedAt=System.currentTimeMillis();write(()->{if(old==null)app.model.repository.createGoal(g);else app.model.repository.updateGoalDetails(g);});});}
-    void contributionForm(SavingsGoal g){Form f=new Form();Spinner type=f.choice("Action",Arrays.asList("Contribution","Withdrawal"),"Contribution");EditText amount=f.field("Amount ("+g.currency+")","",true),date=f.field("Date (YYYY-MM-DD)",LocalDate.now().toString(),false),notes=f.field("Notes","",false);f.show("Move savings · "+g.name,()->{long a=minor(amount,g.currency,false);if(type.getSelectedItemPosition()==1)a=-a;if(a<0&&-a>g.currentMinor)throw new IllegalArgumentException("Withdrawal exceeds saved funds");String day=actualDate(date).toString(),note=value(notes);long signed=a;write(()->app.model.repository.recordSavingsContribution(g.id,signed,day,note));});}
+    /** v9: saving reserves money inside the chosen wallet (its balance is unchanged); a withdrawal releases it from there. */
+    void contributionForm(SavingsGoal g){Form f=new Form();
+        Spinner type=f.choice("Action",Arrays.asList("Save (reserve in a wallet)","Withdraw (release)"),"Save (reserve in a wallet)");
+        List<Account> wallets=new ArrayList<>();List<String> names=new ArrayList<>();String chosen=null;
+        java.util.Map<Long,Long> reserved=new java.util.HashMap<>();
+        for(Reservation r:app.data.reservations)if(r.goalId!=null&&r.goalId==g.id&&Reservation.ACTIVE.equals(r.status))reserved.put(r.accountId,reserved.getOrDefault(r.accountId,0L)+r.amountMinor);
+        for(Account a:app.data.accounts)if(a.currency.equals(g.currency)&&"ACTIVE".equals(a.status)){wallets.add(a);
+            String label=a.name+(reserved.getOrDefault(a.id,0L)>0?" · "+money(reserved.get(a.id),g.currency)+" for this goal":"");names.add(label);
+            if(chosen==null&&a.liquid)chosen=label;}
+        if(wallets.isEmpty()){names.add("Cash");}
+        Spinner wallet=f.choice("Wallet the money is in",names,chosen==null?names.get(0):chosen);
+        EditText amount=f.field("Amount ("+g.currency+")","",true),date=f.field("Date (YYYY-MM-DD)",LocalDate.now().toString(),false),notes=f.field("Notes","",false);
+        f.note("Saving does not move money: it stays in the wallet and is marked as reserved for "+g.name+".");
+        f.show("Save for "+g.name,()->{long a=minor(amount,g.currency,false);
+            if(type.getSelectedItemPosition()==1)a=-a;
+            if(a<0&&-a>g.currentMinor)throw new IllegalArgumentException("Withdrawal exceeds saved funds");
+            String day=actualDate(date).toString(),note=value(notes);long signed=a;
+            Long account=wallets.isEmpty()?null:wallets.get(wallet.getSelectedItemPosition()).id;
+            write(()->app.model.repository.recordSavingsContribution(g.id,signed,day,note,java.util.UUID.randomUUID().toString(),account));
+        });
+    }
     void goalDetails(SavingsGoal g){StringBuilder history=new StringBuilder("Savings history\n");for(SavingsContribution c:app.data.contributions)if(c.goalId==g.id)history.append(c.date).append("  ").append(money(c.amountMinor,c.currency)).append("\n");new MaterialAlertDialogBuilder(activity).setTitle(g.name).setMessage(history.toString()).setPositiveButton("Edit goal",(d,w)->goalForm(g)).setNegativeButton("Close",null).show();}
 
 }

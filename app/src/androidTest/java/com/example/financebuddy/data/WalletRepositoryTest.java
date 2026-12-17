@@ -34,7 +34,7 @@ public class WalletRepositoryTest {
         return repository.saveAccount(a);
     }
     private Map<Long, Long> balances() {
-        return WalletMath.balances(dao.getAccounts(), dao.getIncome(), dao.getTransactions(), dao.getDebtPayments(), dao.getContributions(), dao.getTransfers());
+        return WalletMath.balances(dao.getAccounts(), dao.getIncome(), dao.getTransactions(), dao.getDebtPayments(), dao.getTransfers());
     }
 
     @Test public void everyExpenseGetsAWalletMatchingItsPaymentMethod() {

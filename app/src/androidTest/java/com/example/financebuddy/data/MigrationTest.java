@@ -89,7 +89,7 @@ public class MigrationTest {
 
     // ---- v5: wallets, income sources, void, audit ----------------------------------------------------
     private static final androidx.room.migration.Migration[] ALL = {FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3,
-            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8};
+            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8, SchemaV9.MIGRATION_8_9};
 
     @Test public void migrate4To5CreatesWalletsAndKeepsEveryTotal() throws Exception {
         try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
@@ -277,6 +277,63 @@ public class MigrationTest {
             assertEquals(0, longValue(db, "SELECT COUNT(*) FROM ledger_transactions WHERE importKey IS NOT NULL"));
             assertForeignKeysValid(db);
         }
+    }
+
+    /**
+     * v9: goal money becomes a reservation in a new "Savings (before update)" wallet. Every wallet that existed keeps
+     * exactly the balance it had (old rule: contributions leave the wallet; new rule: they are transfers), and the
+     * savings wallet holds what the goals had saved.
+     */
+    @Test public void migrate8To9MovesGoalMoneyWithoutChangingAnyWallet() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 2)) { seedVersion1(db); seedVersion2(db); }
+        java.util.Map<Long, Long> before;
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 8, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4,
+                SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8)) {
+            before = walletBalances(db, true);
+        }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 9, true, SchemaV9.MIGRATION_8_9)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            java.util.Map<Long, Long> after = walletBalances(db, false);
+            for (java.util.Map.Entry<Long, Long> e : before.entrySet()) assertEquals("wallet " + e.getKey(), e.getValue(), after.get(e.getKey()));
+            long savings = longValue(db, "SELECT id FROM accounts WHERE type = 'SAVINGS' AND currency = 'UGX'");
+            assertEquals(SchemaV9.SAVINGS_WALLET, text(db, "SELECT name FROM accounts WHERE id = " + savings));
+            assertEquals(0, longValue(db, "SELECT liquid FROM accounts WHERE id = " + savings));      // not free money
+            assertEquals(150000, (long) after.get(savings));                                           // = the goal's 150,000
+            assertEquals(150000, longValue(db, "SELECT SUM(amountMinor) FROM reservations WHERE goalId = 1 AND accountId = " + savings + " AND status = 'ACTIVE'"));
+            assertEquals(savings, longValue(db, "SELECT fundAccountId FROM savings_goals WHERE id = 1"));
+            assertEquals(2, longValue(db, "SELECT COUNT(*) FROM transfers WHERE clientReference LIKE 'v9-contribution-%'"));
+            assertEquals(1, longValue(db, "SELECT position FROM savings_goals WHERE id = 1"));         // = priority
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM debts WHERE borrowedDate = ''"));
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM scenario_plans WHERE planType <> 'WHAT_IF'"));
+            assertEquals(150000, longValue(db, "SELECT currentMinor FROM savings_goals WHERE id = 1"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate1To9() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) { seedVersion1(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 9, true, ALL)) {
+            assertVersion1DataIntact(db);
+            assertEquals(150000, longValue(db, "SELECT SUM(amountMinor) FROM reservations WHERE goalId = 1"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    /** Wallet balances straight from SQL, by the pre-v9 rule (savings leave the wallet) or the v9 rule (they do not). */
+    private static java.util.Map<Long, Long> walletBalances(SupportSQLiteDatabase db, boolean savingsLeave) {
+        java.util.Map<Long, Long> result = new java.util.HashMap<>();
+        try (android.database.Cursor c = db.query("SELECT a.id, a.openingBalanceMinor"
+                + " + COALESCE((SELECT SUM(amountMinor) FROM income WHERE accountId = a.id AND status = 'POSTED'), 0)"
+                + " - COALESCE((SELECT SUM(amountMinor) FROM ledger_transactions WHERE accountId = a.id AND status = 'POSTED'), 0)"
+                + " - COALESCE((SELECT SUM(amountMinor) FROM debt_payments WHERE accountId = a.id), 0)"
+                + (savingsLeave ? " - COALESCE((SELECT SUM(amountMinor) FROM savings_contributions WHERE accountId = a.id), 0)" : "")
+                + " + COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE toAccountId = a.id AND status = 'POSTED'), 0)"
+                + " - COALESCE((SELECT SUM(amountMinor) FROM transfers WHERE fromAccountId = a.id AND status = 'POSTED'), 0)"
+                + " FROM accounts a")) {
+            while (c.moveToNext()) result.put(c.getLong(0), c.getLong(1));
+        }
+        return result;
     }
 
     /** The real app database (Room's identity hash and DAO queries) opens on a migrated file. */

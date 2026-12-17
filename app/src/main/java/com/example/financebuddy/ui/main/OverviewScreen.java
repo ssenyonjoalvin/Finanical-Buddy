@@ -91,6 +91,7 @@ public final class OverviewScreen extends AppScreen {
         LinearLayout card=w.gradientCard(app.content);
         text(card,(s.hasWallets?"In your wallets":"Available cash")+" · "+s.currency,13,false,w.onCardMuted());
         TextView big=text(card,"",32,true,w.onCard());final String cur=s.currency;app.kit.countUp(big,s.hasWallets?s.walletCash:s.available,v->money(v,cur));
+        if(s.hasWallets&&s.reservedCash>0)text(card,money(Math.max(0,s.walletCash-s.reservedCash),s.currency)+" free to use · "+money(s.reservedCash,s.currency)+" reserved",13,true,w.onCard());
         text(card,(s.available<0?"− ":"+ ")+money(Math.abs(s.available),s.currency)+" this period",12,false,w.onCardMuted());
         if(s.safeToSpend!=null) safeToSpend(w,card,s);
     }

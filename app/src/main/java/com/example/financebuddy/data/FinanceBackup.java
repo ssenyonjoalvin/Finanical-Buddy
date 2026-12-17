@@ -12,7 +12,7 @@ import java.util.*;
 final class FinanceBackup {
     private FinanceBackup() {}
     /** Format written by this version. Bump it in the same release as any schema (column) change. */
-    static final int CURRENT_FORMAT = 8;
+    static final int CURRENT_FORMAT = 9;
     /** Restore reads the whole file into memory, so export refuses anything restore could not read back. */
     static final int MAX_BACKUP_CHARS = 20 * 1024 * 1024;
     /**
@@ -37,6 +37,11 @@ final class FinanceBackup {
         FIELD_INTRODUCED_IN.put("Budget.repeats", 7);   // schema v7: rolling budget periods
         FIELD_INTRODUCED_IN.put("LedgerTransaction.importKey", 8);   // schema v8: statement import
         FIELD_INTRODUCED_IN.put("Income.importKey", 8);
+        // schema v9: refocus (goal, debt and routine fields)
+        for (String field : new String[]{"SavingsGoal.description", "SavingsGoal.notes", "SavingsGoal.position", "SavingsGoal.planId",
+                "SavingsGoal.fundAccountId", "Debt.description", "Debt.borrowedDate", "Debt.position", "Debt.completedAt",
+                "ScenarioPlan.planType", "ScenarioPlan.days", "ScenarioItem.accountId", "ActualExpenseRecord.accountId"})
+            FIELD_INTRODUCED_IN.put(field, 9);
     }
 
     static String exportData(FinanceDatabase database) {
@@ -77,6 +82,9 @@ final class FinanceBackup {
                 root.put("DebtInstallments", encode(dao.getInstallments()));
                 root.put("BudgetPeriods", encode(dao.getPeriods()));
                 root.put("BudgetPeriodCategories", encode(dao.getPeriodCategories()));
+                root.put("AnnualPlans", encode(dao.getAnnualPlans()));
+                root.put("WishlistItems", encode(dao.getWishlist()));
+                root.put("Reservations", encode(dao.getReservations()));
                 output[0] = root.toString(); // compact: indentation added ~30 % to the file size
             } catch (Exception error) { throw new IllegalArgumentException("Unable to create backup", error); }
         });
@@ -123,11 +131,14 @@ final class FinanceBackup {
             List<DebtInstallment> installments = decode(version < 6 ? new JSONArray() : root.getJSONArray("DebtInstallments"), DebtInstallment.class, version);
             List<BudgetPeriod> periods = decode(version < 7 ? new JSONArray() : root.getJSONArray("BudgetPeriods"), BudgetPeriod.class, version);
             List<BudgetPeriodCategory> periodCategories = decode(version < 7 ? new JSONArray() : root.getJSONArray("BudgetPeriodCategories"), BudgetPeriodCategory.class, version);
+            List<AnnualPlan> annualPlans = decode(version < 9 ? new JSONArray() : root.getJSONArray("AnnualPlans"), AnnualPlan.class, version);
+            List<WishlistItem> wishlist = decode(version < 9 ? new JSONArray() : root.getJSONArray("WishlistItems"), WishlistItem.class, version);
+            List<Reservation> reservations = decode(version < 9 ? new JSONArray() : root.getJSONArray("Reservations"), Reservation.class, version);
             Map<Long, Account> accountMap = new HashMap<>();
             Set<String> accountNames = new HashSet<>();
             for (Account account : accounts) {
                 if (account.name.trim().isEmpty() || !accountNames.add(account.name + "|" + account.currency)) throw new IllegalArgumentException("Invalid or duplicate wallet");
-                requireChoice(account.type, Account.CASH, Account.MOBILE_MONEY, Account.BANK, Account.SACCO, Account.OTHER);
+                requireChoice(account.type, Account.CASH, Account.MOBILE_MONEY, Account.BANK, Account.SACCO, Account.OTHER, Account.SAVINGS);
                 requireChoice(account.status, "ACTIVE", "ARCHIVED");
                 accountMap.put(account.id, account);
             }
@@ -374,9 +385,11 @@ final class FinanceBackup {
                         throw new IllegalArgumentException("Reminder goal does not match its budget");
                 }
             }
+            validateV9(annualPlans, wishlist, reservations, goals, debts, accountMap, income, transactions, debtpayments, scenarioPlans, scenarioItems, dailyRecords);
             database.runInTransaction(() -> {
                 FinanceDao dao = database.dao();
                 androidx.sqlite.db.SupportSQLiteDatabase sql = database.getOpenHelper().getWritableDatabase();
+                for (String table : new String[]{"reservations", "wishlist_items", "annual_plans"}) sql.execSQL("DELETE FROM " + table);
                 for (String table : new String[]{"audit_log", "transfers", "mobile_money_fee_bands", "budget_period_categories", "budget_periods"}) sql.execSQL("DELETE FROM " + table);
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM expense_adjustment_history");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM actual_expense_records");
@@ -433,13 +446,72 @@ final class FinanceBackup {
                 for (ExpenseAdjustmentHistory item : dailyHistory) database.dailyScenarioDao().insertHistory(item);
                 for (Transfer item : transfers) dao.insertTransfer(item);
                 for (AuditEntry item : auditLog) dao.insertAudit(item);
+                for (AnnualPlan item : annualPlans) dao.insertAnnualPlan(item);
+                for (WishlistItem item : wishlist) dao.insertWishlistItem(item);
+                for (Reservation item : reservations) dao.insertReservation(item);
                 // Older backups get wallets, snapshots, sources and item keys exactly as the v5 migration gives them.
                 SchemaV5.backfill(sql);
                 SchemaV6.backfill(sql);   // ... and income lines and repayment splits as the v6 migration gives them
+                if (version < 9) SchemaV9.backfill(sql);   // ... and goal money moved into reservations as the v9 migration does
                 SchemaV5.assertForeignKeys(sql);
             });
         } catch (RuntimeException error) { throw error; }
         catch (Exception error) { throw new IllegalArgumentException("Backup is invalid; existing records were preserved", error); }
+    }
+
+    /** v9 records and links: every reference exists and currencies match. */
+    private static void validateV9(List<AnnualPlan> plans, List<WishlistItem> wishlist, List<Reservation> reservations, List<SavingsGoal> goals,
+                                   List<Debt> debts, Map<Long, Account> accounts, List<Income> income, List<LedgerTransaction> transactions,
+                                   List<DebtPayment> payments, List<ScenarioPlan> scenarioPlans, List<ScenarioItem> scenarioItems,
+                                   List<ActualExpenseRecord> dailyRecords) {
+        Set<Long> planIds = new HashSet<>(), incomeIds = new HashSet<>(), transactionIds = new HashSet<>(), paymentIds = new HashSet<>();
+        Set<Integer> years = new HashSet<>();
+        for (AnnualPlan p : plans) {
+            if (p.year < 1900 || p.year > 3000 || !years.add(p.year)) throw new IllegalArgumentException("Invalid or duplicate annual plan");
+            requireChoice(p.status, AnnualPlan.ACTIVE, AnnualPlan.ARCHIVED);
+            planIds.add(p.id);
+        }
+        for (Income i : income) incomeIds.add(i.id);
+        for (LedgerTransaction t : transactions) transactionIds.add(t.id);
+        for (DebtPayment p : payments) paymentIds.add(p.id);
+        Map<Long, SavingsGoal> goalMap = new HashMap<>();
+        for (SavingsGoal g : goals) {
+            goalMap.put(g.id, g);
+            requireChoice(g.status, "NOT_STARTED", "ACTIVE", "PAUSED", "COMPLETED");
+            if (g.planId != null && !planIds.contains(g.planId)) throw new IllegalArgumentException("Goal plan is missing");
+            if (g.fundAccountId != null && (!accounts.containsKey(g.fundAccountId) || !accounts.get(g.fundAccountId).currency.equals(g.currency)))
+                throw new IllegalArgumentException("Goal savings fund is missing or in another currency");
+        }
+        Map<Long, Debt> debtMap = new HashMap<>();
+        for (Debt d : debts) {
+            debtMap.put(d.id, d);
+            requireChoice(d.status, "ACTIVE", "COMPLETED");
+            if (!d.borrowedDate.isEmpty()) FinanceRepository.validateDate(d.borrowedDate);
+        }
+        for (WishlistItem w : wishlist) {
+            if (w.name.trim().isEmpty()) throw new IllegalArgumentException("Wishlist item needs a name");
+            requireChoice(w.status, WishlistItem.WANTED, WishlistItem.SAVING, WishlistItem.PURCHASED, WishlistItem.DROPPED);
+            if (w.planId != null && !planIds.contains(w.planId)) throw new IllegalArgumentException("Wishlist plan is missing");
+            if (w.goalId != null && !goalMap.containsKey(w.goalId)) throw new IllegalArgumentException("Wishlist goal is missing");
+            if (w.transactionId != null && !transactionIds.contains(w.transactionId)) throw new IllegalArgumentException("Wishlist purchase is missing");
+            if (!w.addedDate.isEmpty()) FinanceRepository.validateDate(w.addedDate);
+        }
+        for (Reservation r : reservations) {
+            Account a = accounts.get(r.accountId);
+            if (a == null || !a.currency.equals(r.currency) || r.amountMinor == 0) throw new IllegalArgumentException("Invalid reservation");
+            requireChoice(r.purpose, Reservation.GOAL, Reservation.DEBT, Reservation.BILL, Reservation.OTHER);
+            requireChoice(r.status, Reservation.ACTIVE, Reservation.VOID);
+            FinanceRepository.validateDate(r.date);
+            if (r.goalId != null && (!goalMap.containsKey(r.goalId) || !goalMap.get(r.goalId).currency.equals(r.currency))) throw new IllegalArgumentException("Reservation goal is missing");
+            if (Reservation.GOAL.equals(r.purpose) && r.goalId == null) throw new IllegalArgumentException("Goal reservation has no goal");
+            if (r.debtId != null && !debtMap.containsKey(r.debtId)) throw new IllegalArgumentException("Reservation debt is missing");
+            if (r.incomeId != null && !incomeIds.contains(r.incomeId)) throw new IllegalArgumentException("Reservation income is missing");
+            if (r.spentTransactionId != null && !transactionIds.contains(r.spentTransactionId)) throw new IllegalArgumentException("Reservation expense is missing");
+            if (r.spentPaymentId != null && !paymentIds.contains(r.spentPaymentId)) throw new IllegalArgumentException("Reservation payment is missing");
+        }
+        for (ScenarioPlan p : scenarioPlans) requireChoice(p.planType, ScenarioPlan.WHAT_IF, ScenarioPlan.ROUTINE);
+        for (ScenarioItem i : scenarioItems) if (i.accountId != null && !accounts.containsKey(i.accountId)) throw new IllegalArgumentException("Routine wallet is missing");
+        for (ActualExpenseRecord r : dailyRecords) if (r.accountId != null && !accounts.containsKey(r.accountId)) throw new IllegalArgumentException("Daily wallet is missing");
     }
 
     private static void validateBudgetCurrency(Long budgetId, String currency, Map<Long, Budget> budgets) {
@@ -498,7 +570,7 @@ final class FinanceBackup {
                 } else if (field.getType() == long.class || field.getType() == Long.class) {
                     long amount = Long.parseLong(value.toString());
                     if (name.endsWith("Minor") && amount < 0
-                            && !(type == SavingsContribution.class && name.equals("amountMinor")))
+                            && !((type == SavingsContribution.class || type == Reservation.class) && name.equals("amountMinor")))
                         throw new IllegalArgumentException("Negative financial amount");
                     field.set(record, amount);
                 } else if (field.getType() == int.class) {

@@ -47,18 +47,19 @@ The current Room v8 schema stays. One migration, `SchemaV9.MIGRATION_8_9`, adds 
 | `savings_goals` | `description`, `notes`, `position`, `planId?`, `fundAccountId?`. `status` gains NOT_STARTED and PAUSED. Status is no longer changed automatically, except that reaching the target offers "Mark completed". | Goal fields from the brief, reordering, and a link to a savings fund |
 | `debts` | `description`, `borrowedDate`, `position`, `completedAt?`. `deadline`, `minimumPaymentMinor` and `frequency` become optional. Status goes ACTIVE → COMPLETED, **only on user confirmation** at a zero balance. | Full-settlement approach |
 | `accounts` | Type gains SAVINGS. SACCO and SAVINGS default to "doesn't count as free money". | Savings funds are wallets |
-| `scenario_plans` | `kind` (WHAT_IF or ROUTINE) and `days` (bit mask Mon–Sun) | One table for routines and what-ifs |
+| `scenario_plans` | `planType` (WHAT_IF or ROUTINE; `kind` was already taken by standalone/base/variant) and `days` (bit mask Mon–Sun) | One table for routines and what-ifs |
 | `scenario_items` | `accountId?` (expected wallet) | Routine payment source |
 | `actual_expense_records` | `accountId?` (actual wallet) | Daily expenses land on the right wallet |
 
 ## 4. Moving existing data (in the migration)
 
-1. **Goal money that left wallets.** For each currency that has contributions, create one wallet "Savings (before update)" of type SAVINGS that doesn't count as free money. Its opening balance is the total currently saved in that currency's goals.
-2. For each goal with `currentMinor > 0`, create one reservation on that wallet for that amount. **Total money and every other wallet balance stay exactly the same.** The user can later transfer this money to the real place, e.g. Bank, and the reservations move with it.
+1. **Goal money that left wallets.** For each currency that has goal money or contributions, create one wallet "Savings (before update)" of type SAVINGS that doesn't count as free money. It's archived if nothing is left in it.
+2. **Each past contribution becomes a transfer** from its wallet into that savings wallet (a withdrawal becomes a transfer back). The old rule subtracted contributions and the new rule uses transfers instead, so **every existing wallet keeps exactly its balance**. The savings wallet ends up holding what the goals had saved. Its opening balance covers only savings that never left a wallet; that's normally 0, and it's never negative.
+   - Then each goal with `currentMinor > 0` gets one reservation on that wallet for that amount, and the wallet becomes the goal's `fundAccountId`. The user can later move the money to its real place, e.g. Bank.
 3. Keep `savings_contributions` as read-only history, shown as each goal's past history. New saving uses reservations.
 4. Fill in the new columns:
    - `position = priority`
-   - existing scenarios get `kind = WHAT_IF`
+   - existing scenarios get `planType = WHAT_IF`
    - debts get `borrowedDate = createdAt` date
    - debts with an outstanding balance of 0 and status COMPLETED keep that status, with `completedAt = updatedAt`
 5. Backup becomes format 9, with the new tables and fields. A format-8 backup restores through the same conversion.

@@ -48,6 +48,9 @@ public class FinanceViewModel extends AndroidViewModel {
         state.addSource(repository.dao.observeInstallments(), value -> publish(next -> next.installments = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observePeriods(), value -> publish(next -> next.periods = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observePeriodCategories(), value -> publish(next -> next.periodCategories = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeReservations(), value -> publish(next -> next.reservations = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeWishlist(), value -> publish(next -> next.wishlist = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeAnnualPlans(), value -> publish(next -> next.annualPlans = Collections.unmodifiableList(value)));
     }
     /** Copy, change, publish: screens and background calculations can keep reading the State they were given. */
     private void publish(java.util.function.Consumer<State> change) {
@@ -77,6 +80,10 @@ public class FinanceViewModel extends AndroidViewModel {
         /** v7: budget periods the user changed or closed, and their category limits. */
         public List<BudgetPeriod> periods = new ArrayList<>();
         public List<BudgetPeriodCategory> periodCategories = new ArrayList<>();
+        /** v9: money earmarked inside wallets, things wanted, and yearly plans. */
+        public List<Reservation> reservations = new ArrayList<>();
+        public List<WishlistItem> wishlist = new ArrayList<>();
+        public List<AnnualPlan> annualPlans = new ArrayList<>();
         State copy() {
             State s = new State();
             s.budgets = budgets;
@@ -99,6 +106,9 @@ public class FinanceViewModel extends AndroidViewModel {
             s.installments = installments;
             s.periods = periods;
             s.periodCategories = periodCategories;
+            s.reservations = reservations;
+            s.wishlist = wishlist;
+            s.annualPlans = annualPlans;
             return s;
         }
     }

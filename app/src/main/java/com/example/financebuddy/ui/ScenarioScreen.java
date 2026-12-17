@@ -1021,7 +1021,7 @@ public final class ScenarioScreen {
     private FinanceViewModel.State finance() { return ((com.example.financebuddy.MainActivity) activity).financeData(); }
     private long liquid(String currency) {
         FinanceViewModel.State s = finance();
-        return CashFlowInputs.liquid(s.accounts, WalletMath.balances(s.accounts, s.income, s.transactions, s.payments, s.contributions, s.transfers), currency);
+        return CashFlowInputs.free(s.accounts, WalletMath.balances(s.accounts, s.income, s.transactions, s.payments, s.transfers), WalletMath.reserved(s.reservations), currency);
     }
     private List<CashFlow.Event> debtsDue(String currency, LocalDate from) {
         FinanceViewModel.State s = finance();

@@ -168,4 +168,27 @@ public interface FinanceDao {
     @Query("DELETE FROM budget_period_categories WHERE periodId = :periodId") void deletePeriodCategories(long periodId);
     @Query("DELETE FROM debt_installments WHERE debtId = :debtId") void deleteInstallments(long debtId);
     @Query("SELECT * FROM debt_payments WHERE debtId = :debtId ORDER BY date, id") List<DebtPayment> getDebtPayments(long debtId);
+
+    // ---- v9: reservations, wishlist, annual plans ----
+    @Query("SELECT * FROM reservations ORDER BY date DESC, id DESC") LiveData<List<Reservation>> observeReservations();
+    @Query("SELECT * FROM reservations ORDER BY date DESC, id DESC") List<Reservation> getReservations();
+    @Query("SELECT * FROM reservations WHERE id = :id") Reservation getReservation(long id);
+    @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM reservations WHERE accountId = :accountId AND status = 'ACTIVE'") long reservedIn(long accountId);
+    @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM reservations WHERE goalId = :goalId AND status = 'ACTIVE'") long reservedForGoal(long goalId);
+    @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM reservations WHERE goalId = :goalId AND accountId = :accountId AND status = 'ACTIVE'") long reservedForGoalIn(long goalId, long accountId);
+    @Query("SELECT accountId FROM reservations WHERE goalId = :goalId AND status = 'ACTIVE' GROUP BY accountId HAVING SUM(amountMinor) > 0 ORDER BY SUM(amountMinor) DESC LIMIT 1") Long largestGoalWallet(long goalId);
+    @Insert long insertReservation(Reservation value);
+    @Update void updateReservation(Reservation value);
+
+    @Query("SELECT * FROM wishlist_items ORDER BY position, id") LiveData<List<WishlistItem>> observeWishlist();
+    @Query("SELECT * FROM wishlist_items ORDER BY position, id") List<WishlistItem> getWishlist();
+    @Query("SELECT * FROM wishlist_items WHERE id = :id") WishlistItem getWishlistItem(long id);
+    @Insert long insertWishlistItem(WishlistItem value);
+    @Update void updateWishlistItem(WishlistItem value);
+
+    @Query("SELECT * FROM annual_plans ORDER BY year DESC") LiveData<List<AnnualPlan>> observeAnnualPlans();
+    @Query("SELECT * FROM annual_plans ORDER BY year DESC") List<AnnualPlan> getAnnualPlans();
+    @Query("SELECT * FROM annual_plans WHERE year = :year LIMIT 1") AnnualPlan getAnnualPlan(int year);
+    @Insert long insertAnnualPlan(AnnualPlan value);
+    @Update void updateAnnualPlan(AnnualPlan value);
 }

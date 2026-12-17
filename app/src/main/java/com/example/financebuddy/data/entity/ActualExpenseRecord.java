@@ -18,4 +18,6 @@ public class ActualExpenseRecord {
     @NonNull public String customOutcome = "";
     public boolean alternativeTransport;
     public int version;
+    /** v9: the wallet it was actually paid from (null = the default wallet). */
+    public Long accountId;
 }

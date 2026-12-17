@@ -1,6 +1,7 @@
 package com.example.financebuddy.data.entity;
 
 import androidx.annotation.NonNull;
+import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.ForeignKey;
 import androidx.room.Index;
@@ -23,5 +24,13 @@ public class SavingsGoal {
     public int priority;
     public long monthlyContributionMinor;
     @NonNull public String status = "ACTIVE";
+    /** v9. Status: NOT_STARTED, ACTIVE, PAUSED or COMPLETED, set by the user (reaching the target only offers "completed"). */
+    @NonNull @ColumnInfo(defaultValue = "") public String description = "";
+    @NonNull @ColumnInfo(defaultValue = "") public String notes = "";
+    /** The user's ranking: 0 is the top goal. */
+    @ColumnInfo(defaultValue = "0") public int position;
+    public Long planId;
+    /** The savings wallet this goal's money is usually kept in. */
+    public Long fundAccountId;
 }
 

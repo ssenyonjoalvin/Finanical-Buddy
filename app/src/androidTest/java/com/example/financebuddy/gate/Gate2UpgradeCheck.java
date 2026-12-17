@@ -78,12 +78,13 @@ public class Gate2UpgradeCheck {
         for (IncomeSource s : r.dao.getIncomeSources()) sources.add(s.name + "/" + s.currency);
         assertEquals(new TreeSet<>(Arrays.asList("Salary/UGX", "Side gig/UGX", "Freelance/USD")), sources);
 
-        Map<Long, Long> balances = WalletMath.balances(r.dao.getAccounts(), r.dao.getIncome(), r.dao.getTransactions(), r.dao.getDebtPayments(), r.dao.getContributions(), r.dao.getTransfers());
-        long ugx = 0, usd = 0;
-        for (Account a : r.dao.getAccounts()) if (a.currency.equals("UGX")) ugx += balances.get(a.id); else usd += balances.get(a.id);
+        Map<Long, Long> balances = WalletMath.balances(r.dao.getAccounts(), r.dao.getIncome(), r.dao.getTransactions(), r.dao.getDebtPayments(), r.dao.getTransfers());
+        long ugx = 0, usd = 0, savingsWallet = 0;   // v9: net savings now sit in the "Savings (before update)" wallet
+        for (Account a : r.dao.getAccounts()) if (Account.SAVINGS.equals(a.type)) savingsWallet += balances.get(a.id); else if (a.currency.equals("UGX")) ugx += balances.get(a.id); else usd += balances.get(a.id);
+        assertEquals(250_000, savingsWallet);
         assertEquals(1_700_000 - 68_500 - 200_000 - 250_000, ugx);   // income − expenses − debt repayment − net savings
         assertEquals(50_000 - 2_500, usd);
         for (ScenarioItem i : r.scenarios().dao.items()) assertEquals(32, i.itemKey.length());
-        assertTrue(r.dao.getTransfers().isEmpty());
+        for (Transfer t : r.dao.getTransfers()) assertTrue(t.clientReference.startsWith("v9-contribution-"));   // only the moved savings
     }
 }

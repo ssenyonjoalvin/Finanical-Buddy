@@ -80,7 +80,7 @@ public final class OverviewCalculator {
         boolean hasWallets = false;
         for (Account a : data.accounts) if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency)) hasWallets = true;
         long walletCash = hasWallets ? com.example.financebuddy.data.CashFlowInputs.liquid(data.accounts,
-                com.example.financebuddy.data.WalletMath.balances(data.accounts, data.income, data.transactions, data.payments, data.contributions, data.transfers), currency) : 0;
+                com.example.financebuddy.data.WalletMath.balances(data.accounts, data.income, data.transactions, data.payments, data.transfers), currency) : 0;
 
         OverviewState.SafeToSpend safe = null;
         boolean thisMonthToDate = start.equals(today.withDayOfMonth(1)) && end.equals(today);
@@ -89,10 +89,17 @@ public final class OverviewCalculator {
             safe = new OverviewState.SafeToSpend(available, billsStillDue(data, currency, today), reservesLeft(data, currency, today), daysLeft);
         }
 
-        return new OverviewState(currency, start, end, income, expenses, savingsFlow, debtFlow, available, uncategorized, saved, debt,
+        OverviewState result = new OverviewState(currency, start, end, income, expenses, savingsFlow, debtFlow, available, uncategorized, saved, debt,
                 priorStart, priorEnd, priorExpenses, categories, alerts, active, recent, topGoals, hasWallets, walletCash, safe,
                 Arrays.asList(chart(data, currency, today, WEEK), chart(data, currency, today, MONTH), chart(data, currency, today, YEAR)),
                 topCategories(categories, uncategorized, expenses), others(categories, uncategorized, expenses), share(others(categories, uncategorized, expenses), expenses));
+        if (hasWallets) {   // v9: money reserved inside liquid wallets is not free to use
+            Map<Long, Long> reserved = com.example.financebuddy.data.WalletMath.reserved(data.reservations);
+            for (Account a : data.accounts)
+                if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency))
+                    result.reservedCash = Math.addExact(result.reservedCash, Math.max(0, reserved.getOrDefault(a.id, 0L)));
+        }
+        return result;
     }
 
     /**

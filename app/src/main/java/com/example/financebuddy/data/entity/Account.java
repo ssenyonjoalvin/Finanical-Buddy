@@ -10,7 +10,8 @@ import androidx.room.PrimaryKey;
 @Entity(tableName = "accounts",
         indices = {@Index(value = "clientReference", unique = true), @Index(value = {"name", "currency"}, unique = true)})
 public class Account {
-    public static final String CASH = "CASH", MOBILE_MONEY = "MOBILE_MONEY", BANK = "BANK", SACCO = "SACCO", OTHER = "OTHER";
+    public static final String CASH = "CASH", MOBILE_MONEY = "MOBILE_MONEY", BANK = "BANK", SACCO = "SACCO", OTHER = "OTHER",
+            /** v9: a savings fund; does not count as free money by default. */ SAVINGS = "SAVINGS";
     @PrimaryKey(autoGenerate = true) public long id;
     @NonNull public String clientReference = java.util.UUID.randomUUID().toString();
     @NonNull public String name = "";

@@ -1,6 +1,7 @@
 package com.example.financebuddy.data.entity;
 
 import androidx.annotation.NonNull;
+import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.ForeignKey;
 import androidx.room.Index;
@@ -25,5 +26,11 @@ public class Debt {
     @NonNull public String frequency = "MONTHLY";
     public int priority;
     @NonNull public String status = "ACTIVE";
+    /** v9: full-settlement debts. Deadline, minimum payment and frequency are optional; COMPLETED only after the user confirms. */
+    @NonNull @ColumnInfo(defaultValue = "") public String description = "";
+    @NonNull @ColumnInfo(defaultValue = "") public String borrowedDate = "";
+    /** Repayment order: 0 is cleared first. */
+    @ColumnInfo(defaultValue = "0") public int position;
+    public Long completedAt;
 }
 

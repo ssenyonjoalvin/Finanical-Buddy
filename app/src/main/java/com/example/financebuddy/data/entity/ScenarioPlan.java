@@ -28,4 +28,9 @@ public class ScenarioPlan {
     @ColumnInfo(defaultValue = "0") public long bufferMinor;
     public boolean archived;
     public long updatedAt = System.currentTimeMillis();
+    /** v9: WHAT_IF (estimates for comparing) or ROUTINE (a daily routine template). */
+    public static final String WHAT_IF = "WHAT_IF", ROUTINE = "ROUTINE";
+    @NonNull @ColumnInfo(defaultValue = "WHAT_IF") public String planType = WHAT_IF;
+    /** v9: days a routine applies to, bit 0 = Monday ... bit 6 = Sunday; 0 = any day. */
+    @ColumnInfo(defaultValue = "0") public int days;
 }
