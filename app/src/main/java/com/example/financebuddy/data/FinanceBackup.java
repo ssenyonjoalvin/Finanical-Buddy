@@ -1,6 +1,7 @@
 package com.example.financebuddy.data;
 
 import com.example.financebuddy.data.entity.*;
+import com.example.financebuddy.domain.BudgetPeriods;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.lang.reflect.Field;
@@ -11,7 +12,7 @@ import java.util.*;
 final class FinanceBackup {
     private FinanceBackup() {}
     /** Format written by this version. Bump it in the same release as any schema (column) change. */
-    static final int CURRENT_FORMAT = 6;
+    static final int CURRENT_FORMAT = 7;
     /** Restore reads the whole file into memory, so export refuses anything restore could not read back. */
     static final int MAX_BACKUP_CHARS = 20 * 1024 * 1024;
     /**
@@ -33,6 +34,7 @@ final class FinanceBackup {
         for (String field : new String[]{"ScenarioPlan.kind", "ScenarioPlan.baseScenarioId", "ScenarioPlan.bufferMinor", "Budget.sourceScenarioId",
                 "Budget.sourceRevisionId", "Budget.sourceCase", "DebtPayment.principalMinor", "DebtPayment.interestMinor"})
             FIELD_INTRODUCED_IN.put(field, 6);
+        FIELD_INTRODUCED_IN.put("Budget.repeats", 7);   // schema v7: rolling budget periods
     }
 
     static String exportData(FinanceDatabase database) {
@@ -71,6 +73,8 @@ final class FinanceBackup {
                 root.put("ScenarioDeltas", encode(database.scenarioDao().deltas()));
                 root.put("DebtTerms", encode(dao.getDebtTerms()));
                 root.put("DebtInstallments", encode(dao.getInstallments()));
+                root.put("BudgetPeriods", encode(dao.getPeriods()));
+                root.put("BudgetPeriodCategories", encode(dao.getPeriodCategories()));
                 output[0] = root.toString(); // compact: indentation added ~30 % to the file size
             } catch (Exception error) { throw new IllegalArgumentException("Unable to create backup", error); }
         });
@@ -115,6 +119,8 @@ final class FinanceBackup {
             List<ScenarioDelta> scenarioDeltas = decode(version < 6 ? new JSONArray() : root.getJSONArray("ScenarioDeltas"), ScenarioDelta.class, version);
             List<DebtTerms> debtTerms = decode(version < 6 ? new JSONArray() : root.getJSONArray("DebtTerms"), DebtTerms.class, version);
             List<DebtInstallment> installments = decode(version < 6 ? new JSONArray() : root.getJSONArray("DebtInstallments"), DebtInstallment.class, version);
+            List<BudgetPeriod> periods = decode(version < 7 ? new JSONArray() : root.getJSONArray("BudgetPeriods"), BudgetPeriod.class, version);
+            List<BudgetPeriodCategory> periodCategories = decode(version < 7 ? new JSONArray() : root.getJSONArray("BudgetPeriodCategories"), BudgetPeriodCategory.class, version);
             Map<Long, Account> accountMap = new HashMap<>();
             Set<String> accountNames = new HashSet<>();
             for (Account account : accounts) {
@@ -235,6 +241,24 @@ final class FinanceBackup {
                 if (category.allocationPercentBasisPoints < 0 || category.allocationPercentBasisPoints > 10000)
                     throw new IllegalArgumentException("Invalid category percentage");
             }
+            Map<Long, BudgetPeriod> periodMap = new HashMap<>();
+            Set<String> periodStarts = new HashSet<>();
+            for (BudgetPeriod period : periods) {
+                Budget budget = budgetMap.get(period.budgetId);
+                if (budget == null || !budget.repeats || !periodStarts.add(period.budgetId + "|" + period.periodStart)) throw new IllegalArgumentException("Budget period has no repeating budget");
+                requireChoice(period.status, BudgetPeriod.OPEN, BudgetPeriod.CLOSED);
+                FinanceRepository.validateDate(period.periodStart); FinanceRepository.validateDate(period.periodEnd);
+                BudgetPeriods.Period expected = BudgetPeriodPlans.periodAt(budget, java.time.LocalDate.parse(period.periodStart));
+                if (expected == null || !expected.start.toString().equals(period.periodStart) || !expected.end.toString().equals(period.periodEnd)
+                        || period.incomeMinor < 0 || period.savingsAllocationMinor < 0 || period.debtAllocationMinor < 0) throw new IllegalArgumentException("Invalid budget period");
+                periodMap.put(period.id, period);
+            }
+            Set<String> periodCategoryKeys = new HashSet<>();
+            for (BudgetPeriodCategory c : periodCategories) {
+                BudgetPeriod period = periodMap.get(c.periodId); BudgetCategory category = categoryMap.get(c.categoryId);
+                if (period == null || category == null || category.budgetId != period.budgetId || c.limitMinor < 0 || !periodCategoryKeys.add(c.periodId + "|" + c.categoryId))
+                    throw new IllegalArgumentException("Invalid budget period limit");
+            }
             Map<Long, Debt> debtMap = new HashMap<>();
             for (Debt debt : debts) {
                 if (debt.outstandingMinor > debt.originalMinor || debt.interestRateBasisPoints < 0)
@@ -351,7 +375,7 @@ final class FinanceBackup {
             database.runInTransaction(() -> {
                 FinanceDao dao = database.dao();
                 androidx.sqlite.db.SupportSQLiteDatabase sql = database.getOpenHelper().getWritableDatabase();
-                for (String table : new String[]{"audit_log", "transfers", "mobile_money_fee_bands"}) sql.execSQL("DELETE FROM " + table);
+                for (String table : new String[]{"audit_log", "transfers", "mobile_money_fee_bands", "budget_period_categories", "budget_periods"}) sql.execSQL("DELETE FROM " + table);
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM expense_adjustment_history");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM actual_expense_records");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM daily_scenario_items");
@@ -387,6 +411,8 @@ final class FinanceBackup {
                 for (ScenarioDelta item : scenarioDeltas) database.scenarioDao().insertDelta(item);
                 for (Budget item : budgets) dao.insertBudget(item);
                 for (BudgetCategory item : categories) dao.insertCategory(item);
+                for (BudgetPeriod item : periods) dao.insertPeriod(item);
+                dao.insertPeriodCategories(periodCategories);
                 for (Income item : income) dao.insertIncome(item);
                 for (Debt item : debts) dao.insertDebt(item);
                 for (DebtTerms item : debtTerms) dao.insertDebtTerms(item);

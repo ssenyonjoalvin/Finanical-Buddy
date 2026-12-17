@@ -17,7 +17,7 @@ public final class BudgetLinks {
         Budget chosen = null;
         for (Budget b : budgets) {
             if (b.sourceScenarioId == null || b.sourceScenarioId != planId || !"ACTIVE".equals(b.status) || !b.currency.equals(currency)) continue;
-            if (date.compareTo(b.startDate) < 0 || date.compareTo(b.endDate) > 0) continue;
+            if (!BudgetPeriodPlans.covers(b, date)) continue;
             if (chosen == null || b.id > chosen.id) chosen = b;
         }
         if (chosen == null) return null;

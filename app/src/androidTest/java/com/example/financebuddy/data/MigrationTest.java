@@ -89,7 +89,7 @@ public class MigrationTest {
 
     // ---- v5: wallets, income sources, void, audit ----------------------------------------------------
     private static final androidx.room.migration.Migration[] ALL = {FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3,
-            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6};
+            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7};
 
     @Test public void migrate4To5CreatesWalletsAndKeepsEveryTotal() throws Exception {
         try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
@@ -229,6 +229,32 @@ public class MigrationTest {
         assertEquals("POSTED", text(db, "SELECT status FROM income WHERE id = 1"));
         assertEquals(0, count(db, "transfers"));
         assertEquals(0, count(db, "audit_log"));
+    }
+
+    // ---- v7: rolling budget periods -------------------------------------------------------------------
+
+    @Test public void migrate6To7KeepsEveryBudgetOneOff() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 2)) { seedVersion1(db); seedVersion2(db); }
+        helper.runMigrationsAndValidate(DB, 6, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6).close();
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 7, true, SchemaV7.MIGRATION_6_7)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            assertPlanAndLoanBackfill(db);
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM budgets WHERE repeats <> 0"));
+            assertEquals(0, count(db, "budget_periods"));
+            assertEquals(0, count(db, "budget_period_categories"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate1To7() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) { seedVersion1(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 7, true, ALL)) {
+            assertVersion1DataIntact(db);
+            assertWalletBackfill(db);
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM budgets WHERE repeats <> 0"));
+            assertForeignKeysValid(db);
+        }
     }
 
     /** The real app database (Room's identity hash and DAO queries) opens on a migrated file. */

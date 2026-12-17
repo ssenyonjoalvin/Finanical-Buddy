@@ -108,7 +108,7 @@ public class ScenarioIncomeRepositoryTest {
         finance.recordDebtPayment(debtId, 100_000, "2026-12-10", "");
 
         String backup = finance.exportBackup();
-        assertEquals(6, new JSONObject(backup).getInt("formatVersion"));
+        assertEquals(FinanceBackup.CURRENT_FORMAT, new JSONObject(backup).getInt("formatVersion"));
         finance.restoreBackup(backup);
         assertEquals(backup.replaceAll("\"exportedAt\":\\d+", ""), finance.exportBackup().replaceAll("\"exportedAt\":\\d+", ""));
         assertEquals(1, plans.dao.incomes(plan.id).size());
