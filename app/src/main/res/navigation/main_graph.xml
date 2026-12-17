@@ -35,4 +35,7 @@
     <!-- S8: one day's checklist (Shell.dailyId). -->
     <fragment android:id="@+id/nav_daily" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Daily checklist">
         <argument android:name="screen" app:argType="integer" android:defaultValue="15" /></fragment>
+    <!-- 4.5: the debt payoff plan, month by month. -->
+    <fragment android:id="@+id/nav_payoff" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Payoff plan">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="16" /></fragment>
 </navigation>

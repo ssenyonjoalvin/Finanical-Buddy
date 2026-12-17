@@ -151,6 +151,7 @@ public final class NewScenarioScreen {
         if (!copyable.isEmpty()) ui.outlinedButton(fromButtons, "Copy a plan", () -> copyPlan(copyable));
         View last = ui.outlinedButton(fromButtons, "My last 30 days", () -> { source = 2; suggestions(); });
         if (fromButtons.getChildCount() > 1) ((LinearLayout.LayoutParams) last.getLayoutParams()).setMarginStart(ui.dp(8));
+        ui.outlinedButton(from, "Life-event preset (rent, school term, boda loan…)", this::preset);
         suggestionsBox = new LinearLayout(activity); suggestionsBox.setOrientation(LinearLayout.VERTICAL); from.addView(suggestionsBox);
         if (source == 2) suggestions();
 
@@ -225,6 +226,21 @@ public final class NewScenarioScreen {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable e) { after.accept(e.toString()); }
         };
+    }
+
+    /** 4.5: a life-event preset fills the rows; every amount stays editable and nothing is saved yet. */
+    private void preset() {
+        String[] names = new String[Presets.LIFE_EVENTS.size()];
+        for (int n = 0; n < names.length; n++) names[n] = Presets.LIFE_EVENTS.get(n).name + " · " + Presets.LIFE_EVENTS.get(n).description;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(activity).setTitle("Start from a preset").setItems(names, (d, which) -> {
+            Presets.LifeEvent e = Presets.LIFE_EVENTS.get(which);
+            draft.rows.removeIf(QuickPlan.Row::blank);
+            draft.rows.addAll(e.rows(draft.currency));
+            if (draft.name.trim().isEmpty()) draft.name = e.name;
+            draft.weekdays = e.weekdays;
+            LinearLayout column = content; content = null; show(column);   // redraw from the draft
+            if (!"UGX".equals(draft.currency)) android.widget.Toast.makeText(activity, "Preset amounts are in UGX, so enter your own " + draft.currency + " amounts.", android.widget.Toast.LENGTH_LONG).show();
+        }).show();
     }
 
     private void copyPlan(List<ScenarioPlan> plans) {
