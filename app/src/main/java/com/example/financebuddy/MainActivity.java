@@ -84,7 +84,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(app.screen==11)app.newScenario.addRow();else if(app.screen==0||app.screen==2)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
-        app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10) render(); });
+        app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10 || app.screen == 12 || app.screen == 13) render(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });
         ScheduledFinanceWorker.ensureScheduled(this);
@@ -98,6 +98,10 @@ public class MainActivity extends AppCompatActivity {
     public void selectTab(int destination) { app.binding.navigation.setSelectedItemId(destination); }
     /** S3: one scenario on its own screen. */
     public void openScenario(long id) { app.scenarioId = id; open(R.id.nav_scenario); }
+    /** S5: compare plans side by side. */
+    public void openCompare() { open(R.id.nav_compare); }
+    /** S6: saved versions of one plan. */
+    public void openHistory(long id) { app.scenarioId = id; open(R.id.nav_history); }
     /** S2: a new, empty scenario form. */
     public void newScenario() { app.newScenario.reset(app.currency); open(R.id.nav_scenario_new); }
     /** Opens a screen; Back returns to the one before. */
@@ -148,7 +152,7 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 11) { app.newScenario.show(content); return; }   // a form: never cleared by data changes while typing
         content.removeAllViews();
         try{switch (app.screen) { case 1: plan(content); break; case 2: app.activityScreen.transactions(); break; case 3: goalsAndDebts(content); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */

@@ -95,10 +95,13 @@ public final class ScenarioRepository {
      * scenario can never appear. One revision records the whole starting point. Returns the new plan's id.
      */
     public long create(ScenarioPlan p, List<ScenarioItem> items, ScenarioIncome income) {
+        return create(p, items, income == null ? Collections.<ScenarioIncome>emptyList() : Collections.singletonList(income));
+    }
+    public long create(ScenarioPlan p, List<ScenarioItem> items, List<ScenarioIncome> incomes) {
         if (p.id != 0) throw new IllegalArgumentException("Use savePlan to change an existing scenario");
         validatePlan(p);
         for (ScenarioItem i : items) validateItem(i);
-        if (income != null) { income.name = income.name.trim(); validateIncome(income); }
+        for (ScenarioIncome income : incomes) { income.name = income.name.trim(); validateIncome(income); }
         final long[] id = new long[1];
         db.runInTransaction(() -> {
             p.updatedAt = System.currentTimeMillis();
@@ -109,7 +112,10 @@ public final class ScenarioRepository {
                 i.id = 0; i.scenarioId = p.id; i.position = n; i.removed = false;
                 i.id = dao.insertItem(i);
             }
-            if (income != null) { income.id = 0; income.scenarioId = p.id; income.position = 0; income.id = dao.insertIncome(income); }
+            for (int n = 0; n < incomes.size(); n++) {
+                ScenarioIncome income = incomes.get(n);
+                income.id = 0; income.scenarioId = p.id; income.position = n; income.id = dao.insertIncome(income);
+            }
             snapshot(p.id); id[0] = p.id;
         });
         return id[0];
@@ -437,6 +443,59 @@ public final class ScenarioRepository {
             ScenarioRevision revision = new ScenarioRevision(); revision.scenarioId = id; revision.snapshot = root.toString();
             dao.insertRevision(revision);
         } catch (Exception error) { throw new IllegalArgumentException("Unable to preserve estimate history", error); }
+    }
+    /** A saved revision read back: the plan as it was, its items, income lines and (for a what-if) its changes. */
+    public static final class Version {
+        public final ScenarioPlan plan;
+        public final List<ScenarioItem> items = new ArrayList<>();
+        public final List<ScenarioIncome> incomes = new ArrayList<>();
+        public final List<WhatIf.Delta> deltas = new ArrayList<>();
+        Version(ScenarioPlan plan) { this.plan = plan; }
+    }
+    /** Reads a revision snapshot (written by snapshot()). Fields missing from older snapshots keep their defaults. */
+    public static Version version(String snapshot) {
+        try {
+            JSONObject root = new JSONObject(snapshot);
+            Version v = new Version(decode(root.getJSONObject("plan"), new ScenarioPlan()));
+            JSONArray items = root.optJSONArray("items");
+            if (items != null) for (int n = 0; n < items.length(); n++) v.items.add(decode(items.getJSONObject(n), new ScenarioItem()));
+            JSONArray incomes = root.optJSONArray("incomes");
+            if (incomes != null) for (int n = 0; n < incomes.length(); n++) v.incomes.add(decode(incomes.getJSONObject(n), new ScenarioIncome()));
+            JSONArray deltas = root.optJSONArray("deltas");
+            if (deltas != null) for (int n = 0; n < deltas.length(); n++) v.deltas.add(toDelta(decode(deltas.getJSONObject(n), new ScenarioDelta())));
+            return v;
+        } catch (Exception error) { throw new IllegalArgumentException("This saved version cannot be read", error); }
+    }
+    private static <T> T decode(JSONObject json, T into) throws Exception {
+        for (Field field : into.getClass().getFields()) {
+            if (Modifier.isStatic(field.getModifiers()) || Modifier.isFinal(field.getModifiers()) || !json.has(field.getName()) || json.isNull(field.getName())) continue;
+            Class<?> t = field.getType();
+            String name = field.getName();
+            if (t == long.class || t == Long.class) field.set(into, json.getLong(name));
+            else if (t == int.class || t == Integer.class) field.set(into, json.getInt(name));
+            else if (t == boolean.class || t == Boolean.class) field.set(into, json.getBoolean(name));
+            else if (t == String.class) field.set(into, json.getString(name));
+        }
+        return into;
+    }
+    /**
+     * Brings back an old version without touching the plan: a base or standalone version becomes a new plan
+     * (its own items and income); a what-if version becomes a new what-if of the same base. Returns the new id.
+     */
+    public long restoreAsNew(long revisionId, String name) {
+        ScenarioRevision revision = dao.revision(revisionId);
+        if (revision == null) throw new IllegalArgumentException("Saved version no longer exists");
+        Version v = version(revision.snapshot);
+        if (ScenarioPlan.VARIANT.equals(v.plan.kind)) {
+            if (v.plan.baseScenarioId == null || dao.plan(v.plan.baseScenarioId) == null) throw new IllegalArgumentException("The base plan of this what-if no longer exists");
+            long base = v.plan.baseScenarioId;
+            return saveAsVariant(base, name, v.deltas, dao.latestRevision(base));
+        }
+        ScenarioPlan p = v.plan;
+        p.id = 0; p.name = name; p.kind = ScenarioPlan.STANDALONE; p.baseScenarioId = null; p.archived = false;
+        for (ScenarioItem i : v.items) i.itemKey = java.util.UUID.randomUUID().toString();
+        for (ScenarioIncome i : v.incomes) i.incomeKey = java.util.UUID.randomUUID().toString();
+        return create(p, v.items, v.incomes);
     }
     private JSONObject encode(Object value) throws Exception {
         JSONObject json = new JSONObject();

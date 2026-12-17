@@ -216,4 +216,21 @@ public class ScenarioScreenDeviceTest {
         }
     }
     private static org.hamcrest.Matcher<String> startsWithText(String prefix) { return org.hamcrest.Matchers.startsWith(prefix); }
+
+    @Test public void historyScreenRestoresAnOldVersionAsANewPlan() throws Exception {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openPage();
+            onView(withText("Estimate history")).perform(scrollTo(), click());
+            onView(withText("Version 7 · current")).check(matches(isDisplayed()));   // plan + 6 items = 7 versions
+            onView(withText("Version 1")).perform(scrollTo());
+            onView(allOf(withText("Restore as new plan"), hasSibling(withText("View")), withParent(withParent(hasDescendant(withText("Version 6"))))))   // the button's own card
+                    .perform(scrollTo(), click());
+            onView(withText("Review / save")).perform(click());
+            shown("Expense items (5)");                                     // version 6 had five items
+            int plans = 0; for (ScenarioPlan p : scenarios.dao.plans()) plans++;
+            org.junit.Assert.assertEquals(2, plans);
+            org.junit.Assert.assertEquals(6, scenarios.dao.activeItems(planId).size());   // the original keeps all six
+        }
+    }
 }

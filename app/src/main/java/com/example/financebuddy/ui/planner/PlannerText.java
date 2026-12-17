@@ -91,6 +91,19 @@ public final class PlannerText {
         return w.start.equals(w.end) ? w.start.toString() : w.start + " – " + w.end;
     }
 
+    /**
+     * One history line: how a saved version differs from the one before it, e.g.
+     * "Realistic +12,000 a month · 1 item added". {@code format} turns an absolute amount into text.
+     */
+    public static String versionChange(long totalBefore, long totalAfter, int itemsBefore, int itemsAfter, java.util.function.LongFunction<String> format) {
+        List<String> parts = new ArrayList<>();
+        long d = totalAfter - totalBefore;
+        if (d != 0) parts.add("Realistic " + signed(d, format.apply(Math.abs(d))) + " a month");
+        int i = itemsAfter - itemsBefore;
+        if (i != 0) parts.add(Math.abs(i) + (Math.abs(i) == 1 ? " item " : " items ") + (i > 0 ? "added" : "removed"));
+        return parts.isEmpty() ? "Same totals (names, order or schedule changed)" : String.join(" · ", parts);
+    }
+
     /** "+86,000" / "−132,000" / "±0" from an already formatted absolute amount. */
     public static String signed(long delta, String absoluteFormatted) {
         return delta > 0 ? "+" + absoluteFormatted : delta < 0 ? "−" + absoluteFormatted : "±0";

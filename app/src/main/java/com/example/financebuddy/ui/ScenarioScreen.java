@@ -449,60 +449,92 @@ public final class ScenarioScreen {
     }
     // ---- Comparison (stage 3.4, spec §6) ----------------------------------------------------------------
     private static final String[] COMPARE_WINDOWS = {"This week", "This month", "This year", "Next 12 months"};
+    // ---- S5: compare, a screen of its own (screen 12) -----------------------------------------------
     private List<Long> compareIds = new ArrayList<>();
-    private int compareWindow = 1, compareCase = 1, compareReference = 0;
-    private androidx.appcompat.app.AlertDialog compareDialog;
-    private void compare() {
+    private String compareCurrency;
+    private int compareWindow = 1, compareCase = 1;
+    private long compareReferenceId;
+    private LinearLayout compareRoot;
+    private static final String[] COMPARE_TABS = {"Week", "Month", "Year", "12 months"};
+    private void compare() { ((com.example.financebuddy.MainActivity) activity).openCompare(); }
+    private void redrawCompare() { if (compareRoot != null && compareRoot.isAttachedToWindow()) comparePage(compareRoot); }
+    /** Two to four plans in one currency, over the same dates, with differences measured against one of them. */
+    public void comparePage(LinearLayout into) {
+        compareRoot = into; into.removeAllViews();
+        TextView title = ui.text(into, "Compare plans", 26, 8, true, 0);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         List<ScenarioPlan> open = new ArrayList<>(); for (ScenarioPlan p : model.plans) if (!p.archived) open.add(p);
-        Set<String> currencies = new TreeSet<>(); for (ScenarioPlan p : open) currencies.add(p.currency);
-        if (open.size() < 2) { info("Compare plans", "Create at least two plans or save a what-if first."); return; }
-        if (currencies.size() == 1) { pickPlans(open, currencies.iterator().next()); return; }
-        String[] names = currencies.toArray(new String[0]);
-        new MaterialAlertDialogBuilder(activity).setTitle("Compare plans in which currency?").setItems(names, (d, w) -> pickPlans(open, names[w])).show();
-    }
-    private void pickPlans(List<ScenarioPlan> open, String currency) {
-        List<ScenarioPlan> candidates = new ArrayList<>(); for (ScenarioPlan p : open) if (p.currency.equals(currency)) candidates.add(p);
-        int hidden = open.size() - candidates.size();
-        if (candidates.size() < 2) { info("Compare plans", "Only one " + currency + " plan. Plans in different currencies are never compared directly."); return; }
-        String[] labels = new String[candidates.size()]; boolean[] checked = new boolean[candidates.size()];
-        for (int n = 0; n < labels.length; n++) {
-            ScenarioPlan p = candidates.get(n); ScenarioPlan base = planById(p.baseScenarioId);
-            labels[n] = p.name + (ScenarioPlan.VARIANT.equals(p.kind) && base != null ? " (what-if of " + base.name + ")" : "");
-            checked[n] = n < 2;
+        Map<String, Integer> perCurrency = new TreeMap<>(); for (ScenarioPlan p : open) perCurrency.merge(p.currency, 1, Integer::sum);
+        if (open.size() < 2) { text(into, "Create at least two plans or save a what-if to compare them.", 15); return; }
+        if (compareCurrency == null || !perCurrency.containsKey(compareCurrency)) {
+            compareCurrency = perCurrency.keySet().iterator().next();
+            for (Map.Entry<String, Integer> e : perCurrency.entrySet()) if (e.getValue() >= 2) { compareCurrency = e.getKey(); break; }
         }
-        new MaterialAlertDialogBuilder(activity).setTitle("Choose 2–4 " + currency + " plans" + (hidden > 0 ? " · " + hidden + " in other currencies hidden" : ""))
-                .setMultiChoiceItems(labels, checked, (d, w, on) -> checked[w] = on)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Compare", (d, w) -> {
-                    compareIds = new ArrayList<>(); for (int n = 0; n < checked.length; n++) if (checked[n]) compareIds.add(candidates.get(n).id);
-                    if (compareIds.size() < 2 || compareIds.size() > 4) { info("Compare plans", "Choose 2 to 4 plans."); return; }
-                    compareReference = 0;   // measure against the first real plan, not a what-if, when there is one
-                    for (int n = 0; n < compareIds.size(); n++) { ScenarioPlan p = planById(compareIds.get(n)); if (p != null && !ScenarioPlan.VARIANT.equals(p.kind)) { compareReference = n; break; } }
-                    renderComparison(hidden);
-                }).show();
-    }
-    private void renderComparison(int hidden) {
-        if (compareDialog != null) compareDialog.dismiss();
-        LinearLayout body = column();
-        List<String> names = new ArrayList<>(); List<WhatIf.Plan> plans = new ArrayList<>();
-        for (Long id : compareIds) { ScenarioPlan p = planById(id); if (p == null) continue; names.add(p.name); plans.add(resolved(p).plan); }
-        if (plans.size() < 2) { info("Compare plans", "A chosen plan no longer exists."); return; }
-        compareReference = Math.min(compareReference, plans.size() - 1);
+        if (perCurrency.size() > 1) {
+            List<String> codes = new ArrayList<>(perCurrency.keySet());
+            if (codes.size() > 4) codes = codes.subList(0, 4);
+            final List<String> shown = codes;
+            new com.example.financebuddy.ui.common.HomeWidgets(ui).segmented(into, shown.toArray(new String[0]), Math.max(0, shown.indexOf(compareCurrency)), i -> {
+                compareCurrency = shown.get(i); compareIds.clear(); redrawCompare();
+            });
+            ui.text(into, "Plans in other currencies are hidden: amounts are never converted or combined.", 13, 4, false, ui.muted());
+        }
+        List<ScenarioPlan> candidates = new ArrayList<>(); for (ScenarioPlan p : open) if (p.currency.equals(compareCurrency)) candidates.add(p);
+        if (candidates.size() < 2) { text(into, "Only one " + compareCurrency + " plan. Create another or save a what-if.", 15); return; }
+        Set<Long> ids = new HashSet<>(); for (ScenarioPlan p : candidates) ids.add(p.id);
+        compareIds.removeIf(id -> !ids.contains(id));
+        if (compareIds.size() < 2) {
+            compareIds.clear();
+            for (ScenarioPlan p : candidates) if (!ScenarioPlan.VARIANT.equals(p.kind) && compareIds.size() < 1) compareIds.add(p.id);
+            for (ScenarioPlan p : candidates) if (compareIds.size() < Math.min(3, candidates.size()) && !compareIds.contains(p.id)) compareIds.add(p.id);
+        }
+        ui.text(into, "Plans (choose 2–4)", 14, 8, false, ui.muted());
+        com.google.android.material.chip.ChipGroup chips = new com.google.android.material.chip.ChipGroup(activity); into.addView(chips);
+        for (ScenarioPlan p : candidates) {
+            com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(activity, null, com.google.android.material.R.attr.chipStyle);
+            ScenarioPlan base = planById(p.baseScenarioId);
+            chip.setText((ScenarioPlan.BASE.equals(p.kind) ? "★ " : "") + p.name + (ScenarioPlan.VARIANT.equals(p.kind) && base != null ? " (what-if)" : ""));
+            chip.setCheckable(true); chip.setChecked(compareIds.contains(p.id)); chip.setSaveEnabled(false);
+            chip.setOnClickListener(v -> {
+                boolean on = compareIds.contains(p.id);
+                if (on && compareIds.size() <= 2) { ui.info("Compare plans", "Keep at least two plans."); }
+                else if (!on && compareIds.size() >= 4) { ui.info("Compare plans", "Compare up to four plans at a time."); }
+                else if (on) compareIds.remove(p.id); else compareIds.add(p.id);
+                redrawCompare();
+            });
+            chips.addView(chip);
+        }
+        com.example.financebuddy.ui.common.HomeWidgets w = new com.example.financebuddy.ui.common.HomeWidgets(ui);
+        w.segmented(into, COMPARE_TABS, compareWindow, i -> { compareWindow = i; redrawCompare(); });
+        w.segmented(into, new String[]{"Best", "Realistic", "Worst"}, compareCase, i -> { compareCase = i; redrawCompare(); });
+        List<String> names = new ArrayList<>(); List<WhatIf.Plan> plans = new ArrayList<>(); List<Long> shownIds = new ArrayList<>();
+        for (Long id : compareIds) {
+            ScenarioPlan p = planById(id); if (p == null) continue;
+            try { plans.add(resolved(p).plan); names.add(p.name); shownIds.add(id); } catch (RuntimeException e) { text(into, p.name + " cannot be projected: " + e.getMessage(), 14); }
+        }
+        if (plans.size() < 2) return;
+        int reference = Math.max(0, shownIds.indexOf(compareReferenceId));
+        if (!shownIds.contains(compareReferenceId)) {
+            for (int n = 0; n < shownIds.size(); n++) { ScenarioPlan p = planById(shownIds.get(n)); if (p != null && !ScenarioPlan.VARIANT.equals(p.kind)) { reference = n; break; } }
+            compareReferenceId = shownIds.get(reference);
+        }
+        LinearLayout refRow = new LinearLayout(activity); refRow.setGravity(android.view.Gravity.CENTER_VERTICAL); into.addView(refRow);
+        ui.text(refRow, "Differences against", 14, 4, false, ui.muted());
+        Spinner ref = ui.spinner(refRow, names, names.get(reference));
+        ref.setContentDescription("Differences against");
+        ref.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int i, long id) { if (shownIds.get(i) != compareReferenceId) { compareReferenceId = shownIds.get(i); redrawCompare(); } }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
         FinanceMath.DateRange window = compareWindow == 0 ? Windows.isoWeek(asOf) : compareWindow == 1 ? Windows.calendarMonth(asOf)
                 : compareWindow == 2 ? Windows.calendarYear(asOf) : Windows.next12Months(asOf);
         PlanComparison c;
-        String currency = plans.get(0).currency;
-        try { c = PlanComparison.of(names, plans, window, compareCase, compareReference, new PlanComparison.Cash(liquid(currency), LocalDate.now(), debtsDue(currency, LocalDate.now()))); }
-        catch (RuntimeException error) { info("Compare plans", error.getMessage()); return; }
-        if (hidden > 0) text(body, hidden + " plan" + (hidden == 1 ? "" : "s") + " in other currencies hidden: amounts are never converted or combined.", 13);
-        text(body, COMPARE_WINDOWS[compareWindow] + " · " + window.start + " – " + window.end + " · " + TYPES[compareCase].toLowerCase(Locale.ROOT) + " case · amounts in " + c.currency, 15);
-        LinearLayout controls = new LinearLayout(activity); body.addView(controls);
-        button(controls, "Window", () -> new MaterialAlertDialogBuilder(activity).setItems(COMPARE_WINDOWS, (d, w) -> { compareWindow = w; renderComparison(hidden); }).show());
-        button(controls, "Case", () -> new MaterialAlertDialogBuilder(activity).setItems(TYPES, (d, w) -> { compareCase = w; renderComparison(hidden); }).show());
-        button(controls, "Δ vs", () -> new MaterialAlertDialogBuilder(activity).setItems(names.toArray(new String[0]), (d, w) -> { compareReference = w; renderComparison(hidden); }).show());
-        TableLayout table = table(body);
+        try { c = PlanComparison.of(names, plans, window, compareCase, reference, new PlanComparison.Cash(liquid(compareCurrency), LocalDate.now(), debtsDue(compareCurrency, LocalDate.now()))); }
+        catch (RuntimeException error) { text(into, "Cannot compare: " + error.getMessage(), 15); return; }
+        ui.text(into, window.start + " – " + window.end + " · " + TYPES[compareCase].toLowerCase(Locale.ROOT) + " case · amounts in " + c.currency, 14, 8, false, 0);
+        TableLayout table = table(into);
         String[] header = new String[names.size() + 1]; header[0] = "";
-        for (int n = 0; n < names.size(); n++) header[n + 1] = names.get(n) + (n == compareReference ? " ◆" : "");
+        for (int n = 0; n < names.size(); n++) header[n + 1] = names.get(n) + (n == reference ? " ◆" : "");
         row(table, header);
         for (PlanComparison.Row r : c.rows) {
             String[] cells = new String[names.size() + 1]; cells[0] = r.label;
@@ -510,50 +542,92 @@ public final class ScenarioScreen {
             for (int n = 0; n < names.size(); n++)
                 cells[n + 1] = lowRow ? num(r.values[n], c.currency) + "\non " + c.lowestDates.get(n)
                         : r.kind == PlanComparison.Kind.COUNT ? String.valueOf(r.values[n])
-                        : r.kind == PlanComparison.Kind.DELTA ? (n == compareReference ? "—" : twoLines(PlanComparison.deltaWords(r.values[n], num(Math.abs(r.values[n]), c.currency))))
+                        : r.kind == PlanComparison.Kind.DELTA ? (n == reference ? "—" : twoLines(PlanComparison.deltaWords(r.values[n], num(Math.abs(r.values[n]), c.currency))))
                         : num(r.values[n], c.currency);
             row(table, cells);
         }
-        text(body, "◆ is the plan every difference is measured against. Every column uses the same dates. Lowest balance starts from today's cash, mobile money and current-account balances, including scheduled debt installments.", 13);
-        button(body, "Export comparison (CSV)", () -> ((com.example.financebuddy.MainActivity) activity).exportCsv("FinanceBuddy-comparison-" + c.currency + "-" + window.start + ".csv", c.toCsv()));
-        compareDialog = show("Compare plans", body);
+        text(into, "◆ is the plan every difference is measured against. Every column uses the same dates. Lowest balance starts from today's cash, mobile money and current-account balances, including scheduled debt installments.", 13);
+        button(into, "Export comparison (CSV)", () -> ((com.example.financebuddy.MainActivity) activity).exportCsv("FinanceBuddy-comparison-" + c.currency + "-" + window.start + ".csv", c.toCsv()));
     }
-    private void history(ScenarioPlan p) {
-        LinearLayout body = column(); text(body, "Saved versions · newest first. Each version retains its original schedule, currency, items and estimates.", 14);
+
+    // ---- S6: history, a screen of its own (screen 13) ------------------------------------------------
+    private void history(ScenarioPlan p) { ((com.example.financebuddy.MainActivity) activity).openHistory(p.id); }
+    /** Every saved version, newest first: its realistic month, what changed, and restore as something new. */
+    public void historyPage(LinearLayout into, long id) {
+        into.removeAllViews();
+        ScenarioPlan p = planById(id);
+        if (p == null) { text(into, "This scenario was removed.", 16); return; }
+        TextView title = ui.text(into, "History · " + p.name, 24, 8, true, 0);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         FinanceMath.DateRange month = Windows.calendarMonth(asOf);
-        text(body, "Totals for " + month.start + " – " + month.end + ", recalculated from each saved version.", 14);
-        TableLayout table = table(body); row(table, "Saved version", "Best", "Realistic", "Worst");
-        for (ScenarioRevision revision : model.revisions) if (revision.scenarioId == p.id) {
+        ui.text(into, "Every change is kept. Totals are each version's realistic spending for " + month.start + " – " + month.end
+                + ". Restoring creates something new; " + p.name + " itself is never overwritten.", 14, 4, false, ui.muted());
+        List<ScenarioRevision> revisions = new ArrayList<>();
+        for (ScenarioRevision r : model.revisions) if (r.scenarioId == p.id) revisions.add(r);
+        revisions.sort((x, y) -> Long.compare(x.id, y.id));
+        long[] totals = new long[revisions.size()]; int[] counts = new int[revisions.size()];
+        ScenarioRepository.Version[] versions = new ScenarioRepository.Version[revisions.size()];
+        for (int n = 0; n < revisions.size(); n++) {
             try {
-                JSONObject snapshot = new JSONObject(revision.snapshot), json = snapshot.getJSONObject("plan");
-                ScenarioPlan saved = new ScenarioPlan(); saved.name = json.getString("name"); saved.currency = json.getString("currency"); saved.startDate = json.getString("startDate");
-                saved.weekdays = json.getInt("weekdays"); saved.monthlyDays = json.getInt("monthlyDays"); saved.customDates = json.getString("customDates");
-                String[] dayNames = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
-                List<String> selectedDays = new ArrayList<>(); for (int d = 0; d < 7; d++) if ((saved.weekdays & (1 << d)) != 0) selectedDays.add(dayNames[d]);
-                List<ScenarioItem> savedItems = new ArrayList<>(); StringBuilder descriptions = new StringBuilder(saved.name + "\nFrom " + saved.startDate + " · " + saved.currency + "\nWeekdays: " + String.join(", ", selectedDays) + "\nMonthly day limit: " + (saved.monthlyDays == 0 ? "all selected days" : saved.monthlyDays) + "\nCustom dates: " + saved.customDates + "\n");
-                if (json.optBoolean("hasIncome")) descriptions.append("Expected income: ").append(money(json.getLong("incomeMinor"), saved.currency)).append('\n');
-                JSONArray savedIncomes = snapshot.optJSONArray("incomes");
-                if (savedIncomes != null) for (int n = 0; n < savedIncomes.length(); n++) {
-                    JSONObject line = savedIncomes.getJSONObject(n);
-                    descriptions.append("Income: ").append(line.getString("name")).append(" · ").append(line.getString("frequency")).append(" · ")
-                            .append(money(line.getLong("minMinor"), saved.currency)).append(" – ").append(money(line.getLong("typicalMinor"), saved.currency))
-                            .append(" – ").append(money(line.getLong("maxMinor"), saved.currency)).append('\n');
-                }
-                JSONArray items = snapshot.getJSONArray("items");
-                for (int n = 0; n < items.length(); n++) {
-                    JSONObject item = items.getJSONObject(n); ScenarioItem i = new ScenarioItem();
-                    i.bestMinor = item.getLong("bestMinor"); i.realisticMinor = item.getLong("realisticMinor"); i.worstMinor = item.getLong("worstMinor");
-                    i.frequency = item.getString("frequency"); i.customInterval = item.getInt("customInterval");
-                    i.name = item.getString("name"); i.category = item.getString("category"); savedItems.add(i);
-                    descriptions.append(n + 1).append(". ").append(item.getString("name")).append(" · ").append(item.getString("category")).append("\nBest ").append(money(i.bestMinor, saved.currency)).append(" / realistic ").append(money(i.realisticMinor, saved.currency)).append(" / worst ").append(money(i.worstMinor, saved.currency)).append("\n").append(i.frequency).append(" · custom interval ").append(i.customInterval).append("\n").append(item.getString("notes")).append("\n\n");
-                }
-                long[] totals = ScenarioRepository.project(saved, savedItems, month).totals;
-                String title = "#" + revision.id + " · " + DateFormat.getDateTimeInstance().format(new Date(revision.createdAt));
-                row(table, title, money(totals[0], saved.currency), money(totals[1], saved.currency), money(totals[2], saved.currency));
-                button(body, "View version #" + revision.id, () -> info(title, descriptions.toString()));
-            } catch (Exception error) { text(body, "Version #" + revision.id + " could not be displayed.", 14); }
+                ScenarioRepository.Version v = ScenarioRepository.version(revisions.get(n).snapshot);
+                versions[n] = v;
+                if (ScenarioPlan.VARIANT.equals(v.plan.kind)) {
+                    ScenarioPlan base = planById(v.plan.baseScenarioId);
+                    WhatIf.Result r = WhatIf.apply(resolved(base).plan, v.deltas);
+                    totals[n] = WhatIf.project(r.plan, month).totals[1]; counts[n] = v.deltas.size();
+                } else { totals[n] = ScenarioRepository.project(v.plan, v.items, month).totals[1]; counts[n] = v.items.size(); }
+            } catch (RuntimeException e) { versions[n] = null; }
         }
-        show("Estimate history · " + p.name, body);
+        boolean variant = ScenarioPlan.VARIANT.equals(p.kind);
+        for (int n = revisions.size() - 1; n >= 0; n--) {
+            ScenarioRevision r = revisions.get(n);
+            ScenarioRepository.Version v = versions[n];
+            LinearLayout card = ui.card(into);
+            boolean latest = n == revisions.size() - 1;
+            ui.text(card, "Version " + (n + 1) + (latest ? " · current" : ""), 17, 2, true, 0);
+            ui.text(card, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(r.createdAt)), 13, 2, false, ui.muted());
+            if (v == null) { ui.text(card, "This version cannot be read.", 14, 2, false, 0); continue; }
+            ui.text(card, "Realistic this month: " + money(totals[n], p.currency) + (variant ? " · " + counts[n] + (counts[n] == 1 ? " change" : " changes") : " · " + counts[n] + (counts[n] == 1 ? " item" : " items")), 14, 2, false, 0);
+            if (n > 0 && versions[n - 1] != null)
+                ui.text(card, com.example.financebuddy.ui.planner.PlannerText.versionChange(totals[n - 1], totals[n], counts[n - 1], counts[n], a -> num(a, p.currency))
+                        .replace("item", variant ? "change" : "item"), 14, 2, false, 0);
+            else if (n == 0) ui.text(card, "First saved version", 14, 2, false, 0);
+            LinearLayout actions = new LinearLayout(activity); card.addView(actions);
+            final int number = n + 1;
+            ui.outlinedButton(actions, "View", () -> info("Version " + number, describe(v, p.currency)));
+            if (!latest) {
+                View restore = ui.outlinedButton(actions, variant ? "Restore as new what-if" : "Restore as new plan", () -> {
+                    Form form = new Form();
+                    EditText name = form.field("Name for the restored copy", p.name + " (version " + number + ")", false);
+                    form.show(variant ? "Restore as a new what-if" : "Restore as a new plan", () -> {
+                        String chosen = required(name); long[] created = new long[1];
+                        model.write(() -> created[0] = model.repository.restoreAsNew(r.id, chosen),
+                                () -> ((com.example.financebuddy.MainActivity) activity).openScenario(created[0]));
+                    });
+                });
+                ((LinearLayout.LayoutParams) restore.getLayoutParams()).setMarginStart(dp(8));
+            }
+        }
+    }
+    /** A saved version in words, for "View". */
+    private String describe(ScenarioRepository.Version v, String currency) {
+        StringBuilder out = new StringBuilder();
+        ScenarioPlan saved = v.plan;
+        out.append(saved.name).append("\n").append(com.example.financebuddy.ui.planner.PlannerText.days(saved.weekdays, saved.monthlyDays, saved.customDates))
+                .append(" · from ").append(saved.startDate).append(" · ").append(saved.currency).append("\n\n");
+        for (ScenarioIncome line : v.incomes)
+            out.append("Income: ").append(line.name).append(" · usual ").append(money(line.typicalMinor, currency)).append("\n");
+        int n = 0;
+        for (ScenarioItem i : v.items)
+            out.append(++n).append(". ").append(i.name).append(" · ").append(i.category).append(" · ")
+                    .append(com.example.financebuddy.ui.planner.PlannerText.frequency(i.frequency, i.customInterval)).append("\n   ")
+                    .append(num(i.bestMinor, currency)).append(" / ").append(num(i.realisticMinor, currency)).append(" / ").append(num(i.worstMinor, currency)).append("\n");
+        if (!v.deltas.isEmpty()) {
+            ScenarioPlan base = planById(saved.baseScenarioId);
+            WhatIf.Plan basePlan = base == null ? null : resolved(base).plan;
+            for (WhatIf.Delta d : v.deltas) out.append("• ").append(basePlan == null ? d.type.name() : describe(d, basePlan, currency)).append("\n");
+        }
+        return out.toString();
     }
     // ---- What-if sheet (stage 3.3, interim UI until the Phase 4 redesign) ------------------------------
     private ScenarioPlan planById(Long id) { if (id != null) for (ScenarioPlan p : model.plans) if (p.id == id) return p; return null; }

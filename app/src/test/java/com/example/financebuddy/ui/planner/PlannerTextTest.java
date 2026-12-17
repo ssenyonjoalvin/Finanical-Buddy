@@ -64,4 +64,9 @@ public class PlannerTextTest {
         assertEquals("This week", PlannerText.windowTitle(1, wed, wed));
         assertEquals("2026-12-01 – 2026-12-31", PlannerText.windowTitle(2, wed, wed.plusDays(1)));
     }
+    @Test public void versionChanges() {
+        assertEquals("Realistic +12,000 a month · 1 item added", PlannerText.versionChange(100_000, 112_000, 3, 4, v -> String.format(java.util.Locale.US, "%,d", v)));
+        assertEquals("Realistic −5,000 a month · 2 items removed", PlannerText.versionChange(10_000, 5_000, 4, 2, v -> String.format(java.util.Locale.US, "%,d", v)));
+        assertEquals("Same totals (names, order or schedule changed)", PlannerText.versionChange(1, 1, 2, 2, v -> ""));
+    }
 }

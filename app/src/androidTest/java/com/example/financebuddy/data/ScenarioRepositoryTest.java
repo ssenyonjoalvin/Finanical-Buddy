@@ -81,9 +81,20 @@ public class ScenarioRepositoryTest {
         assertTrue(db.dao().getTransactions().isEmpty());                 // estimates never become spending
         ScenarioPlan bad = new ScenarioPlan(); bad.name = "Bad"; bad.startDate = "2027-01-01";
         ScenarioItem broken = new ScenarioItem(); broken.name = ""; broken.category = "";
-        try { repository.create(bad, java.util.Collections.singletonList(broken), null); fail(); }
+        try { repository.create(bad, java.util.Collections.singletonList(broken), (ScenarioIncome) null); fail(); }
         catch (IllegalArgumentException expected) { }
         assertEquals(plans + 1, repository.dao.plans().size());            // nothing half-saved
+    }
+    @Test public void restoringAnOldVersionMakesANewPlanAndLeavesTheOriginalAlone() {
+        long firstWithItem = repository.dao.latestRevision(plan.id);          // the version with the journey at 14,000
+        item.realisticMinor = 20000; repository.saveItem(item);
+        long id = repository.restoreAsNew(firstWithItem, "Working days (old)");
+        assertNotEquals(plan.id, id);
+        assertEquals(14000, repository.dao.activeItems(id).get(0).realisticMinor);
+        assertNotEquals(item.itemKey, repository.dao.activeItems(id).get(0).itemKey);   // a copy, not the same item
+        assertEquals(20000, repository.dao.activeItems(plan.id).get(0).realisticMinor);  // the original is untouched
+        assertEquals(ScenarioPlan.STANDALONE, repository.dao.plan(id).kind);
+        assertTrue(db.dao().getTransactions().isEmpty());
     }
     @Test public void actualConfirmationIsAtomicIdempotentAndKeepsFrozenEstimate() {
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
