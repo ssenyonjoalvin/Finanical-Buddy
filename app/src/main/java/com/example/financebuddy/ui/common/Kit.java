@@ -30,7 +30,7 @@ public final class Kit {
     /** An icon, its colour and its tile colour. */
     public static final class Icon {
         public final int drawable, color;
-        Icon(int drawable, int color) { this.drawable = drawable; this.color = color; }
+        public Icon(int drawable, int color) { this.drawable = drawable; this.color = color; }
     }
 
     /** Picks an icon from a category, description or source name ("Boda" → transport, "Salary" → income). */
