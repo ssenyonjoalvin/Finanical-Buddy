@@ -118,6 +118,11 @@ public final class PlannerText {
         return "Spent " + spent + " of " + planned + " planned" + (pending == 0 ? " · all done" : " · " + pending + " pending");
     }
 
+    /** 4.5: "Cut Lunch by 2,000 · 23 times → save 46,000". */
+    public static String savingsIdea(String name, String cut, int times, String saving) {
+        return "Cut " + name + " by " + cut + (times == 1 ? "" : " · " + times + " times") + " → save " + saving;
+    }
+
     /** "+86,000" / "−132,000" / "±0" from an already formatted absolute amount. */
     public static String signed(long delta, String absoluteFormatted) {
         return delta > 0 ? "+" + absoluteFormatted : delta < 0 ? "−" + absoluteFormatted : "±0";

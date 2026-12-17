@@ -183,6 +183,7 @@ public final class ScenarioScreen {
         else if (ScenarioPlan.VARIANT.equals(p.kind) && planById(p.baseScenarioId) != null && !p.archived) ui.outlinedButton(actions, "Open what-if", () -> whatIf(planById(plan.baseScenarioId), plan));
         if (!p.archived) ui.outlinedButton(actions, "Daily checklist", () -> daily.start(plan));
         for (int n = 1; n < actions.getChildCount(); n++) ((LinearLayout.LayoutParams) actions.getChildAt(n).getLayoutParams()).setMarginStart(dp(8));
+        savingsIdeas(into, plan, editable);
 
         List<ScenarioItem> items = model.items(p.id);
         LinearLayout head = new LinearLayout(activity); head.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -737,7 +738,33 @@ public final class ScenarioScreen {
      * Opens the what-if sheet over the page. New what-ifs get live editors (each item's realistic amount, stop an
      * item, days per month); a saved variant shows its changes. Nothing is written until Save or Apply.
      */
-    private void whatIf(ScenarioPlan base, ScenarioPlan variant) {
+    /** 4.5: cuts the user's own best case already allows, for one month; "Try it" opens the what-if sheet filled in. */
+    private void savingsIdeas(LinearLayout into, ScenarioPlan plan, boolean editable) {
+        if (ScenarioPlan.VARIANT.equals(plan.kind)) return;
+        try {
+            WhatIf.Plan resolvedPlan = resolved(plan).plan;
+            if (resolvedPlan.items.isEmpty()) return;
+            LocalDate from = asOf.isBefore(resolvedPlan.start) ? resolvedPlan.start : asOf;
+            java.time.YearMonth month = java.time.YearMonth.from(from);
+            List<com.example.financebuddy.domain.SavingsOpportunities.Idea> ideas = com.example.financebuddy.domain.SavingsOpportunities.of(resolvedPlan,
+                    new FinanceMath.DateRange(month.atDay(1), month.atEndOfMonth()), 3);
+            LinearLayout box = ui.card(into);
+            String monthName = month.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) + " " + month.getYear();
+            TextView title = ui.text(box, "Savings ideas · " + monthName, 17, 2, true, 0);
+            androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+            if (ideas.isEmpty()) { ui.text(box, "Give an item a lower best-case amount and the cut it allows shows up here.", 14, 2, false, ui.muted()); return; }
+            for (com.example.financebuddy.domain.SavingsOpportunities.Idea idea : ideas) {
+                ui.text(box, com.example.financebuddy.ui.planner.PlannerText.savingsIdea(idea.name, num(idea.cut(), plan.currency), idea.times, num(idea.saving, plan.currency)), 15, 6, false, 0);
+                ui.text(box, num(idea.from, plan.currency) + " → " + num(idea.to, plan.currency) + " each time (your best case)", 13, 0, false, ui.muted());
+                if (editable) ui.outlinedButton(box, "Try it", () -> whatIf(plan, null, idea.key, idea.to)).setContentDescription("Try " + idea.name + " at " + money(idea.to, plan.currency));
+            }
+            if (ideas.size() > 1) ui.text(box, "Together: " + num(com.example.financebuddy.domain.SavingsOpportunities.total(ideas), plan.currency) + " in " + monthName, 15, 6, true, 0);
+            ui.text(box, "Ideas only: nothing changes until you save or apply it in the what-if sheet.", 12, 4, false, ui.muted());
+        } catch (RuntimeException e) { /* the projection above already shows why */ }
+    }
+    private void whatIf(ScenarioPlan base, ScenarioPlan variant) { whatIf(base, variant, null, 0); }
+    /** {@code prefillKey}: an item whose realistic amount starts at {@code prefillAmount} (from a savings idea). */
+    private void whatIf(ScenarioPlan base, ScenarioPlan variant, String prefillKey, long prefillAmount) {
         if (sheet != null) sheet.dismiss();
         WhatIf.Plan basePlan;
         try { basePlan = resolved(base).plan; } catch (RuntimeException e) { info("What-if unavailable", e.getMessage()); return; }
@@ -769,6 +796,7 @@ public final class ScenarioScreen {
                     scheduleImpact();
                 }));
                 stop.setOnCheckedChangeListener((v, on) -> { draft.setRemoved(item.key, on); amount.setEnabled(!on); scheduleImpact(); });
+                if (item.key.equals(prefillKey)) amount.setText(com.example.financebuddy.ui.common.Money.plain(prefillAmount, cur));
             }
             LinearLayout days = new LinearLayout(activity); days.setGravity(android.view.Gravity.CENTER_VERTICAL); body.addView(days);
             TextView dl = ui.text(days, "Days per month", 15, 2, false, 0); dl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));

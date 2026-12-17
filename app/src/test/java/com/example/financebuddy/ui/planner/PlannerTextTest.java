@@ -78,4 +78,8 @@ public class PlannerTextTest {
         assertEquals("Spent 12,000 of 15,000 planned · 2 pending", PlannerText.daySummary("12,000", "15,000", 2));
         assertEquals("Spent 0 of 0 planned · all done", PlannerText.daySummary("0", "0", 0));
     }
+    @Test public void savingsIdeaWording() {
+        assertEquals("Cut Lunch by 2,000 · 23 times → save 46,000", PlannerText.savingsIdea("Lunch", "2,000", 23, "46,000"));
+        assertEquals("Cut Rent by 50,000 → save 50,000", PlannerText.savingsIdea("Rent", "50,000", 1, "50,000"));
+    }
 }
