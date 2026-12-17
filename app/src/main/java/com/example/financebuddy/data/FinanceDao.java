@@ -61,6 +61,8 @@ public interface FinanceDao {
     @Query("SELECT * FROM ledger_transactions WHERE id = :id") LedgerTransaction getTransaction(long id);
     @Query("SELECT * FROM ledger_transactions WHERE clientReference = :reference LIMIT 1") LedgerTransaction getTransactionByReference(String reference);
     @Insert(onConflict = OnConflictStrategy.ABORT) long insertTransaction(LedgerTransaction value);
+    /** Every statement import key in use, voided records included, so a voided import is not brought back (v8). */
+    @Query("SELECT importKey FROM ledger_transactions WHERE importKey IS NOT NULL UNION ALL SELECT importKey FROM income WHERE importKey IS NOT NULL") List<String> importKeys();
     @Update void updateTransaction(LedgerTransaction value);
 
     @Query("SELECT * FROM debts ORDER BY id DESC") LiveData<List<Debt>> observeDebts();

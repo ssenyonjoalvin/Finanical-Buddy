@@ -327,4 +327,13 @@ public final class StatementImport {
         for (int i = 0; i < lines.size(); i++) result.add(out[i] != null ? out[i] : new Match(lines.get(i), Status.NEW, null));
         return result;
     }
+
+    /** The key stored on a record: scoped to the wallet, so reference 1001 in two wallets are two lines. */
+    public static String storedKey(long walletId, String lineKey) { return walletId + ":" + lineKey; }
+
+    /** A stored key back to the line key, if it belongs to this wallet; else null. */
+    public static String lineKey(long walletId, String storedKey) {
+        String prefix = walletId + ":";
+        return storedKey != null && storedKey.startsWith(prefix) ? storedKey.substring(prefix.length()) : null;
+    }
 }

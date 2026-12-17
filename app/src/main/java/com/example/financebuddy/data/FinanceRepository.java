@@ -23,7 +23,7 @@ public final class FinanceRepository {
 
     public FinanceRepository(Context context) {
         database = Room.databaseBuilder(context.getApplicationContext(), FinanceDatabase.class,
-                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7).build();
+                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8).build();
         dao = database.dao();
     }
 
@@ -337,6 +337,55 @@ public final class FinanceRepository {
         });
         return id[0];
     }
+    /** One statement line the user chose to import, with the budget and category they picked (both optional). */
+    public static final class ImportRow {
+        public final com.example.financebuddy.domain.StatementImport.Line line;
+        public final Long budgetId, categoryId;
+        public ImportRow(com.example.financebuddy.domain.StatementImport.Line line, Long budgetId, Long categoryId) {
+            this.line = line; this.budgetId = budgetId; this.categoryId = categoryId;
+        }
+    }
+
+    /**
+     * Phase 5: saves chosen statement lines into a wallet as expenses (money out) and income (money in), in one
+     * transaction: if any line is refused (a closed period, a category from another budget…) nothing is saved.
+     * Lines whose key is already stored are skipped, so importing the same file twice adds nothing.
+     * Every record goes through the normal save checks and audit. Returns how many were saved.
+     */
+    public int importStatement(long walletId, java.util.List<ImportRow> rows) {
+        if (rows == null || rows.isEmpty()) throw new IllegalArgumentException("Choose at least one line to import");
+        final int[] saved = new int[1];
+        database.runInTransaction(() -> {
+            Account wallet = dao.getAccount(walletId);
+            if (wallet == null) throw new IllegalArgumentException("Choose the wallet the statement is for");
+            if (!"ACTIVE".equals(wallet.status)) throw new IllegalArgumentException("That wallet is archived");
+            java.util.Set<String> used = new java.util.HashSet<>(dao.importKeys());
+            for (ImportRow row : rows) {
+                com.example.financebuddy.domain.StatementImport.Line l = row.line;
+                String key = com.example.financebuddy.domain.StatementImport.storedKey(walletId, l.key);
+                if (!used.add(key)) continue;
+                String note = "Imported from statement" + (l.reference.isEmpty() ? "" : " · ref " + l.reference);
+                if (l.moneyIn) {
+                    if (row.categoryId != null) throw new IllegalArgumentException("Money in has no spending category");
+                    Income in = new Income();
+                    in.amountMinor = l.amount; in.currency = wallet.currency; in.date = l.date.toString();
+                    in.source = l.description.isEmpty() ? "Imported income" : l.description;
+                    in.notes = note; in.budgetId = row.budgetId; in.accountId = walletId; in.importKey = key;
+                    saveIncome(in);
+                } else {
+                    LedgerTransaction out = new LedgerTransaction();
+                    out.amountMinor = l.amount; out.currency = wallet.currency; out.date = l.date.toString();
+                    out.description = l.description.isEmpty() ? "Imported expense" : l.description;
+                    out.notes = note; out.budgetId = row.budgetId; out.categoryId = row.categoryId;
+                    out.accountId = walletId; out.importKey = key;
+                    saveTransaction(out);
+                }
+                saved[0]++;
+            }
+        });
+        return saved[0];
+    }
+
     /**
      * Void instead of delete: the expense stays in history with its reason and leaves every total. Expenses
      * owned by a daily checklist or a transfer are corrected there, so their links stay consistent.

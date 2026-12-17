@@ -70,7 +70,7 @@ final class LedgerWriter {
         LedgerTransaction before = db.dao().getTransaction(t.id);
         if (before == null) throw new IllegalArgumentException("Expense no longer exists");
         if ("VOID".equals(before.status)) throw new IllegalArgumentException("A voided expense cannot be changed");
-        t.voidedAt = before.voidedAt; t.voidReason = before.voidReason; t.status = before.status;
+        t.voidedAt = before.voidedAt; t.voidReason = before.voidReason; t.status = before.status; t.importKey = before.importKey;
         prepareExpense(db, t, before);
         t.updatedAt = System.currentTimeMillis();
         db.dao().updateTransaction(t);
@@ -100,7 +100,7 @@ final class LedgerWriter {
         Income before = db.dao().getIncome(i.id);
         if (before == null) throw new IllegalArgumentException("Income no longer exists");
         if ("VOID".equals(before.status)) throw new IllegalArgumentException("Voided income cannot be changed");
-        i.voidedAt = before.voidedAt; i.voidReason = before.voidReason; i.status = before.status;
+        i.voidedAt = before.voidedAt; i.voidReason = before.voidReason; i.status = before.status; i.importKey = before.importKey;
         prepareIncome(db, i, before);
         i.updatedAt = System.currentTimeMillis();
         db.dao().updateIncome(i);

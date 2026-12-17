@@ -12,7 +12,7 @@ import java.util.*;
 final class FinanceBackup {
     private FinanceBackup() {}
     /** Format written by this version. Bump it in the same release as any schema (column) change. */
-    static final int CURRENT_FORMAT = 7;
+    static final int CURRENT_FORMAT = 8;
     /** Restore reads the whole file into memory, so export refuses anything restore could not read back. */
     static final int MAX_BACKUP_CHARS = 20 * 1024 * 1024;
     /**
@@ -35,6 +35,8 @@ final class FinanceBackup {
                 "Budget.sourceRevisionId", "Budget.sourceCase", "DebtPayment.principalMinor", "DebtPayment.interestMinor"})
             FIELD_INTRODUCED_IN.put(field, 6);
         FIELD_INTRODUCED_IN.put("Budget.repeats", 7);   // schema v7: rolling budget periods
+        FIELD_INTRODUCED_IN.put("LedgerTransaction.importKey", 8);   // schema v8: statement import
+        FIELD_INTRODUCED_IN.put("Income.importKey", 8);
     }
 
     static String exportData(FinanceDatabase database) {
@@ -477,7 +479,7 @@ final class FinanceBackup {
     private static <T> List<T> decode(JSONArray rows, Class<T> type, int backupVersion) throws Exception {
         List<T> result = new ArrayList<>();
         Set<Long> identifiers = new HashSet<>();
-        Set<String> references = new HashSet<>();
+        Set<String> references = new HashSet<>(), importKeys = new HashSet<>();
         for (int index = 0; index < rows.length(); index++) {
             JSONObject row = rows.getJSONObject(index);
             T record = type.getDeclaredConstructor().newInstance();
@@ -491,7 +493,7 @@ final class FinanceBackup {
                 }
                 Object value = row.get(name);
                 if (value == JSONObject.NULL) {
-                    if (field.getType() != Long.class) throw new IllegalArgumentException("Unexpected null: " + name);
+                    if (field.getType() != Long.class && !name.equals("importKey")) throw new IllegalArgumentException("Unexpected null: " + name);
                     field.set(record, null);
                 } else if (field.getType() == long.class || field.getType() == Long.class) {
                     long amount = Long.parseLong(value.toString());
@@ -514,6 +516,8 @@ final class FinanceBackup {
                         FinanceRepository.validateDate((String) value);
                     if (name.equals("clientReference") && (((String) value).isEmpty() || !references.add((String) value)))
                         throw new IllegalArgumentException("Duplicate or missing financial event reference");
+                    if (name.equals("importKey") && (((String) value).isEmpty() || !importKeys.add((String) value)))
+                        throw new IllegalArgumentException("Duplicate or empty statement import key");
                 } else throw new IllegalArgumentException("Unsupported backup field");
             }
             long id = type.getField("id").getLong(record);

@@ -97,7 +97,7 @@ public class BudgetPeriodRepositoryTest {
         repository.savePeriodPlan(budget, "2026-11-01", 1_200_000, 0, 0, Collections.singletonMap(food, 350_000L));
         repository.closePeriod(budget, "2026-10-01");
         String backup = repository.exportBackup();
-        assertEquals(7, new JSONObject(backup).getInt("formatVersion"));
+        assertEquals(FinanceBackup.CURRENT_FORMAT, new JSONObject(backup).getInt("formatVersion"));
         repository.restoreBackup(backup);
         assertEquals(2, dao.getPeriods().size());
         assertEquals(1 + 2, dao.getPeriodCategories().size());       // November's food, October's two frozen limits

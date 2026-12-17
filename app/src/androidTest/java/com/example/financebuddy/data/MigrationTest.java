@@ -89,7 +89,7 @@ public class MigrationTest {
 
     // ---- v5: wallets, income sources, void, audit ----------------------------------------------------
     private static final androidx.room.migration.Migration[] ALL = {FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3,
-            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7};
+            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8};
 
     @Test public void migrate4To5CreatesWalletsAndKeepsEveryTotal() throws Exception {
         try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
@@ -253,6 +253,28 @@ public class MigrationTest {
             assertVersion1DataIntact(db);
             assertWalletBackfill(db);
             assertEquals(0, longValue(db, "SELECT COUNT(*) FROM budgets WHERE repeats <> 0"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate7To8LeavesEveryRecordUnimported() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 2)) { seedVersion1(db); seedVersion2(db); }
+        helper.runMigrationsAndValidate(DB, 7, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7).close();
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 8, true, SchemaV8.MIGRATION_7_8)) {
+            assertVersion1DataIntact(db);
+            assertVersion2DataIntact(db);
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM ledger_transactions WHERE importKey IS NOT NULL"));
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM income WHERE importKey IS NOT NULL"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    @Test public void migrate1To8() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) { seedVersion1(db); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 8, true, ALL)) {
+            assertVersion1DataIntact(db);
+            assertWalletBackfill(db);
+            assertEquals(0, longValue(db, "SELECT COUNT(*) FROM ledger_transactions WHERE importKey IS NOT NULL"));
             assertForeignKeysValid(db);
         }
     }
