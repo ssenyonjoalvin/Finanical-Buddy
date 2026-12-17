@@ -65,19 +65,30 @@ public class QuickExpenseDeviceTest {
 
     /**
      * Waits until the quick sheet has finished sliding open. Animations are on on the test phone, and a tap
-     * during the slide lands on the dimmed background, which closes the sheet without saving.
+     * during the slide lands on the dimmed background, which closes the sheet without saving. After a rotation
+     * the sheet reports EXPANDED at once while its window is still animating in, so this also waits for the
+     * window to have focus and the sheet to stop moving.
      */
     private static void sheetSettled(ActivityScenario<MainActivity> scenario) {
         long end = System.currentTimeMillis() + 5000;
+        float lastY = Float.NaN;
         while (true) {
             int[] state = {-1};
+            float[] y = {Float.NaN};
+            boolean[] focused = {false};
             scenario.onActivity(a -> {
                 androidx.fragment.app.Fragment f = a.getSupportFragmentManager().findFragmentByTag("quick-expense");
                 if (f instanceof com.google.android.material.bottomsheet.BottomSheetDialogFragment
-                        && ((com.google.android.material.bottomsheet.BottomSheetDialogFragment) f).getDialog() != null)
-                    state[0] = ((com.google.android.material.bottomsheet.BottomSheetDialog) ((com.google.android.material.bottomsheet.BottomSheetDialogFragment) f).getDialog()).getBehavior().getState();
+                        && ((com.google.android.material.bottomsheet.BottomSheetDialogFragment) f).getDialog() != null) {
+                    com.google.android.material.bottomsheet.BottomSheetDialog d = (com.google.android.material.bottomsheet.BottomSheetDialog) ((com.google.android.material.bottomsheet.BottomSheetDialogFragment) f).getDialog();
+                    state[0] = d.getBehavior().getState();
+                    android.view.View sheet = d.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+                    if (sheet != null) { int[] at = new int[2]; sheet.getLocationOnScreen(at); y[0] = at[1] + sheet.getTranslationY(); }
+                    focused[0] = d.getWindow() != null && d.getWindow().getDecorView().hasWindowFocus();
+                }
             });
-            if (state[0] == com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED) return;
+            if (state[0] == com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED && focused[0] && y[0] == lastY) return;
+            lastY = y[0];
             if (System.currentTimeMillis() > end) throw new AssertionError("quick sheet never settled open (state " + state[0] + ")");
             android.os.SystemClock.sleep(100);
         }
