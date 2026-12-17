@@ -114,7 +114,8 @@ public abstract class AppScreen {
     public android.widget.ArrayAdapter<String> adapter(List<String> labels){return app.ui.adapter(labels);}
     public Spinner spinner(LinearLayout parent,List<String> labels,String selected){return app.ui.spinner(parent,labels,selected);}
     public void confirm(String title,String message,Runnable action){app.ui.confirm(title,message,"Continue",action);}
-    public void heading(String title,String subtitle){text(app.content,title,28,true,0);text(app.content,subtitle,14,false,muted());}
+    /** UI refresh: one headline only; the old slogan subtitles are dropped (kept as a parameter until each screen is redone). */
+    public void heading(String title,String subtitle){TextView t=text(app.content,title,24,true,0);t.setPadding(0,dp(4),0,dp(8));}
     public void section(String title){TextView view=text(app.content,title,20,true,0);view.setPadding(0,dp(20),0,dp(8));}
     public LinearLayout card(){return card(app.content);}
     public void stat(LinearLayout parent,String label,long value,int color){LinearLayout row=new LinearLayout(activity);row.setGravity(android.view.Gravity.CENTER_VERTICAL);TextView left=new TextView(activity);left.setText(label);left.setTextSize(13);row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView right=new TextView(activity);right.setText(money(value,currencyFor(parent)));right.setTextSize(14);right.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)right.setTextColor(color);row.addView(right);row.setPadding(0,dp(7),0,dp(7));parent.addView(row);}

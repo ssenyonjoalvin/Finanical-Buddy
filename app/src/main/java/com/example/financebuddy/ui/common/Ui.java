@@ -37,7 +37,11 @@ public final class Ui {
     }
     /** The main app's outlined button: at least 48 dp tall. */
     public MaterialButton outlinedButton(LinearLayout parent, String label, Runnable action) {
-        MaterialButton b = new MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        // UI refresh: a soft tonal pill (green on light green), no outline
+        MaterialButton b = new MaterialButton(activity);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(activity, com.example.financebuddy.R.color.fb_tint)));
+        b.setTextColor(androidx.core.content.ContextCompat.getColor(activity, com.example.financebuddy.R.color.fb_on_tint));
+        b.setCornerRadius(dp(24)); b.setElevation(0); b.setStateListAnimator(null);
         b.setText(label); b.setAllCaps(false); b.setMinHeight(dp(48)); b.setOnClickListener(v -> action.run()); parent.addView(b); return b;
     }
     /** The planner's plain button; an error thrown by the action is shown as "Review input". */
@@ -48,7 +52,8 @@ public final class Ui {
     }
     /** A rounded, flat card; returns its inner column. */
     public LinearLayout card(LinearLayout parent) {
-        MaterialCardView card = new MaterialCardView(activity); card.setRadius(dp(20)); card.setCardElevation(0);
+        MaterialCardView card = new MaterialCardView(activity); card.setRadius(dp(24)); card.setCardElevation(0); card.setStrokeWidth(0);
+        card.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(activity, com.example.financebuddy.R.color.fb_surface));   // UI refresh: soft white on the grey-green ground
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.setMargins(0, dp(12), 0, 0);
         parent.addView(card, params);
         LinearLayout box = new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL); box.setPadding(dp(18), dp(14), dp(18), dp(14));

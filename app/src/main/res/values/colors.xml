@@ -21,4 +21,10 @@
     <color name="fb_series_4">#FFD94A6E</color>
     <color name="fb_series_5">#FF8A5CD6</color>
     <color name="fb_series_6">#FF8C9A94</color>
+    <!-- UI refresh kit: ground, surfaces, text, out/watch tints (light) -->
+    <color name="fb_ground">#FFF4F7F5</color>
+    <color name="fb_surface">#FFFFFFFF</color>
+    <color name="fb_text">#FF12201A</color>
+    <color name="fb_muted">#FF4F5D57</color>
+    <color name="fb_green">#FF167354</color>
 </resources>

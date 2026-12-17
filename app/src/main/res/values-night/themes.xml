@@ -5,5 +5,13 @@
         <item name="colorSecondary">#9ACBD7</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorBackground">@color/fb_ground</item>
+        <item name="android:windowBackground">@color/fb_ground</item>
+        <item name="colorSurface">@color/fb_surface</item>
+        <item name="colorOnSurface">@color/fb_text</item>
+        <item name="android:textColorSecondary">@color/fb_muted</item>
+        <item name="colorSecondaryContainer">@color/fb_tint</item>
+        <item name="colorOnSecondaryContainer">@color/fb_on_tint</item>
+        <item name="android:statusBarColor">@color/fb_ground</item>
     </style>
 </resources>

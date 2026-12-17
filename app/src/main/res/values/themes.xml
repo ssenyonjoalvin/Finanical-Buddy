@@ -6,6 +6,14 @@
         <item name="colorSecondary">#407B8A</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorBackground">@color/fb_ground</item>
+        <item name="android:windowBackground">@color/fb_ground</item>
+        <item name="colorSurface">@color/fb_surface</item>
+        <item name="colorOnSurface">@color/fb_text</item>
+        <item name="android:textColorSecondary">@color/fb_muted</item>
+        <item name="colorSecondaryContainer">@color/fb_tint</item>
+        <item name="colorOnSecondaryContainer">@color/fb_on_tint</item>
+        <item name="android:statusBarColor">@color/fb_ground</item>
     </style>
     <!-- Bottom tabs: 11sp so "Goals &amp; Debts" fits a fifth of a 360 dp screen -->
     <style name="TextAppearance.FinanceBuddy.TabLabel" parent="TextAppearance.Material3.LabelMedium">
