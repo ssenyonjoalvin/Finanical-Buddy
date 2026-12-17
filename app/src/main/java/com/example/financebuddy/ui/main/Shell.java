@@ -29,6 +29,10 @@ public final class Shell {
     public long scenarioId;
     /** The daily session shown on screen 15 (S8). */
     public long dailyId;
+    /** Debts' payoff plan (4.5): 0 snowball, 1 avalanche; the extra amount as typed. */
+    public int payoffStrategy;
+    public String payoffExtra = "";
+    public DebtPayoffCard payoff;
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
@@ -64,6 +68,7 @@ public final class Shell {
         goalsScreen = new GoalsScreen(this);
         moreScreen = new MoreScreen(this);
         debtsScreen = new DebtsScreen(this);
+        payoff = new DebtPayoffCard(this);
         walletsScreen = new WalletsScreen(this);
         schedulesScreen = new SchedulesScreen(this);
     }
