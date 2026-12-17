@@ -90,6 +90,36 @@ public final class ScenarioRepository {
         });
         return id[0];
     }
+    /**
+     * S2 quick create: the plan, its items and an optional income line in one transaction, so a half-saved
+     * scenario can never appear. One revision records the whole starting point. Returns the new plan's id.
+     */
+    public long create(ScenarioPlan p, List<ScenarioItem> items, ScenarioIncome income) {
+        return create(p, items, income == null ? Collections.<ScenarioIncome>emptyList() : Collections.singletonList(income));
+    }
+    public long create(ScenarioPlan p, List<ScenarioItem> items, List<ScenarioIncome> incomes) {
+        if (p.id != 0) throw new IllegalArgumentException("Use savePlan to change an existing scenario");
+        validatePlan(p);
+        for (ScenarioItem i : items) validateItem(i);
+        for (ScenarioIncome income : incomes) { income.name = income.name.trim(); validateIncome(income); }
+        final long[] id = new long[1];
+        db.runInTransaction(() -> {
+            p.updatedAt = System.currentTimeMillis();
+            p.hasIncome = false; p.incomeMinor = 0;
+            p.id = dao.insertPlan(p);
+            for (int n = 0; n < items.size(); n++) {
+                ScenarioItem i = items.get(n);
+                i.id = 0; i.scenarioId = p.id; i.position = n; i.removed = false;
+                i.id = dao.insertItem(i);
+            }
+            for (int n = 0; n < incomes.size(); n++) {
+                ScenarioIncome income = incomes.get(n);
+                income.id = 0; income.scenarioId = p.id; income.position = n; income.id = dao.insertIncome(income);
+            }
+            snapshot(p.id); id[0] = p.id;
+        });
+        return id[0];
+    }
     public void saveItem(ScenarioItem i) {
         validateItem(i);
         db.runInTransaction(() -> {
@@ -190,6 +220,39 @@ public final class ScenarioRepository {
             snapshot(item.scenarioId);
         });
     }
+    /**
+     * Saves a new order after a drag: ids must be exactly the plan's active items, each once.
+     * One revision is recorded for the whole drag, not one per step.
+     */
+    public void reorder(long scenarioId, List<Long> ids) {
+        db.runInTransaction(() -> {
+            editableItemsOf(scenarioId);
+            List<ScenarioItem> items = dao.activeItems(scenarioId);
+            Map<Long, ScenarioItem> byId = new HashMap<>();
+            for (ScenarioItem i : items) byId.put(i.id, i);
+            if (ids.size() != items.size() || !byId.keySet().equals(new HashSet<>(ids))) throw new IllegalArgumentException("The item list changed; try again");
+            boolean changed = false;
+            for (int n = 0; n < ids.size(); n++) {
+                ScenarioItem i = byId.get(ids.get(n));
+                if (i.position != n) { i.position = n; dao.updateItem(i); changed = true; }
+            }
+            if (changed) snapshot(scenarioId);
+        });
+    }
+    /** Undo for remove(): the item comes back where it was (its position is kept while removed). */
+    public void restore(long itemId) {
+        db.runInTransaction(() -> {
+            ScenarioItem i = dao.item(itemId);
+            if (i == null) throw new IllegalArgumentException("Expense item no longer exists");
+            editableItemsOf(i.scenarioId);
+            if (!i.removed) return;
+            List<ScenarioItem> items = dao.activeItems(i.scenarioId);
+            i.removed = false;
+            items.add(Math.max(0, Math.min(i.position, items.size())), i);
+            for (int n = 0; n < items.size(); n++) { items.get(n).position = n; dao.updateItem(items.get(n)); }
+            snapshot(i.scenarioId);
+        });
+    }
     /** Call only after the user confirms this exact actual amount, date and estimate. */
     public void recordActual(long itemId, String type, long expected, long amount, String date, String notes, String reference, long expectedRevision) {
         if (amount <= 0) throw new IllegalArgumentException("Actual expense must be positive");
@@ -215,29 +278,44 @@ public final class ScenarioRepository {
     }
     /** Conversion creates a budget and category allocations; never income or expense transactions. */
     public void createBudget(long planId, String type, String from, String to, long income, long expectedRevision) {
+        createBudget(planId, type, from, to, income, 0, 0, expectedRevision);
+    }
+    /** S7's projection of a plan (a what-if is resolved first) over the budget dates. */
+    public static ScenarioEngine.Projection proposal(WhatIf.Plan plan, LocalDate start, LocalDate end) {
+        return WhatIf.project(plan, new FinanceMath.DateRange(start, end));
+    }
+    /**
+     * S7: the same BudgetProposal the preview showed — case-insensitive category merge, zero rows dropped,
+     * optional savings and debt reserves — saved as a budget linked to {plan, revision, case}.
+     */
+    public long createBudget(long planId, String type, String from, String to, long income, long savingsReserve, long debtReserve, long expectedRevision) {
+        final long[] id = new long[1];
         db.runInTransaction(() -> {
             ScenarioPlan p = editablePlan(planId);
             if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; review the proposed budget again");
             LocalDate start = LocalDate.parse(from), end = LocalDate.parse(to);
-            if (start.isBefore(LocalDate.parse(p.startDate)) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
-            List<ScenarioItem> items = dao.activeItems(p.id);
-            if (items.isEmpty()) throw new IllegalArgumentException("Add expense items first");
-            ScenarioEngine.Projection projection = project(p, items, new FinanceMath.DateRange(start, end));
-            Map<String, Long> categories = ScenarioEngine.toProposedBudget(projection, type);
-            long total = projection.total(type);
-            if (income < total) throw new IllegalArgumentException("Planned income must cover category allocations (" + FinanceMath.formatMoney(total, p.currency) + ")");
+            WhatIf.Plan plan = resolve(planId).plan;
+            if (start.isBefore(plan.start) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
+            if (plan.items.isEmpty()) throw new IllegalArgumentException("Add expense items first");
+            ScenarioEngine.Projection projection = proposal(plan, start, end);
+            com.example.financebuddy.domain.BudgetProposal proposal = com.example.financebuddy.domain.BudgetProposal.of(
+                    ScenarioEngine.toProposedBudget(projection, type), income, savingsReserve, debtReserve);
+            if (!proposal.fits()) throw new IllegalArgumentException("Planned income must cover allocations and reserves (" + FinanceMath.formatMoney(Math.addExact(proposal.spending, proposal.reserves), p.currency) + ")");
+            if (proposal.lines.isEmpty()) throw new IllegalArgumentException("Nothing to allocate in these dates");
             Budget budget = new Budget(); budget.name = p.name + " · " + type;
             budget.sourceScenarioId = p.id; budget.sourceRevisionId = expectedRevision; budget.sourceCase = type;   // for forecast vs actual
             budget.description = "Scenario spending plan; estimates only. No transactions created.";
             budget.currency = p.currency; budget.startDate = from; budget.endDate = to;
             budget.period = "CUSTOM"; budget.incomeMinor = income;
             long budgetId = db.dao().insertBudget(budget);
-            for (Map.Entry<String, Long> entry : categories.entrySet()) {
+            for (com.example.financebuddy.domain.BudgetProposal.Line line : proposal.lines) {
                 BudgetCategory category = new BudgetCategory(); category.budgetId = budgetId;
-                category.name = entry.getKey(); category.limitMinor = entry.getValue(); db.dao().insertCategory(category);
+                category.name = line.category; category.limitMinor = line.amount; db.dao().insertCategory(category);
             }
             BudgetLinks.tagEarlierPayments(db, p.id);   // payments already made in these dates count too
+            id[0] = budgetId;
         });
+        return id[0];
     }
     // ---- What-if (stage 3.3): resolve, save as variant, apply to base -------------------------------
 
@@ -380,6 +458,59 @@ public final class ScenarioRepository {
             ScenarioRevision revision = new ScenarioRevision(); revision.scenarioId = id; revision.snapshot = root.toString();
             dao.insertRevision(revision);
         } catch (Exception error) { throw new IllegalArgumentException("Unable to preserve estimate history", error); }
+    }
+    /** A saved revision read back: the plan as it was, its items, income lines and (for a what-if) its changes. */
+    public static final class Version {
+        public final ScenarioPlan plan;
+        public final List<ScenarioItem> items = new ArrayList<>();
+        public final List<ScenarioIncome> incomes = new ArrayList<>();
+        public final List<WhatIf.Delta> deltas = new ArrayList<>();
+        Version(ScenarioPlan plan) { this.plan = plan; }
+    }
+    /** Reads a revision snapshot (written by snapshot()). Fields missing from older snapshots keep their defaults. */
+    public static Version version(String snapshot) {
+        try {
+            JSONObject root = new JSONObject(snapshot);
+            Version v = new Version(decode(root.getJSONObject("plan"), new ScenarioPlan()));
+            JSONArray items = root.optJSONArray("items");
+            if (items != null) for (int n = 0; n < items.length(); n++) v.items.add(decode(items.getJSONObject(n), new ScenarioItem()));
+            JSONArray incomes = root.optJSONArray("incomes");
+            if (incomes != null) for (int n = 0; n < incomes.length(); n++) v.incomes.add(decode(incomes.getJSONObject(n), new ScenarioIncome()));
+            JSONArray deltas = root.optJSONArray("deltas");
+            if (deltas != null) for (int n = 0; n < deltas.length(); n++) v.deltas.add(toDelta(decode(deltas.getJSONObject(n), new ScenarioDelta())));
+            return v;
+        } catch (Exception error) { throw new IllegalArgumentException("This saved version cannot be read", error); }
+    }
+    private static <T> T decode(JSONObject json, T into) throws Exception {
+        for (Field field : into.getClass().getFields()) {
+            if (Modifier.isStatic(field.getModifiers()) || Modifier.isFinal(field.getModifiers()) || !json.has(field.getName()) || json.isNull(field.getName())) continue;
+            Class<?> t = field.getType();
+            String name = field.getName();
+            if (t == long.class || t == Long.class) field.set(into, json.getLong(name));
+            else if (t == int.class || t == Integer.class) field.set(into, json.getInt(name));
+            else if (t == boolean.class || t == Boolean.class) field.set(into, json.getBoolean(name));
+            else if (t == String.class) field.set(into, json.getString(name));
+        }
+        return into;
+    }
+    /**
+     * Brings back an old version without touching the plan: a base or standalone version becomes a new plan
+     * (its own items and income); a what-if version becomes a new what-if of the same base. Returns the new id.
+     */
+    public long restoreAsNew(long revisionId, String name) {
+        ScenarioRevision revision = dao.revision(revisionId);
+        if (revision == null) throw new IllegalArgumentException("Saved version no longer exists");
+        Version v = version(revision.snapshot);
+        if (ScenarioPlan.VARIANT.equals(v.plan.kind)) {
+            if (v.plan.baseScenarioId == null || dao.plan(v.plan.baseScenarioId) == null) throw new IllegalArgumentException("The base plan of this what-if no longer exists");
+            long base = v.plan.baseScenarioId;
+            return saveAsVariant(base, name, v.deltas, dao.latestRevision(base));
+        }
+        ScenarioPlan p = v.plan;
+        p.id = 0; p.name = name; p.kind = ScenarioPlan.STANDALONE; p.baseScenarioId = null; p.archived = false;
+        for (ScenarioItem i : v.items) i.itemKey = java.util.UUID.randomUUID().toString();
+        for (ScenarioIncome i : v.incomes) i.incomeKey = java.util.UUID.randomUUID().toString();
+        return create(p, v.items, v.incomes);
     }
     private JSONObject encode(Object value) throws Exception {
         JSONObject json = new JSONObject();

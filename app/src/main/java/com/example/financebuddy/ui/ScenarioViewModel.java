@@ -61,6 +61,14 @@ public class ScenarioViewModel extends AndroidViewModel {
             catch (Exception error) { message.postValue(error.getMessage() == null ? "Unable to save changes" : error.getMessage()); }
         });
     }
+    /** Like write(), but on success runs then on the main thread (e.g. an Undo snackbar) instead of posting "Saved". */
+    public void write(Runnable action, Runnable then) {
+        finance.execute(() -> {
+            try { action.run(); MAIN.post(then); }
+            catch (Exception error) { message.postValue(error.getMessage() == null ? "Unable to save changes" : error.getMessage()); }
+        });
+    }
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
     public List<com.example.financebuddy.domain.WhatIf.Delta> deltas(long variantId) {
         List<com.example.financebuddy.domain.WhatIf.Delta> result = new ArrayList<>();
         for (ScenarioDelta row : deltas) if (row.scenarioId == variantId) result.add(ScenarioRepository.toDelta(row));

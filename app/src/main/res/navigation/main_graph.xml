@@ -18,4 +18,21 @@
         <argument android:name="screen" app:argType="integer" android:defaultValue="6" /></fragment>
     <fragment android:id="@+id/nav_wallets" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Wallets">
         <argument android:name="screen" app:argType="integer" android:defaultValue="8" /></fragment>
+    <!-- S3: one scenario full screen; which one is Shell.scenarioId (saved across rotation). -->
+    <fragment android:id="@+id/nav_scenario" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Scenario">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="10" /></fragment>
+    <!-- S2: create a scenario on one screen (draft in Shell.newScenario, saved across rotation). -->
+    <fragment android:id="@+id/nav_scenario_new" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="New scenario">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="11" /></fragment>
+    <!-- S5 compare and S6 history (history shows Shell.scenarioId). -->
+    <fragment android:id="@+id/nav_compare" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Compare">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="12" /></fragment>
+    <fragment android:id="@+id/nav_history" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="History">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="13" /></fragment>
+    <!-- S7: propose a budget from Shell.scenarioId. -->
+    <fragment android:id="@+id/nav_propose" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Propose budget">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="14" /></fragment>
+    <!-- S8: one day's checklist (Shell.dailyId). -->
+    <fragment android:id="@+id/nav_daily" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Daily checklist">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="15" /></fragment>
 </navigation>

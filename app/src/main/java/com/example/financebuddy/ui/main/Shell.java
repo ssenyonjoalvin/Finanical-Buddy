@@ -19,14 +19,19 @@ public final class Shell {
     public FinanceViewModel model;
     public ScenarioViewModel scenarioModel;
     public ScenarioScreen scenarioScreen;
+    /** S2, screen 11. */
+    public com.example.financebuddy.ui.planner.NewScenarioScreen newScenario;
     public FinanceViewModel.State data = new FinanceViewModel.State();
     public int screen = 0;
     /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
     public int planSegment = 0, goalsSegment = 0;
+    /** The scenario shown on screen 10 (S3). */
+    public long scenarioId;
+    /** The daily session shown on screen 15 (S8). */
+    public long dailyId;
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
-    public boolean openDailySessions;
     /** The visible screen's column (from its ScreenFragment); null between screens. */
     public android.widget.LinearLayout content;
     public androidx.navigation.NavController nav;

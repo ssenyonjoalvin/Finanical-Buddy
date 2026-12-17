@@ -36,6 +36,82 @@ public class ScenarioRepositoryTest {
         assertTrue(repository.dao.activeItems(plan.id).isEmpty());
         assertEquals(4, repository.dao.revisions().size());
     }
+    private ScenarioItem add(String name) {
+        ScenarioItem i = new ScenarioItem(); i.scenarioId = plan.id; i.name = name; i.category = "Test";
+        i.bestMinor = 100; i.realisticMinor = 200; i.worstMinor = 300;
+        repository.saveItem(i); return i;
+    }
+    private String names() {
+        StringBuilder out = new StringBuilder();
+        for (ScenarioItem i : repository.dao.activeItems(plan.id)) out.append(out.length() == 0 ? "" : ",").append(i.name);
+        return out.toString();
+    }
+    @Test public void dragReorderSavesOneRevisionAndRejectsAStaleList() {
+        ScenarioItem b = add("B"), c = add("C");
+        int revisions = repository.dao.revisions().size();
+        repository.reorder(plan.id, java.util.Arrays.asList(c.id, item.id, b.id));
+        assertEquals("C,User-defined journey,B", names());
+        assertEquals(revisions + 1, repository.dao.revisions().size());
+        repository.reorder(plan.id, java.util.Arrays.asList(c.id, item.id, b.id));   // same order: no new revision
+        assertEquals(revisions + 1, repository.dao.revisions().size());
+        try { repository.reorder(plan.id, java.util.Arrays.asList(c.id, item.id)); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals("C,User-defined journey,B", names());
+    }
+    @Test public void undoRemoveRestoresTheItemToItsPlace() {
+        ScenarioItem b = add("B"); add("C");
+        repository.remove(b.id);
+        assertEquals("User-defined journey,C", names());
+        repository.restore(b.id);
+        assertEquals("User-defined journey,B,C", names());
+        repository.restore(b.id);                         // a second Undo changes nothing
+        assertEquals("User-defined journey,B,C", names());
+    }
+    @Test public void quickCreateSavesPlanItemsAndIncomeTogetherOrNothing() {
+        int plans = repository.dao.plans().size(), revisions = repository.dao.revisions().size();
+        ScenarioPlan p = new ScenarioPlan(); p.name = "Work day"; p.startDate = "2027-01-01"; p.weekdays = 31;
+        ScenarioItem a = new ScenarioItem(); a.name = "Boda"; a.category = "Transport"; a.bestMinor = 5000; a.realisticMinor = 7000; a.worstMinor = 10000;
+        ScenarioItem b = new ScenarioItem(); b.name = "Lunch"; b.category = "Food"; b.realisticMinor = b.bestMinor = b.worstMinor = 8000;
+        ScenarioIncome in = new ScenarioIncome(); in.name = "Expected income"; in.minMinor = in.typicalMinor = in.maxMinor = 800000;
+        long id = repository.create(p, java.util.Arrays.asList(a, b), in);
+        assertEquals(2, repository.dao.activeItems(id).size());
+        assertEquals("Lunch", repository.dao.activeItems(id).get(1).name);
+        assertEquals(1, repository.dao.incomes(id).size());
+        assertEquals(revisions + 1, repository.dao.revisions().size());   // one version for the whole start
+        assertTrue(db.dao().getTransactions().isEmpty());                 // estimates never become spending
+        ScenarioPlan bad = new ScenarioPlan(); bad.name = "Bad"; bad.startDate = "2027-01-01";
+        ScenarioItem broken = new ScenarioItem(); broken.name = ""; broken.category = "";
+        try { repository.create(bad, java.util.Collections.singletonList(broken), (ScenarioIncome) null); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals(plans + 1, repository.dao.plans().size());            // nothing half-saved
+    }
+    @Test public void restoringAnOldVersionMakesANewPlanAndLeavesTheOriginalAlone() {
+        long firstWithItem = repository.dao.latestRevision(plan.id);          // the version with the journey at 14,000
+        item.realisticMinor = 20000; repository.saveItem(item);
+        long id = repository.restoreAsNew(firstWithItem, "Working days (old)");
+        assertNotEquals(plan.id, id);
+        assertEquals(14000, repository.dao.activeItems(id).get(0).realisticMinor);
+        assertNotEquals(item.itemKey, repository.dao.activeItems(id).get(0).itemKey);   // a copy, not the same item
+        assertEquals(20000, repository.dao.activeItems(plan.id).get(0).realisticMinor);  // the original is untouched
+        assertEquals(ScenarioPlan.STANDALONE, repository.dao.plan(id).kind);
+        assertTrue(db.dao().getTransactions().isEmpty());
+    }
+    @Test public void proposedBudgetMergesCategoriesAddsReservesAndWorksForAWhatIf() {
+        ScenarioItem lunch = new ScenarioItem(); lunch.scenarioId = plan.id; lunch.name = "Lunch"; lunch.category = "user-defined TRAVEL";
+        lunch.bestMinor = lunch.realisticMinor = lunch.worstMinor = 1000; repository.saveItem(lunch);
+        long variant = repository.saveAsVariant(plan.id, "Cheaper journey",
+                java.util.Collections.singletonList(com.example.financebuddy.domain.WhatIf.Delta.setItemAmount(item.itemKey, "ALL", 10000)), repository.dao.latestRevision(plan.id));
+        repository.createBudget(variant, "REALISTIC", "2026-07-01", "2026-07-31", 500000, 50000, 0, repository.dao.latestRevision(variant));
+        java.util.List<BudgetCategory> categories = db.dao().getCategories();
+        assertEquals(2, categories.size());                                    // the two travel spellings became one
+        java.util.Map<String, Long> limits = new java.util.HashMap<>();
+        for (BudgetCategory c : categories) limits.put(c.name, c.limitMinor);
+        assertEquals(Long.valueOf(22 * (10000 + 1000)), limits.get("User-defined travel"));   // July 2026: 22 working days, the what-if's 10,000
+        assertEquals(Long.valueOf(50000), limits.get("Savings reserve"));
+        assertTrue(db.dao().getTransactions().isEmpty());
+        try { repository.createBudget(variant, "REALISTIC", "2026-07-01", "2026-07-31", 100, 0, 0, repository.dao.latestRevision(variant)); fail(); }
+        catch (IllegalArgumentException expected) { }
+    }
     @Test public void actualConfirmationIsAtomicIdempotentAndKeepsFrozenEstimate() {
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
