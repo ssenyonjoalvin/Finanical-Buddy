@@ -6,9 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Phase 4.6: the periods of a repeating budget. Period n is always counted from the first start (never from the
- * previous period), so a budget starting on the 31st gives 31 Jan, 28 Feb, 31 Mar… without drifting, and the
- * periods are back to back with no gaps or overlaps.
+ * Phase 4.6: the periods of a repeating budget. They follow the calendar: a monthly budget started on 17 December
+ * runs 17–31 December, then 1–31 January, 1–28 February…; weekly periods run Monday to Sunday, quarterly and yearly
+ * ones follow calendar quarters and years. Only the first period can be short. A CUSTOM budget repeats by its own
+ * length (end − start + 1 days). Periods are back to back with no gaps or overlaps.
  */
 public final class BudgetPeriods {
     private BudgetPeriods() {}
@@ -29,11 +30,18 @@ public final class BudgetPeriods {
     /** Period {@code n} (0 = the first) of a budget of kind {@code kind} (WEEKLY, MONTHLY, QUARTERLY, YEARLY, CUSTOM). */
     public static Period nth(String kind, LocalDate start, LocalDate firstEnd, int n) {
         if (n < 0) throw new IllegalArgumentException("Period number must not be negative");
+        LocalDate unitStart, unitEnd;
         switch (kind) {
-            case "WEEKLY": return new Period(n, start.plusWeeks(n), start.plusWeeks(n + 1L).minusDays(1));
-            case "MONTHLY": return new Period(n, start.plusMonths(n), start.plusMonths(n + 1L).minusDays(1));
-            case "QUARTERLY": return new Period(n, start.plusMonths(3L * n), start.plusMonths(3L * (n + 1)).minusDays(1));
-            case "YEARLY": return new Period(n, start.plusYears(n), start.plusYears(n + 1L).minusDays(1));
+            case "WEEKLY": {
+                LocalDate monday = start.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)).plusWeeks(n);
+                unitStart = monday; unitEnd = monday.plusDays(6); break;
+            }
+            case "MONTHLY": { java.time.YearMonth m = java.time.YearMonth.from(start).plusMonths(n); unitStart = m.atDay(1); unitEnd = m.atEndOfMonth(); break; }
+            case "QUARTERLY": {
+                java.time.YearMonth q = java.time.YearMonth.of(start.getYear(), (start.getMonthValue() - 1) / 3 * 3 + 1).plusMonths(3L * n);
+                unitStart = q.atDay(1); unitEnd = q.plusMonths(2).atEndOfMonth(); break;
+            }
+            case "YEARLY": { int y = Math.addExact(start.getYear(), n); unitStart = LocalDate.of(y, 1, 1); unitEnd = LocalDate.of(y, 12, 31); break; }
             case "CUSTOM": {
                 if (firstEnd.isBefore(start)) throw new IllegalArgumentException("Budget end must not be before its start");
                 long days = ChronoUnit.DAYS.between(start, firstEnd) + 1;
@@ -42,6 +50,7 @@ public final class BudgetPeriods {
             }
             default: throw new IllegalArgumentException("Unknown budget period " + kind);
         }
+        return new Period(n, n == 0 ? start : unitStart, unitEnd);   // only the first period may start mid-unit
     }
 
     /** The period containing {@code date}, or null before the first one starts. */
@@ -49,10 +58,10 @@ public final class BudgetPeriods {
         if (date.isBefore(start)) return null;
         long guess;
         switch (kind) {
-            case "WEEKLY": guess = ChronoUnit.WEEKS.between(start, date); break;
-            case "MONTHLY": guess = ChronoUnit.MONTHS.between(start, date); break;
-            case "QUARTERLY": guess = ChronoUnit.MONTHS.between(start, date) / 3; break;
-            case "YEARLY": guess = ChronoUnit.YEARS.between(start, date); break;
+            case "WEEKLY": guess = ChronoUnit.WEEKS.between(nth(kind, start, firstEnd, 0).end.minusDays(6), date); break;
+            case "MONTHLY": guess = ChronoUnit.MONTHS.between(java.time.YearMonth.from(start), java.time.YearMonth.from(date)); break;
+            case "QUARTERLY": guess = ChronoUnit.MONTHS.between(java.time.YearMonth.from(start), java.time.YearMonth.from(date)) / 3; break;
+            case "YEARLY": guess = (long) date.getYear() - start.getYear(); break;
             default: guess = ChronoUnit.DAYS.between(start, date) / (ChronoUnit.DAYS.between(start, nth(kind, start, firstEnd, 0).end) + 1);
         }
         if (guess > Integer.MAX_VALUE - 2) throw new IllegalArgumentException("Date is too far from the budget start");

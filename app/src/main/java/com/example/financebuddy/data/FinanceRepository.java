@@ -874,7 +874,7 @@ public final class FinanceRepository {
             copy.description = source.description;
             copy.userId = source.userId;
             copy.currency = source.currency;
-            copy.period = source.period;
+            copy.period = source.period; copy.repeats = source.repeats;
             copy.startDate = startDate;
             copy.endDate = endDate;
             copy.incomeMinor = source.incomeMinor;

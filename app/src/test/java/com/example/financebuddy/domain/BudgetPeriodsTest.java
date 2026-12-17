@@ -9,12 +9,17 @@ import static org.junit.Assert.*;
 public class BudgetPeriodsTest {
     private static LocalDate d(String s) { return LocalDate.parse(s); }
 
-    @Test public void monthlyFromThe31stNeverDrifts() {
-        LocalDate start = d("2027-01-31");
-        assertEquals(d("2027-02-27"), BudgetPeriods.nth("MONTHLY", start, start, 0).end);
-        assertEquals(d("2027-02-28"), BudgetPeriods.nth("MONTHLY", start, start, 1).start);
-        assertEquals(d("2027-03-30"), BudgetPeriods.nth("MONTHLY", start, start, 1).end);
-        assertEquals(d("2027-03-31"), BudgetPeriods.nth("MONTHLY", start, start, 2).start);   // back to the 31st
+    @Test public void periodsFollowTheCalendarAfterAShortFirstOne() {
+        LocalDate start = d("2026-12-17");   // a Thursday
+        assertEquals(d("2026-12-31"), BudgetPeriods.nth("MONTHLY", start, start, 0).end);
+        assertEquals(d("2027-01-01"), BudgetPeriods.nth("MONTHLY", start, start, 1).start);
+        assertEquals(d("2027-02-28"), BudgetPeriods.nth("MONTHLY", start, start, 2).end);
+        assertEquals(d("2026-12-20"), BudgetPeriods.nth("WEEKLY", start, start, 0).end);      // Sunday
+        assertEquals(d("2026-12-21"), BudgetPeriods.nth("WEEKLY", start, start, 1).start);    // Monday
+        assertEquals(d("2027-01-01"), BudgetPeriods.nth("QUARTERLY", start, start, 1).start);
+        assertEquals(d("2027-03-31"), BudgetPeriods.nth("QUARTERLY", start, start, 1).end);
+        assertEquals(d("2027-12-31"), BudgetPeriods.nth("YEARLY", start, start, 1).end);
+        assertEquals(d("2026-12-01"), BudgetPeriods.nth("MONTHLY", d("2026-12-01"), d("2026-12-01"), 0).start);   // a full first month
     }
 
     @Test public void periodsAreBackToBackForEveryKind() {

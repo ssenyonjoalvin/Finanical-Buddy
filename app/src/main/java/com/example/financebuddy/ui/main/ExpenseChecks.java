@@ -25,8 +25,33 @@ public final class ExpenseChecks {
     /** Budgets an expense of this currency on this date can go into: not archived, same currency, date inside the period. */
     public static List<Budget> budgetsFor(FinanceViewModel.State data, String currency, String date) {
         List<Budget> result = new ArrayList<>();
-        for (Budget b : data.budgets) if (!"ARCHIVED".equals(b.status) && b.currency.equals(currency) && within(date, b)) result.add(b);
+        for (Budget b : data.budgets) if (!"ARCHIVED".equals(b.status) && b.currency.equals(currency) && covers(date, b)) result.add(b);
         return result;
+    }
+
+    /** Does the budget take records dated {@code date}? A repeating budget takes any day from its first start (4.6). */
+    public static boolean covers(String date, Budget b) { return com.example.financebuddy.data.BudgetPeriodPlans.covers(b, date); }
+
+    /** The budget as it applies on {@code day}: for a repeating budget, that period's dates and plan (4.6). */
+    public static Budget forDay(FinanceViewModel.State data, Budget b, String day) {
+        if (!b.repeats) return b;
+        com.example.financebuddy.domain.BudgetPeriods.Period p = com.example.financebuddy.data.BudgetPeriodPlans.periodAt(b, java.time.LocalDate.parse(day));
+        if (p == null) return b;
+        return com.example.financebuddy.data.BudgetPeriodPlans.effective(b, p, com.example.financebuddy.data.BudgetPeriodPlans.override(data.periods, b.id, p));
+    }
+
+    /** The saved row of the period an effective budget stands for, if any. */
+    public static BudgetPeriod periodRow(FinanceViewModel.State data, Budget effective) {
+        if (!effective.repeats) return null;
+        for (BudgetPeriod row : data.periods) if (row.budgetId == effective.id && row.periodStart.equals(effective.startDate)) return row;
+        return null;
+    }
+
+    /** A category's limit in the period an effective budget stands for: a per-period limit, else the budget's rule. */
+    public static long periodLimit(FinanceViewModel.State data, BudgetCategory c, Budget effective) {
+        BudgetPeriod row = periodRow(data, effective);
+        if (row != null) for (BudgetPeriodCategory pc : data.periodCategories) if (pc.periodId == row.id && pc.categoryId == c.id) return pc.limitMinor;
+        return categoryLimit(c, effective);
     }
 
     /** The budget an uncategorized quick expense goes into: the only one that fits, else none (we never guess between two). */
@@ -126,12 +151,13 @@ public final class ExpenseChecks {
         List<Warning> result = new ArrayList<>();
         long previous = old == null ? 0 : old.amountMinor;
         if (budget != null) {
+            budget = forDay(data, budget, day);   // a repeating budget: the period the expense falls in
             long planned = Math.addExact(Math.addExact(budgetExpenses(data, budget) - (old != null && Objects.equals(old.budgetId, budget.id) ? previous : 0), amount),
                     Math.addExact(budget.savingsAllocationMinor, budget.debtAllocationMinor));
             if (planned > budget.incomeMinor) result.add(new Warning(Warning.BUDGET, budget.name, planned - budget.incomeMinor));
             if (category != null) {
                 long spent = Math.addExact(categorySpent(data, category, budget) - (old != null && Objects.equals(old.categoryId, category.id) ? previous : 0), amount);
-                long limit = categoryLimit(category, budget);
+                long limit = periodLimit(data, category, budget);
                 if (spent > limit) result.add(new Warning(Warning.CATEGORY, category.name, spent - limit));
             }
         }

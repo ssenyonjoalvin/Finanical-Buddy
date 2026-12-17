@@ -39,10 +39,12 @@ public final class OverviewCalculator {
         for (LedgerTransaction t : data.transactions) if (t.categoryId == null && in(t.currency, t.date, currency, from, to)) uncategorized = Math.addExact(uncategorized, t.amountMinor);
 
         List<OverviewState.CategoryAlert> alerts = new ArrayList<>();
-        for (Budget b : active) for (BudgetCategory c : data.categories) if (c.budgetId == b.id) {
+        for (Budget raw : active) for (BudgetCategory c : data.categories) if (c.budgetId == raw.id) {
+            Budget b = ExpenseChecks.forDay(data, raw, today.toString());   // a repeating budget: this period
+            if (raw.repeats && !ExpenseChecks.within(today.toString(), b)) continue;
             long spent = 0;
             for (LedgerTransaction t : data.transactions) if (Objects.equals(t.categoryId, c.id) && t.currency.equals(b.currency) && t.date.compareTo(b.startDate) >= 0 && t.date.compareTo(b.endDate) <= 0) spent = Math.addExact(spent, t.amountMinor);
-            long limit = BudgetCalculations.categoryLimit(b.incomeMinor, c.allocationType, c.limitMinor, c.allocationPercentBasisPoints);
+            long limit = ExpenseChecks.periodLimit(data, c, b);
             if (limit > 0 && spent * 1.0 / limit >= 0.8) alerts.add(new OverviewState.CategoryAlert(c.name, spent, limit, b.endDate));
         }
 
@@ -120,8 +122,10 @@ public final class OverviewCalculator {
     static long reservesLeft(FinanceViewModel.State data, String currency, LocalDate today) {
         String day = today.toString();
         long left = 0;
-        for (Budget b : data.budgets) {
-            if (!"ACTIVE".equals(b.status) || !b.currency.equals(currency) || day.compareTo(b.startDate) < 0 || day.compareTo(b.endDate) > 0) continue;
+        for (Budget raw : data.budgets) {
+            if (!"ACTIVE".equals(raw.status) || !raw.currency.equals(currency)) continue;
+            Budget b = ExpenseChecks.forDay(data, raw, day);   // a repeating budget: this period's plan and dates
+            if (day.compareTo(b.startDate) < 0 || day.compareTo(b.endDate) > 0) continue;
             long saved = 0, repaid = 0;
             for (SavingsContribution c : data.contributions) if (c.currency.equals(currency) && countsFor(c.budgetId, c.date, b)) saved = Math.addExact(saved, c.amountMinor);
             for (DebtPayment p : data.payments) if (p.currency.equals(currency) && countsFor(p.budgetId, p.date, b)) repaid = Math.addExact(repaid, p.amountMinor);
@@ -195,7 +199,8 @@ public final class OverviewCalculator {
         } catch (RuntimeException e) { return date; }
     }
     private static boolean countsFor(Long budgetId, String date, Budget b) {
-        if (budgetId != null) return budgetId == b.id;
+        if (budgetId != null && !b.repeats) return budgetId == b.id;
+        if (budgetId != null && budgetId != b.id) return false;
         return date.compareTo(b.startDate) >= 0 && date.compareTo(b.endDate) <= 0;
     }
 
