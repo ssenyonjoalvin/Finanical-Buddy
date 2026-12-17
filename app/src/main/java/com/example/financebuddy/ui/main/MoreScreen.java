@@ -48,18 +48,56 @@ import com.example.financebuddy.ui.common.Ui;
 public final class MoreScreen extends AppScreen {
     public MoreScreen(Shell app) { super(app); }
 
-    public void more(){heading("Your financial toolkit","Private by default. Available offline.");LinearLayout box=card();text(box,"Your money and bills",19,true,0);button(box,"Wallets & transfers",()->{activity.open(R.id.nav_wallets);});button(box,"Import statement · CSV",()->activity.openImport());section("Reports & exports");LinearLayout reports=card();text(reports,"Choose a period and currency in Overview or Activity, then export the matching records.",14,false,muted());text(reports,rangeStart()+" — "+rangeEnd()+" · "+app.currency,13,true,0);button(reports,"Export financial report · CSV",()->export(false));button(reports,"Export financial report · PDF",()->export(true));section("Appearance");LinearLayout settings=card();button(settings,"Use system theme",()->setThemeMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));button(settings,"Light theme",()->setThemeMode(AppCompatDelegate.MODE_NIGHT_NO));button(settings,"Dark theme",()->setThemeMode(AppCompatDelegate.MODE_NIGHT_YES));section("Privacy");LinearLayout privacy=card();text(privacy,"Your records stay in this app's private local database. Exports go only to a location you choose. No account or internet connection is required.",14,false,muted());text(privacy,"Protect your device with a screen lock. Keep exported financial files in a trusted location.",14,false,muted());}
-    void setThemeMode(int mode){activity.getPreferences(MODE_PRIVATE).edit().putInt("theme",mode).apply();AppCompatDelegate.setDefaultNightMode(mode);}
-    public void securityAndBackup(){
-        section("Recurring activity");LinearLayout recurring=card();text(recurring,"Schedule regular income and expenses, and create reminders for bills, budget reviews and savings.",14,false,muted());button(recurring,"Manage schedules & reminders",()->{activity.open(R.id.nav_schedules);});
-        section("Reminders & security");
-        LinearLayout options=card();
-        Switch reminders=new Switch(activity);reminders.setText("Daily financial reminder");reminders.setChecked(ReminderWorker.isEnabled(activity));reminders.setMinHeight(dp(48));options.addView(reminders);
+    /** UI refresh: a grouped settings list (icon · label · value or switch · ›). */
+    public void more(){
+        TextView title=new TextView(activity);title.setText("More");title.setTextSize(24);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);app.content.addView(title);
+        LinearLayout money=group("Money");
+        row(money,R.drawable.ic_k_wallet,"Wallets & transfers",null,()->activity.open(R.id.nav_wallets));
+        row(money,R.drawable.ic_k_import,"Import statement","New",()->activity.openImport());
+        row(money,R.drawable.ic_k_calendar,"Schedules & reminders",null,()->activity.open(R.id.nav_schedules));
+        LinearLayout reports=group("Reports");
+        row(reports,R.drawable.ic_k_doc,"Export report","CSV · PDF",()->app.kit.sheet("Export "+rangeStart()+" – "+rangeEnd()+" · "+app.currency,new String[]{"Export financial report · CSV","Export financial report · PDF"},new Runnable[]{()->export(false),()->export(true)}));
+        LinearLayout appGroup=group("App");
+        int mode=activity.getPreferences(MODE_PRIVATE).getInt("theme",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        row(appGroup,R.drawable.ic_k_moon,"Theme",mode==AppCompatDelegate.MODE_NIGHT_NO?"Light":mode==AppCompatDelegate.MODE_NIGHT_YES?"Dark":"System",()->app.kit.sheet("Theme",new String[]{"Use system theme","Light theme","Dark theme"},new Runnable[]{()->setThemeMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),()->setThemeMode(AppCompatDelegate.MODE_NIGHT_NO),()->setThemeMode(AppCompatDelegate.MODE_NIGHT_YES)}));
+        Switch reminders=switchRow(appGroup,R.drawable.ic_k_bell,"Daily financial reminder",ReminderWorker.isEnabled(activity));
         reminders.setOnCheckedChangeListener((button,enabled)->{if(enabled&&android.os.Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},819);ReminderWorker.setEnabled(activity,enabled);});
-        Switch lock=new Switch(activity);lock.setText("Require device authentication");lock.setChecked(AppSecurity.isEnabled(activity));lock.setMinHeight(dp(48));options.addView(lock);lock.setOnCheckedChangeListener((button,enabled)->{try{app.lock.setEnabled(enabled);}catch(IllegalArgumentException error){button.setChecked(false);toast(error.getMessage());}});
-        section("Backup & restore");LinearLayout backup=card();text(backup,"Backups contain all your financial records. Store them privately. Restoring replaces the records currently on this device.",14,false,muted());
-        button(backup,"Save local backup - JSON",()->{app.backupExport=true;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,"FinanceBuddy-backup-"+LocalDate.now()+".json");activity.startActivityForResult(intent,702);});
-        button(backup,"Restore from backup",()->confirm("Replace all local financial records?","Choose a FinanceBuddy JSON backup. Restoring replaces budgets, transactions, goals and debts. Export a backup of your current records first if needed.",()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");activity.startActivityForResult(intent,703);}));
+        Switch lock=switchRow(appGroup,R.drawable.ic_k_lock,"Require device authentication",AppSecurity.isEnabled(activity));
+        lock.setOnCheckedChangeListener((button,enabled)->{try{app.lock.setEnabled(enabled);}catch(IllegalArgumentException error){button.setChecked(false);toast(error.getMessage());}});
+        LinearLayout data=group("Your data");
+        row(data,R.drawable.ic_k_backup,"Backup & restore",null,()->app.kit.sheet("Backup & restore",new String[]{"Save local backup - JSON","Restore from backup"},new Runnable[]{
+            ()->{app.backupExport=true;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,"FinanceBuddy-backup-"+LocalDate.now()+".json");activity.startActivityForResult(intent,702);},
+            ()->confirm("Replace all local financial records?","Choose a FinanceBuddy JSON backup. Restoring replaces budgets, transactions, goals and debts. Save a backup of your current records first if needed.",()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");activity.startActivityForResult(intent,703);})}));
+        TextView foot=text(app.content,"Private · stays on this phone · works offline",12,false,muted());foot.setGravity(android.view.Gravity.CENTER);foot.setPadding(0,dp(16),0,0);
     }
+    /** Kept for the render switch; everything is in more() now. */
+    public void securityAndBackup(){}
+    private LinearLayout group(String name){
+        TextView g=text(app.content,name.toUpperCase(Locale.ROOT),12,true,muted());g.setPadding(dp(4),dp(18),0,dp(2));g.setLetterSpacing(0.05f);
+        LinearLayout box=card();box.setPadding(dp(14),dp(2),dp(14),dp(2));((LinearLayout.LayoutParams)((View)box.getParent()).getLayoutParams()).topMargin=dp(6);return box;
+    }
+    private LinearLayout line(LinearLayout parent,int icon,String label){
+        LinearLayout r=new LinearLayout(activity);r.setGravity(android.view.Gravity.CENTER_VERTICAL);r.setMinimumHeight(dp(56));
+        ImageView i=app.kit.tile(new com.example.financebuddy.ui.common.Kit.Icon(icon,GREEN),36);r.addView(i,new LinearLayout.LayoutParams(dp(36),dp(36)));
+        TextView t=new TextView(activity);t.setText(label);t.setTextSize(15);t.setPadding(dp(12),0,dp(8),0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+        parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;
+    }
+    private void row(LinearLayout parent,int icon,String label,String value,Runnable action){
+        LinearLayout r=line(parent,icon,label);
+        if(value!=null){TextView v=new TextView(activity);v.setText(value);v.setTextSize(13);v.setTextColor(value.equals("New")?app.homeWidgets.color(R.color.fb_on_tint):muted());if(value.equals("New"))v.setTypeface(null,android.graphics.Typeface.BOLD);r.addView(v);}
+        ImageView chev=new ImageView(activity);chev.setImageResource(R.drawable.ic_k_chevron);chev.setImageTintList(android.content.res.ColorStateList.valueOf(muted()));chev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        r.addView(chev,new LinearLayout.LayoutParams(dp(20),dp(20)));
+        r.setClickable(true);r.setFocusable(true);r.setContentDescription(label+(value==null?"":", "+value));
+        android.util.TypedValue ripple=new android.util.TypedValue();activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,ripple,true);r.setForeground(androidx.core.content.ContextCompat.getDrawable(activity,ripple.resourceId));
+        r.setOnClickListener(v->action.run());
+    }
+    private Switch switchRow(LinearLayout parent,int icon,String label){return switchRow(parent,icon,label,false);}
+    private Switch switchRow(LinearLayout parent,int icon,String label,boolean on){
+        LinearLayout r=line(parent,icon,label);
+        Switch sw=new Switch(activity);sw.setChecked(on);sw.setContentDescription(label);sw.setMinHeight(dp(48));sw.setMinWidth(dp(48));r.addView(sw);
+        r.setOnClickListener(v->sw.toggle());
+        return sw;
+    }
+    void setThemeMode(int mode){activity.getPreferences(MODE_PRIVATE).edit().putInt("theme",mode).apply();AppCompatDelegate.setDefaultNightMode(mode);}
     void export(boolean pdf){ReportExporter.Request request=new ReportExporter.Request(app.currency,rangeStart(),rangeEnd(),pdf);app.model.pendingReport=request;app.model.pendingText=null;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType(request.mimeType());intent.putExtra(Intent.EXTRA_TITLE,request.fileName());activity.startActivityForResult(intent,701);}
 }

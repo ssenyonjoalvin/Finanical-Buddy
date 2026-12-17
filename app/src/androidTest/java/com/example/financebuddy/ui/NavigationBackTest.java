@@ -43,7 +43,7 @@ public class NavigationBackTest {
             onView(withText("Wallets & transfers")).perform(scrollTo(), click());
             onView(withText("Wallets")).check(matches(isDisplayed()));
             pressBack();
-            onView(withText("Your financial toolkit")).check(matches(isDisplayed()));
+            onView(withText("Schedules & reminders")).check(matches(isDisplayed()));
             pressBack();
             onView(withText("Your money, in focus")).check(matches(isDisplayed()));
         }
@@ -55,7 +55,7 @@ public class NavigationBackTest {
             onView(withText("Wallets & transfers")).perform(scrollTo(), click());
             onView(withText("Wallets")).check(matches(isDisplayed()));
             onView(tab(R.id.nav_more)).perform(click());
-            onView(withText("Your financial toolkit")).check(matches(isDisplayed()));
+            onView(withText("Schedules & reminders")).check(matches(isDisplayed()));
         }
     }
 
