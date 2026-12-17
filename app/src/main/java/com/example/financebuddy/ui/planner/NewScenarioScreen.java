@@ -175,8 +175,8 @@ public final class NewScenarioScreen {
     private void label(LinearLayout into, String text) { ui.text(into, text, 14, 8, false, ui.muted()); }
 
     private EditText field(LinearLayout into, String hint, String value, boolean number, java.util.function.Consumer<String> onChange) {
-        EditText e = new EditText(activity);
-        e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinHeight(ui.dp(48));
+        EditText e = new EditText(activity); e.setMinimumHeight(ui.dp(48));
+        e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinimumHeight(ui.dp(48));
         if (number) e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.addTextChangedListener(watch(s -> { onChange.accept(s); update(); }));
         into.addView(e, new LinearLayout.LayoutParams(-1, -2));
@@ -211,10 +211,10 @@ public final class NewScenarioScreen {
     }
 
     private EditText small(LinearLayout line, String hint, String value, boolean number, java.util.function.Consumer<String> onChange, float weight) {
-        EditText e = new EditText(activity);
-        e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinHeight(ui.dp(48)); e.setTextSize(15);
+        EditText e = new EditText(activity); e.setMinimumHeight(ui.dp(48));
+        e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinimumHeight(ui.dp(48)); e.setTextSize(15);
         e.setInputType(number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        e.setContentDescription(hint);
+        com.example.financebuddy.ui.common.A11y.label(e, hint);
         e.addTextChangedListener(watch(s -> { onChange.accept(s); update(); }));
         line.addView(e, new LinearLayout.LayoutParams(0, -2, weight));
         return e;

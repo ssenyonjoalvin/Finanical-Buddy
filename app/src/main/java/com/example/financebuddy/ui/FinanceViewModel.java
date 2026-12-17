@@ -44,6 +44,8 @@ public class FinanceViewModel extends AndroidViewModel {
         state.addSource(repository.dao.observeVoidedIncome(), value -> publish(next -> next.voidedIncome = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeDebtTerms(), value -> publish(next -> next.debtTerms = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeInstallments(), value -> publish(next -> next.installments = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observePeriods(), value -> publish(next -> next.periods = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observePeriodCategories(), value -> publish(next -> next.periodCategories = Collections.unmodifiableList(value)));
     }
     /** Copy, change, publish: screens and background calculations can keep reading the State they were given. */
     private void publish(java.util.function.Consumer<State> change) {
@@ -70,6 +72,9 @@ public class FinanceViewModel extends AndroidViewModel {
         public List<Income> voidedIncome = new ArrayList<>();
         public List<DebtTerms> debtTerms = new ArrayList<>();
         public List<DebtInstallment> installments = new ArrayList<>();
+        /** v7: budget periods the user changed or closed, and their category limits. */
+        public List<BudgetPeriod> periods = new ArrayList<>();
+        public List<BudgetPeriodCategory> periodCategories = new ArrayList<>();
         State copy() {
             State s = new State();
             s.budgets = budgets;
@@ -90,6 +95,8 @@ public class FinanceViewModel extends AndroidViewModel {
             s.voidedIncome = voidedIncome;
             s.debtTerms = debtTerms;
             s.installments = installments;
+            s.periods = periods;
+            s.periodCategories = periodCategories;
             return s;
         }
     }

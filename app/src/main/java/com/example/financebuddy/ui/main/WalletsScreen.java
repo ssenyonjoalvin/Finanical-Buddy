@@ -60,7 +60,7 @@ public final class WalletsScreen extends AppScreen {
             text(box,walletType(a.type)+(a.provider.isEmpty()?"":" · "+a.provider)+(a.liquid?"":" · not counted as available"),12,false,muted());
             text(box,money(balance,a.currency),22,true,archived?muted():balance<0?RED:GREEN);
             if(balance<0)text(box,"Below zero: an entry may be on the wrong wallet, or the opening balance is missing.",12,false,ORANGE);
-            box.setOnClickListener(v->walletMenu(a));
+            box.setOnClickListener(v->walletMenu(a));com.example.financebuddy.ui.common.A11y.onTap(box,"open wallet options");
         }
         section("Transfers");
         if(app.data.transfers.isEmpty())text(app.content,"Moving money between your wallets (for example cashing out mobile money at an agent) is neither income nor spending. Only its fee is an expense.",14,false,muted());
@@ -68,7 +68,7 @@ public final class WalletsScreen extends AppScreen {
             text(box,walletName(t.fromAccountId)+" → "+walletName(t.toAccountId)+(isVoid?" · void":""),15,true,0);
             text(box,money(t.amountMinor,t.currency)+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):""),17,true,isVoid?muted():0);
             text(box,t.date+(t.notes.isEmpty()?"":" · "+t.notes)+(isVoid?" · "+t.voidReason:""),12,false,muted());
-            if(!isVoid)box.setOnClickListener(v->app.activityScreen.voidForm("transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));}
+            if(!isVoid){box.setOnClickListener(v->app.activityScreen.voidForm("transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));com.example.financebuddy.ui.common.A11y.onTap(box,"void this transfer");}}
     }
     void walletMenu(Account a){boolean archived="ARCHIVED".equals(a.status);new MaterialAlertDialogBuilder(activity).setTitle(a.name).setItems(new String[]{"Edit wallet",archived?"Restore wallet":"Archive or delete wallet"},(d,w)->{if(w==0)walletForm(a);else if(archived)write(()->app.model.repository.restoreAccount(a.id));else confirm("Archive "+a.name+"?","A wallet with records is archived: its history stays and it takes no new entries. A wallet that was never used is deleted.",()->write(()->app.model.repository.archiveOrDeleteAccount(a.id)));}).show();}
     void walletForm(Account old){Form f=new Form();

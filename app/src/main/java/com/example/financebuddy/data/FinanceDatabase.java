@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase;
 import com.example.financebuddy.data.entity.*;
 
 /** Versioned local schema with explicit non-destructive migrations. */
-@Database(entities = {User.class, Budget.class, BudgetCategory.class, Income.class, LedgerTransaction.class, Debt.class, DebtPayment.class, SavingsGoal.class, SavingsContribution.class, RecurringTransaction.class, FinancialReminder.class, ScenarioPlan.class, ScenarioItem.class, ScenarioRevision.class, ScenarioActual.class, DailyScenarioSession.class, DailyScenarioItem.class, ActualExpenseRecord.class, ExpenseAdjustmentHistory.class, Account.class, Transfer.class, MobileMoneyFeeBand.class, IncomeSource.class, AuditEntry.class, ScenarioIncome.class, ScenarioDelta.class, DebtTerms.class, DebtInstallment.class}, version = 6, exportSchema = true)
+@Database(entities = {User.class, Budget.class, BudgetCategory.class, Income.class, LedgerTransaction.class, Debt.class, DebtPayment.class, SavingsGoal.class, SavingsContribution.class, RecurringTransaction.class, FinancialReminder.class, ScenarioPlan.class, ScenarioItem.class, ScenarioRevision.class, ScenarioActual.class, DailyScenarioSession.class, DailyScenarioItem.class, ActualExpenseRecord.class, ExpenseAdjustmentHistory.class, Account.class, Transfer.class, MobileMoneyFeeBand.class, IncomeSource.class, AuditEntry.class, ScenarioIncome.class, ScenarioDelta.class, DebtTerms.class, DebtInstallment.class, BudgetPeriod.class, BudgetPeriodCategory.class}, version = 7, exportSchema = true)
 public abstract class FinanceDatabase extends RoomDatabase {
     public abstract FinanceDao dao();
     public abstract ScenarioDao scenarioDao();

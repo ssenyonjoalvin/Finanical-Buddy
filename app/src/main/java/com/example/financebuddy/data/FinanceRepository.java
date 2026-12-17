@@ -4,6 +4,8 @@ import android.content.Context;
 import androidx.room.Room;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.AmortisationEngine;
+import com.example.financebuddy.domain.BudgetPeriods;
+import java.util.*;
 import com.example.financebuddy.domain.RecurrenceEngine;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,7 +23,7 @@ public final class FinanceRepository {
 
     public FinanceRepository(Context context) {
         database = Room.databaseBuilder(context.getApplicationContext(), FinanceDatabase.class,
-                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6).build();
+                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7).build();
         dao = database.dao();
     }
 
@@ -199,8 +201,7 @@ public final class FinanceRepository {
                     if (processed++ == 366) { outcome[0] = Outcome.MORE_DUE; break; }
                     Budget budget = schedule.budgetId == null ? null : dao.getBudget(schedule.budgetId);
                     if (budget != null && (!"ACTIVE".equals(budget.status)
-                            || due.toString().compareTo(budget.startDate) < 0
-                            || due.toString().compareTo(budget.endDate) > 0
+                            || !BudgetPeriodPlans.covers(budget, due.toString())
                             || !budget.currency.equals(schedule.currency))) {
                         schedule.enabled = false;
                         schedule.status = NEEDS_ATTENTION;
@@ -559,6 +560,8 @@ public final class FinanceRepository {
         validateCurrency(budget.currency);
         validateDate(budget.startDate); validateDate(budget.endDate);
         if (budget.endDate.compareTo(budget.startDate) < 0) throw new IllegalArgumentException("Budget end must not be before its start");
+        // v7: a repeating budget's dates are its first period, so the end follows from the start and the kind
+        if (budget.repeats) budget.endDate = BudgetPeriods.nth(budget.period, LocalDate.parse(budget.startDate), LocalDate.parse(budget.endDate), 0).end.toString();
         final long[] id = new long[1];
         database.runInTransaction(() -> {
             budget.updatedAt = System.currentTimeMillis();
@@ -585,6 +588,112 @@ public final class FinanceRepository {
             else { dao.updateCategory(category); id[0] = category.id; }   // past expenses keep their categoryNameSnapshot
         });
         return id[0];
+    }
+
+    // ---- v7: budget periods
+
+    private BudgetPeriods.Period repeatingPeriod(Budget b, String periodStart) {
+        if (b == null) throw new IllegalArgumentException("Budget no longer exists");
+        if (!b.repeats) throw new IllegalArgumentException("Only a repeating budget has periods");
+        validateDate(periodStart);
+        BudgetPeriods.Period p = BudgetPeriodPlans.periodAt(b, LocalDate.parse(periodStart));
+        if (p == null || !p.start.toString().equals(periodStart)) throw new IllegalArgumentException("That date is not the start of one of this budget's periods");
+        return p;
+    }
+
+    /**
+     * Changes one period's plan: its income, reserves and any category limits given (others keep following the
+     * budget). The whole plan must fit the period's income; a closed period cannot change.
+     */
+    public void savePeriodPlan(long budgetId, String periodStart, long income, long savings, long debt, Map<Long, Long> categoryLimits) {
+        if (income < 0 || savings < 0 || debt < 0) throw new IllegalArgumentException("Amounts must not be negative");
+        database.runInTransaction(() -> {
+            Budget b = dao.getBudget(budgetId);
+            BudgetPeriods.Period p = repeatingPeriod(b, periodStart);
+            List<BudgetCategory> categories = new ArrayList<>();
+            for (BudgetCategory c : dao.getCategories()) if (c.budgetId == budgetId) categories.add(c);
+            Set<Long> ids = new HashSet<>(); for (BudgetCategory c : categories) ids.add(c.id);
+            for (Map.Entry<Long, Long> e : categoryLimits.entrySet()) {
+                if (!ids.contains(e.getKey())) throw new IllegalArgumentException("Category is not part of this budget");
+                if (e.getValue() == null || e.getValue() < 0) throw new IllegalArgumentException("Amounts must not be negative");
+            }
+            BudgetPeriod row = dao.getPeriod(budgetId, periodStart);
+            if (row != null && BudgetPeriod.CLOSED.equals(row.status)) throw new IllegalArgumentException("This period is closed. Reopen it to change its plan.");
+            if (row == null) { row = new BudgetPeriod(); row.budgetId = budgetId; row.periodStart = periodStart; row.periodEnd = p.end.toString(); }
+            row.incomeMinor = income; row.savingsAllocationMinor = savings; row.debtAllocationMinor = debt; row.updatedAt = System.currentTimeMillis();
+            Budget effective = BudgetPeriodPlans.effective(b, p, row);
+            Map<Long, Long> limits = BudgetPeriodPlans.limits(effective, categories, null, Collections.emptyList());
+            limits.putAll(categoryLimits);
+            if (BudgetPeriodPlans.allocated(effective, limits) > income) throw new IllegalArgumentException("This period's plan sets aside more than its income. Reduce a limit or raise the income.");
+            if (row.id == 0) row.id = dao.insertPeriod(row); else dao.updatePeriod(row);
+            dao.deletePeriodCategories(row.id);
+            List<BudgetPeriodCategory> rows = new ArrayList<>();
+            for (Map.Entry<Long, Long> e : categoryLimits.entrySet()) { BudgetPeriodCategory c = new BudgetPeriodCategory(); c.periodId = row.id; c.categoryId = e.getKey(); c.limitMinor = e.getValue(); rows.add(c); }
+            dao.insertPeriodCategories(rows);
+        });
+    }
+
+    /** Back to the budget's own plan for this period (only while it is open). */
+    public void resetPeriodPlan(long budgetId, String periodStart) {
+        database.runInTransaction(() -> {
+            repeatingPeriod(dao.getBudget(budgetId), periodStart);
+            BudgetPeriod row = dao.getPeriod(budgetId, periodStart);
+            if (row == null) return;
+            if (BudgetPeriod.CLOSED.equals(row.status)) throw new IllegalArgumentException("This period is closed. Reopen it first.");
+            dao.deletePeriod(row);   // its category limits go with it (CASCADE)
+        });
+    }
+
+    /**
+     * Closes a period: its plan (every category limit) and what was actually spent are frozen, so later edits
+     * to the budget or to old expenses never rewrite its history. Spending counts exactly as on the budget
+     * screen: posted expenses in the budget's currency dated inside the period.
+     */
+    public void closePeriod(long budgetId, String periodStart) {
+        database.runInTransaction(() -> {
+            Budget b = dao.getBudget(budgetId);
+            BudgetPeriods.Period p = repeatingPeriod(b, periodStart);
+            if (p.end.isAfter(LocalDate.now())) throw new IllegalArgumentException("A period can be closed once it has ended.");
+            BudgetPeriod row = dao.getPeriod(budgetId, periodStart);
+            if (row != null && BudgetPeriod.CLOSED.equals(row.status)) return;
+            List<BudgetCategory> categories = new ArrayList<>();
+            for (BudgetCategory c : dao.getCategories()) if (c.budgetId == budgetId) categories.add(c);
+            Map<Long, Long> limits = BudgetPeriodPlans.limits(BudgetPeriodPlans.effective(b, p, row), categories, row, row == null ? Collections.emptyList() : dao.getPeriodCategories(row.id));
+            if (row == null) {
+                row = new BudgetPeriod(); row.budgetId = budgetId; row.periodStart = periodStart; row.periodEnd = p.end.toString();
+                row.incomeMinor = b.incomeMinor; row.savingsAllocationMinor = b.savingsAllocationMinor; row.debtAllocationMinor = b.debtAllocationMinor;
+            }
+            long spent = 0; Map<Long, Long> byCategory = new LinkedHashMap<>();
+            for (BudgetCategory c : categories) byCategory.put(c.id, 0L);
+            for (LedgerTransaction t : dao.getTransactions()) {
+                if (!t.currency.equals(b.currency) || !p.contains(LocalDate.parse(t.date))) continue;
+                if (Objects.equals(t.budgetId, b.id)) spent = Math.addExact(spent, t.amountMinor);
+                if (t.categoryId != null && byCategory.containsKey(t.categoryId)) byCategory.put(t.categoryId, Math.addExact(byCategory.get(t.categoryId), t.amountMinor));
+            }
+            try {
+                org.json.JSONObject snapshot = new org.json.JSONObject().put("spent", spent);
+                org.json.JSONObject cats = new org.json.JSONObject();
+                for (Map.Entry<Long, Long> e : byCategory.entrySet()) cats.put(String.valueOf(e.getKey()), (long) e.getValue());
+                row.actualSnapshot = snapshot.put("categories", cats).toString();
+            } catch (org.json.JSONException e) { throw new IllegalStateException(e); }
+            row.status = BudgetPeriod.CLOSED; row.closedAt = System.currentTimeMillis(); row.updatedAt = row.closedAt;
+            if (row.id == 0) row.id = dao.insertPeriod(row); else dao.updatePeriod(row);
+            dao.deletePeriodCategories(row.id);
+            List<BudgetPeriodCategory> frozen = new ArrayList<>();
+            for (Map.Entry<Long, Long> e : limits.entrySet()) { BudgetPeriodCategory c = new BudgetPeriodCategory(); c.periodId = row.id; c.categoryId = e.getKey(); c.limitMinor = e.getValue(); frozen.add(c); }
+            dao.insertPeriodCategories(frozen);
+        });
+    }
+
+    /** Reopens a closed period: its plan stays as frozen (editable again); the frozen spending is dropped and counted live. */
+    public void reopenPeriod(long budgetId, String periodStart) {
+        database.runInTransaction(() -> {
+            repeatingPeriod(dao.getBudget(budgetId), periodStart);
+            BudgetPeriod row = dao.getPeriod(budgetId, periodStart);
+            if (row == null || !BudgetPeriod.CLOSED.equals(row.status)) return;
+            row.status = BudgetPeriod.OPEN; row.closedAt = null; row.actualSnapshot = ""; row.updatedAt = System.currentTimeMillis();
+            dao.updatePeriod(row);
+        });
     }
 
     public long createGoal(SavingsGoal goal) {
@@ -642,8 +751,12 @@ public final class FinanceRepository {
         if (budget == null) throw new IllegalArgumentException("Budget no longer exists");
         if (!budget.currency.equals(currency)) throw new IllegalArgumentException("Currency must match the budget");
         if (!"ACTIVE".equals(budget.status)) throw new IllegalArgumentException("Choose an active budget");
-        if (date.compareTo(budget.startDate) < 0 || date.compareTo(budget.endDate) > 0)
+        if (!BudgetPeriodPlans.covers(budget, date))
             throw new IllegalArgumentException("Transaction date must fall within the budget period");
+        if (budget.repeats) {
+            BudgetPeriod period = dao.getPeriod(budget.id, BudgetPeriodPlans.periodAt(budget, LocalDate.parse(date)).start.toString());
+            if (period != null && BudgetPeriod.CLOSED.equals(period.status)) throw new IllegalArgumentException("That budget period is closed. Reopen it to record more in it.");
+        }
     }
 
     /** Repayment and cached balance change either both commit or neither commits. */
@@ -761,7 +874,7 @@ public final class FinanceRepository {
             copy.description = source.description;
             copy.userId = source.userId;
             copy.currency = source.currency;
-            copy.period = source.period;
+            copy.period = source.period; copy.repeats = source.repeats;
             copy.startDate = startDate;
             copy.endDate = endDate;
             copy.incomeMinor = source.incomeMinor;

@@ -197,7 +197,7 @@ public class ScenarioScreenDeviceTest {
             openPage();
             onView(withText("What if…?")).perform(scrollTo(), click());
             Thread.sleep(600);                                       // the sheet slides up (animations stay on)
-            onView(withContentDescription(org.hamcrest.Matchers.startsWith("Lunch realistic amount"))).perform(replaceText("2000"));
+            onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Lunch realistic amount"))).perform(replaceText("2000"));
             onView(withText("12 months")).perform(scrollTo(), click());   // the plan starts in 2027: this month has no spending
             // Lunch 4,000 → 2,000 on every planned day: spending goes down, shown with an arrow and words
             for (int n = 0; n < 50; n++) {
@@ -243,7 +243,7 @@ public class ScenarioScreenDeviceTest {
             shown("21 planned days · realistic case");
             onView(allOf(withText("189,000"), hasSibling(withText("Transport")))).check(matches(isDisplayed()));
             onView(withText("Short by")).check(matches(isAssignableFrom(TextView.class)));      // no income entered yet
-            onView(withContentDescription(org.hamcrest.Matchers.startsWith("Planned income"))).perform(scrollTo(), replaceText("300000"));
+            onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Planned income"))).perform(scrollTo(), replaceText("300000"));
             onView(allOf(withText("6,000"), hasSibling(withText("Unallocated")))).check(matches(isAssignableFrom(TextView.class)));
             onView(withText("Create budget")).perform(scrollTo(), click());
             for (int n = 0; n < 50; n++) {

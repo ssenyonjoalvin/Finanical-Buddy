@@ -15,14 +15,14 @@ public class PlainForm {
 
     public EditText field(String label, String initial, boolean numeric) {
         TextView caption = ui.text(body, label, 14, 8, false, 0);
-        EditText input = new EditText(ui.activity); input.setId(View.generateViewId()); caption.setLabelFor(input.getId());
+        EditText input = new EditText(ui.activity); input.setMinimumHeight(ui.dp(48)); input.setId(View.generateViewId()); caption.setLabelFor(input.getId());
         input.setText(initial); input.setSingleLine(false);
         if (numeric) input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         body.addView(input); return input;
     }
     public Spinner choice(String label, String[] options, String selected) {
         ui.text(body, label, 14, 8, false, 0);
-        Spinner spinner = new Spinner(ui.activity);
+        Spinner spinner = new Spinner(ui.activity); spinner.setMinimumHeight(ui.dp(48));
         spinner.setAdapter(new ArrayAdapter<>(ui.activity, android.R.layout.simple_spinner_dropdown_item, options));
         for (int n = 0; n < options.length; n++) if (options[n].equals(selected)) spinner.setSelection(n);
         body.addView(spinner); return spinner;

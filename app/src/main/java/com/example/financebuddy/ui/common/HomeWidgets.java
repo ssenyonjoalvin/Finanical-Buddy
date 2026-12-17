@@ -84,6 +84,7 @@ public final class HomeWidgets {
             ui.activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
             row.setForeground(ContextCompat.getDrawable(ui.activity, ripple.resourceId));
             row.setOnClickListener(v -> onClick.run());
+            A11y.onTap(row, "open details");
         }
         parent.addView(row, new LinearLayout.LayoutParams(-1, -2));
         return row;
@@ -114,7 +115,7 @@ public final class HomeWidgets {
         GradientDrawable bg = new GradientDrawable(); bg.setColor(color(R.color.fb_track)); bg.setCornerRadius(ui.dp(24)); row.setBackground(bg);
         for (int i = 0; i < options.length; i++) {
             int index = i;
-            TextView o = new TextView(ui.activity); o.setText(options[i]); o.setGravity(Gravity.CENTER); o.setTextSize(14); o.setMinHeight(ui.dp(44));
+            TextView o = new TextView(ui.activity); o.setText(options[i]); o.setGravity(Gravity.CENTER); o.setTextSize(14); o.setMinHeight(ui.dp(48));
             if (i == selected) {
                 GradientDrawable on = new GradientDrawable(); on.setColor(color(R.color.fb_card_end)); on.setCornerRadius(ui.dp(20)); o.setBackground(on);
                 o.setTextColor(onCard()); o.setTypeface(null, Typeface.BOLD);

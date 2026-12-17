@@ -68,7 +68,7 @@ public final class DebtPayoffCard {
         TextView title = app.ui.text(box, "Payoff plan", 20, 2, true, 0);
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         app.homeWidgets.segmented(box, new String[]{"Snowball · smallest first", "Avalanche · highest rate"}, app.payoffStrategy, i -> { app.payoffStrategy = i; app.host.render(); });
-        EditText extra = new EditText(app.host);
+        EditText extra = new EditText(app.host); extra.setMinimumHeight(app.ui.dp(48));
         extra.setHint("Extra each month (" + app.currency + ", optional)");
         extra.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         extra.setText(app.payoffExtra); extra.setSaveEnabled(false);

@@ -27,6 +27,12 @@ public class Budget {
     public Long sourceScenarioId;
     public Long sourceRevisionId;
     @NonNull @androidx.room.ColumnInfo(defaultValue = "") public String sourceCase = "";
+    /**
+     * v7: repeats every period of its {@link #period} kind (CUSTOM: every (end − start + 1) days) from
+     * startDate, which with endDate is then the first period. Each period uses this plan unless a BudgetPeriod
+     * row changes it.
+     */
+    @androidx.room.ColumnInfo(defaultValue = "0") public boolean repeats;
     public long incomeMinor;
     public long savingsAllocationMinor;
     public long debtAllocationMinor;

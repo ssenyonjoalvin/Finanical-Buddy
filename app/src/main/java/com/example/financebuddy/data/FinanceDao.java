@@ -151,6 +151,19 @@ public interface FinanceDao {
     @Query("SELECT * FROM debt_installments ORDER BY debtId, number") List<DebtInstallment> getInstallments();
     @Query("SELECT * FROM debt_installments WHERE debtId = :debtId ORDER BY number") List<DebtInstallment> getInstallments(long debtId);
     @Insert void insertInstallments(List<DebtInstallment> values);
+
+    // v7: budget periods
+    @Query("SELECT * FROM budget_periods ORDER BY budgetId, periodStart") androidx.lifecycle.LiveData<List<BudgetPeriod>> observePeriods();
+    @Query("SELECT * FROM budget_period_categories ORDER BY periodId, categoryId") androidx.lifecycle.LiveData<List<BudgetPeriodCategory>> observePeriodCategories();
+    @Query("SELECT * FROM budget_periods ORDER BY budgetId, periodStart") List<BudgetPeriod> getPeriods();
+    @Query("SELECT * FROM budget_period_categories ORDER BY periodId, categoryId") List<BudgetPeriodCategory> getPeriodCategories();
+    @Query("SELECT * FROM budget_periods WHERE budgetId = :budgetId AND periodStart = :start") BudgetPeriod getPeriod(long budgetId, String start);
+    @Query("SELECT * FROM budget_period_categories WHERE periodId = :periodId") List<BudgetPeriodCategory> getPeriodCategories(long periodId);
+    @Insert(onConflict = OnConflictStrategy.ABORT) long insertPeriod(BudgetPeriod value);
+    @Update void updatePeriod(BudgetPeriod value);
+    @Delete void deletePeriod(BudgetPeriod value);
+    @Insert(onConflict = OnConflictStrategy.ABORT) void insertPeriodCategories(List<BudgetPeriodCategory> values);
+    @Query("DELETE FROM budget_period_categories WHERE periodId = :periodId") void deletePeriodCategories(long periodId);
     @Query("DELETE FROM debt_installments WHERE debtId = :debtId") void deleteInstallments(long debtId);
     @Query("SELECT * FROM debt_payments WHERE debtId = :debtId ORDER BY date, id") List<DebtPayment> getDebtPayments(long debtId);
 }
