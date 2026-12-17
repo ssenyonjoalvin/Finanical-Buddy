@@ -40,10 +40,12 @@ public final class FinanceRepository {
     /**
      * Test seam: replaces the app-wide repository with an empty in-memory database, so UI tests
      * (and the workers they trigger) never read or change the user's real records.
-     * Call before launching any Activity.
+     * Call before launching any Activity. It also clears MainActivity's own preferences (the chosen
+     * currency and period), so a test never starts from what a previous run or a manual session left behind.
      */
     @androidx.annotation.VisibleForTesting
     public static FinanceRepository useInMemoryDatabaseForTesting(Context context) {
+        context.getApplicationContext().getSharedPreferences("MainActivity", Context.MODE_PRIVATE).edit().clear().commit();
         synchronized (FinanceRepository.class) {
             instance = new FinanceRepository(Room.inMemoryDatabaseBuilder(context.getApplicationContext(),
                     FinanceDatabase.class).build());

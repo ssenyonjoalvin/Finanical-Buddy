@@ -43,14 +43,22 @@ public final class DailyTrackerScreen {
         if (listDialog != null) listDialog.dismiss();
         listBody = column(); fillList(); listDialog = show("Daily spending sessions", listBody);
     }
+    private LinearLayout inline;
+    /** Draws the sessions list into the Plan tab's Daily segment (redrawn by refresh() while it is showing). */
+    public void list(LinearLayout into) {
+        inline = into; LinearLayout saved = listBody; listBody = into; fillList(); listBody = saved;
+    }
     private void fillList() {
-        listBody.removeAllViews(); text(listBody, "Every change saves automatically. Open a day to continue or correct an earlier outcome.");
+        listBody.removeAllViews();
+        if (listBody == inline) { TextView t = ui.text(listBody, "Daily spending", 26, 8, true, 0); androidx.core.view.ViewCompat.setAccessibilityHeading(t, true); }
+        text(listBody, "Every change saves automatically. Open a day to continue or correct an earlier outcome.");
         if (model.dailySessions.isEmpty()) text(listBody, "Open a scenario and choose Start daily checklist.");
         for (DailyScenarioSession s : model.dailySessions) button(listBody, s.date + " · " + s.scenarioName + " · " + s.status + " · " + s.currency, () -> open(s.id));
         button(listBody, "Weekly / monthly reconciliation", this::reconcileForm);
     }
     public void refresh() {
         if (listDialog != null && listDialog.isShowing()) fillList();
+        if (inline != null && inline.isAttachedToWindow()) list(inline);
         if (sessionDialog != null && sessionDialog.isShowing()) fillSession();
     }
     private void open(long id) {

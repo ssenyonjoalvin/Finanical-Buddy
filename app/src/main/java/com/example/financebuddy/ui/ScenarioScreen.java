@@ -44,33 +44,66 @@ public final class ScenarioScreen {
         this.activity = activity; this.root = root; this.model = model; defaultCurrency = currency; ui = new Ui(activity);
         daily = new DailyTrackerScreen(activity, model);
     }
+    private boolean showArchived;
+    /** S1: the scenario list. Each ★ Base shows its variants with how far they differ (realistic, this month). */
     public void render() {
         root.removeAllViews();
-        text(root, "Scenario Planner", 28);
+        LinearLayout head = new LinearLayout(activity); head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView title = ui.text(head, "Scenarios", 26, 8, true, 0);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        ui.outlinedButton(head, "+ New", () -> planForm(null));
+        root.addView(head);
         text(root, "Plan before you spend. Every estimate is yours to enter.", 15);
-        button(root, "+ Create scenario", () -> planForm(null));
-        button(root, "Daily spending sessions", daily::sessions);
-        button(root, "Weekly / monthly reconciliation", daily::reconcileForm);
-        button(root, "Compare scenarios side by side", this::compare);
-        if (model.plans.isEmpty()) text(root, "Create a scenario, then add your own expense items and estimates.", 16);
-        for (ScenarioPlan p : model.plans) {
-            LinearLayout box = box(root);
-            boolean variant = ScenarioPlan.VARIANT.equals(p.kind);
-            ScenarioPlan base = variant ? planById(p.baseScenarioId) : null;
-            text(box, p.name + (p.archived ? " · Archived" : ""), 22);
-            text(box, variant ? "What-if of " + (base == null ? "?" : base.name) + " · " + p.currency : p.currency + " · from " + p.startDate, 14);
+        FinanceMath.DateRange month = Windows.calendarMonth(LocalDate.now());
+        List<com.example.financebuddy.ui.planner.PlannerText.Group> groups = com.example.financebuddy.ui.planner.PlannerText.groups(model.plans, showArchived);
+        if (groups.isEmpty()) text(root, model.plans.isEmpty() ? "Create a scenario, then add your own expense items and estimates." : "All your scenarios are archived.", 16);
+        for (com.example.financebuddy.ui.planner.PlannerText.Group g : groups) planCard(g, month);
+        LinearLayout actions = new LinearLayout(activity); actions.setOrientation(LinearLayout.VERTICAL);
+        root.addView(actions);
+        int open = 0, archived = 0; for (ScenarioPlan p : model.plans) if (p.archived) archived++; else open++;
+        if (open >= 2) button(actions, "Compare scenarios side by side", this::compare);
+        if (archived > 0) button(actions, showArchived ? "Hide archived" : "Show archived (" + archived + ")", () -> { showArchived = !showArchived; render(); });
+    }
+
+    private void planCard(com.example.financebuddy.ui.planner.PlannerText.Group g, FinanceMath.DateRange month) {
+        ScenarioPlan p = g.plan;
+        boolean variant = ScenarioPlan.VARIANT.equals(p.kind), base = ScenarioPlan.BASE.equals(p.kind);
+        ScenarioPlan owner = variant ? planById(p.baseScenarioId) : null;
+        LinearLayout box = ui.card(root);
+        LinearLayout top = new LinearLayout(activity); top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView name = ui.text(top, (base ? "★ Base: " : "") + p.name + " (" + p.currency + ")" + (p.archived ? " · Archived" : ""), 18, 2, true, 0);
+        name.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView total = ui.text(top, "", 16, 2, true, 0);
+        total.setGravity(android.view.Gravity.END);
+        box.addView(top);
+        String schedule = variant ? "What-if of " + (owner == null ? "a plan that was removed" : owner.name)
+                : com.example.financebuddy.ui.planner.PlannerText.days(p.weekdays, p.monthlyDays, p.customDates) + " · from " + p.startDate;
+        ui.text(box, schedule, 13, 2, false, ui.muted());
+        long baseTotal = 0;
+        try {
+            ScenarioEngine.Projection pr = WhatIf.project(resolved(p).plan, month);
+            baseTotal = pr.totals[1];
+            total.setText(money(pr.totals[1], p.currency) + "\nRealistic / month");
+            if (pr.hasIncome) ui.text(box, "Left after spending: " + money(pr.net(1), p.currency), 13, 2, false, ui.muted());
+        } catch (RuntimeException e) { total.setText("—"); ui.text(box, "Review this scenario’s schedule or amounts.", 13, 2, false, ui.muted()); }
+        box.setOnClickListener(v -> { if (variant && owner != null) whatIf(owner, p); else detail(p); });
+        box.setContentDescription(null);
+        for (ScenarioPlan v : g.variants) {
+            String delta;
             try {
-                FinanceMath.DateRange month = Windows.calendarMonth(LocalDate.now());
-                ScenarioEngine.Projection pr = WhatIf.project(resolved(p).plan, month);
-                text(box, "Realistic, this month: " + money(pr.totals[1], p.currency) + (pr.hasIncome ? " · left " + money(pr.net(1), p.currency) : ""), 18);
-            } catch (RuntimeException e) { text(box, "Review this scenario’s schedule or amounts.", 14); }
-            if (variant && base != null) button(box, "Open what-if", () -> whatIf(base, p));
-            else button(box, "Open spending plan", () -> detail(p));
+                long d = Math.subtractExact(WhatIf.project(resolved(v).plan, month).totals[1], baseTotal);
+                delta = com.example.financebuddy.ui.planner.PlannerText.signed(d, Money.bare(Math.abs(d), v.currency)) + (d > 0 ? " more" : d < 0 ? " less" : "");
+            } catch (RuntimeException e) { delta = "needs review"; }
+            TextView row = ui.text(box, "▸ " + v.name + (v.archived ? " · Archived" : "") + " (" + delta + ")", 14, 10, false, 0);
+            row.setMinHeight(dp(48)); row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setOnClickListener(x -> whatIf(p, v));
+            row.setContentDescription("What-if " + v.name + ", " + delta + " a month than " + p.name);
         }
     }
     public void createPlan() { planForm(null); }
-    /** Home's "Plan day" quick action: the saved daily sessions (start a checklist from a plan). */
-    public void dailySessions() { daily.sessions(); }
+    /** The Plan tab's Daily segment: the saved daily sessions, drawn into the tab. */
+    public void dailyList(LinearLayout into) { daily.list(into); }
     private long latestRevision(long id) {
         for (ScenarioRevision revision : model.revisions) if (revision.scenarioId == id) return revision.id;
         return 0;

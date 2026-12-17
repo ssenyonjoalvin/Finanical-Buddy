@@ -1,0 +1,51 @@
+package com.example.financebuddy.ui.planner;
+
+import static org.junit.Assert.*;
+
+import com.example.financebuddy.data.entity.ScenarioPlan;
+import java.util.*;
+import org.junit.Test;
+
+public class PlannerTextTest {
+    @Test public void daysDescribeTheSchedule() {
+        assertEquals("Every day", PlannerText.days(127, 0, ""));
+        assertEquals("Mon–Fri", PlannerText.days(31, 0, ""));
+        assertEquals("Sat, Sun", PlannerText.days(96, 0, ""));
+        assertEquals("Mon, Wed, Fri", PlannerText.days(1 | 4 | 16, 0, ""));
+        assertEquals("Mon–Wed, Sat", PlannerText.days(1 | 2 | 4 | 32, 0, ""));
+        assertEquals("Mon–Fri · up to 18 days/month", PlannerText.days(31, 18, ""));
+        assertEquals("Chosen dates", PlannerText.days(0, 0, "2027-01-05"));
+    }
+
+    private static ScenarioPlan plan(long id, String name, String kind, Long base, boolean archived) {
+        ScenarioPlan p = new ScenarioPlan(); p.id = id; p.name = name; p.kind = kind; p.baseScenarioId = base; p.archived = archived; return p;
+    }
+
+    @Test public void basesFirstWithTheirVariantsArchivedOnlyWhenAsked() {
+        List<ScenarioPlan> plans = Arrays.asList(
+                plan(1, "trip", ScenarioPlan.STANDALONE, null, false),
+                plan(2, "Work month", ScenarioPlan.BASE, null, false),
+                plan(3, "Lifts", ScenarioPlan.VARIANT, 2L, false),
+                plan(4, "Boda only", ScenarioPlan.VARIANT, 2L, false),
+                plan(5, "Old base", ScenarioPlan.BASE, null, true),
+                plan(6, "Orphan", ScenarioPlan.VARIANT, 5L, false),
+                plan(7, "Old idea", ScenarioPlan.VARIANT, 2L, true));
+        List<String> seen = new ArrayList<>();
+        for (PlannerText.Group g : PlannerText.groups(plans, false)) {
+            StringBuilder b = new StringBuilder(g.plan.name);
+            for (ScenarioPlan v : g.variants) b.append(" > ").append(v.name);
+            seen.add(b.toString());
+        }
+        // the variant of an archived base gets its own card so it never disappears
+        assertEquals(Arrays.asList("Work month > Boda only > Lifts", "trip", "Orphan"), seen);
+        seen.clear();
+        for (PlannerText.Group g : PlannerText.groups(plans, true)) seen.add(g.plan.name + "/" + g.variants.size());
+        assertEquals(Arrays.asList("Old base/1", "Work month/3", "trip/0"), seen);
+    }
+
+    @Test public void signedDeltas() {
+        assertEquals("+86,000", PlannerText.signed(86_000, "86,000"));
+        assertEquals("−132,000", PlannerText.signed(-132_000, "132,000"));
+        assertEquals("±0", PlannerText.signed(0, "0"));
+    }
+}

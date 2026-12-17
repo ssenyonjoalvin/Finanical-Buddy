@@ -63,6 +63,32 @@ public class QuickExpenseDeviceTest {
         }
     }
 
+    /**
+     * Waits until the quick sheet has finished sliding open. Animations are on on the test phone, and a tap
+     * during the slide lands on the dimmed background, which closes the sheet without saving.
+     */
+    private static void sheetSettled(ActivityScenario<MainActivity> scenario) {
+        long end = System.currentTimeMillis() + 5000;
+        while (true) {
+            int[] state = {-1};
+            scenario.onActivity(a -> {
+                androidx.fragment.app.Fragment f = a.getSupportFragmentManager().findFragmentByTag("quick-expense");
+                if (f instanceof com.google.android.material.bottomsheet.BottomSheetDialogFragment
+                        && ((com.google.android.material.bottomsheet.BottomSheetDialogFragment) f).getDialog() != null)
+                    state[0] = ((com.google.android.material.bottomsheet.BottomSheetDialog) ((com.google.android.material.bottomsheet.BottomSheetDialogFragment) f).getDialog()).getBehavior().getState();
+            });
+            if (state[0] == com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED) return;
+            if (System.currentTimeMillis() > end) throw new AssertionError("quick sheet never settled open (state " + state[0] + ")");
+            android.os.SystemClock.sleep(100);
+        }
+    }
+
+    /** Taps + and waits for the sheet to finish opening. */
+    private static void openSheet(ActivityScenario<MainActivity> scenario) {
+        onView(withId(R.id.addButton)).perform(click());
+        sheetSettled(scenario);
+    }
+
     private LedgerTransaction onlyExpense() {
         List<LedgerTransaction> all = repository.dao.getTransactions();
         assertEquals(1, all.size());
@@ -70,8 +96,8 @@ public class QuickExpenseDeviceTest {
     }
 
     @Test public void threeTapsRecordAnExpenseWithAnInlineWarning() {
-        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            onView(withId(R.id.addButton)).perform(click());                                  // tap 1
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openSheet(scenario);                                                              // tap 1
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("15000"));           // keyboard is already open
             onView(chip("Food")).perform(click());                                            // tap 2
             onView(withText(containsString("over the Food limit"))).check(matches(isDisplayed()));   // 15,000 > 10,000: shown, not blocking
@@ -89,8 +115,8 @@ public class QuickExpenseDeviceTest {
     }
 
     @Test public void yesterdayAndANoteAreOneTapAway() {
-        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            onView(withId(R.id.addButton)).perform(click());
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openSheet(scenario);
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("2500"));
             onView(chip("Yesterday")).perform(scrollTo(), click());
             onView(withId(QuickExpenseSheet.NOTE_ID)).perform(scrollTo(), typeText("Boda"));
@@ -106,10 +132,11 @@ public class QuickExpenseDeviceTest {
 
     @Test public void rotationKeepsTheAmountAndTheCategory() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(withId(R.id.addButton)).perform(click());
+            openSheet(scenario);
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("4000"));
             onView(chip("Food")).perform(click());
             scenario.recreate();
+            sheetSettled(scenario);
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).check(matches(withText("4000")));
             onView(chip("Food")).check(matches(isChecked()));
             onView(withText("Save")).perform(click());
@@ -118,8 +145,8 @@ public class QuickExpenseDeviceTest {
     }
 
     @Test public void moreOptionsOpensTheFullFormWithTheDraft() {
-        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            onView(withId(R.id.addButton)).perform(click());
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            openSheet(scenario);
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("7000"));
             onView(chip("Food")).perform(click());
             onView(withText(containsString("More options"))).perform(scrollTo(), click());

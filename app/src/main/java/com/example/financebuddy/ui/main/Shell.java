@@ -26,7 +26,6 @@ public final class Shell {
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
-    public boolean openDailySessions;
     /** The visible screen's column (from its ScreenFragment); null between screens. */
     public android.widget.LinearLayout content;
     public androidx.navigation.NavController nav;

@@ -61,8 +61,8 @@ public class ScenarioScreenDeviceTest {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
             onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
-            onView(withText("Planner")).perform(click());   // Plan tab: Budgets | Planner
-            onView(withText("Open spending plan")).perform(scrollTo(), click());
+            onView(withText("Scenarios")).perform(click());   // Plan tab: Budgets | Scenarios | Daily
+            onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());   // S1 card
             onView(withText("Project from another date")).perform(scrollTo(), click());
             onView(allOf(isAssignableFrom(EditText.class), withText(LocalDate.now().toString()))).perform(replaceText("2027-01-15"));
             onView(withText("Review / save")).perform(click());

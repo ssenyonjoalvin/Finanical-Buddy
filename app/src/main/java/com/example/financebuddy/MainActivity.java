@@ -111,13 +111,13 @@ public class MainActivity extends AppCompatActivity {
      * clears its column on every redraw.
      */
     private void plan(LinearLayout content) {
-        app.screen = app.planSegment == 0 ? 1 : 7;
-        app.homeWidgets.segmented(content, new String[]{"Budgets", "Planner"}, app.planSegment, i -> { app.planSegment = i; render(); });
+        app.screen = app.planSegment == 0 ? 1 : app.planSegment == 1 ? 7 : 9;
+        app.homeWidgets.segmented(content, new String[]{"Budgets", "Scenarios", "Daily"}, app.planSegment, i -> { app.planSegment = i; render(); });
         if (app.planSegment == 0) { app.budgetsScreen.budgets(); return; }
         LinearLayout planner = new LinearLayout(this); planner.setOrientation(LinearLayout.VERTICAL);
         content.addView(planner);
+        if (app.planSegment == 2) { app.scenarioScreen.dailyList(planner); return; }
         app.scenarioScreen.setRoot(planner); app.scenarioScreen.render();
-        if (app.openDailySessions) { app.openDailySessions = false; app.scenarioScreen.dailySessions(); }
     }
     /** The Goals & Debts tab: Goals | Debts (app.screen 3 or 5). */
     private void goalsAndDebts(LinearLayout content) {
@@ -125,9 +125,9 @@ public class MainActivity extends AppCompatActivity {
         app.homeWidgets.segmented(content, new String[]{"Goals", "Debts"}, app.goalsSegment, i -> { app.goalsSegment = i; render(); });
         if (app.goalsSegment == 0) app.goalsScreen.goals(); else app.debtsScreen.debts();
     }
-    /** Home's "Plan day": the Plan tab's planner, then the saved daily sessions. */
+    /** Home's "Plan day": the Plan tab's Daily segment (saved daily sessions). */
     public void planDay() {
-        app.planSegment = 1; app.openDailySessions = true;   // plan() opens them once the planner is drawn
+        app.planSegment = 2;   // the Plan tab's Daily segment
         if (app.nav.getCurrentDestination() != null && app.nav.getCurrentDestination().getId() == R.id.nav_plan) render();
         else app.binding.navigation.setSelectedItemId(R.id.nav_plan);
     }
@@ -139,7 +139,7 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 0) { app.overviewScreen.load(); return; }   // computed off the main thread; keeps the old numbers until then
         content.removeAllViews();
         try{switch (app.screen) { case 1: plan(content); break; case 2: app.activityScreen.transactions(); break; case 3: goalsAndDebts(content); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */
