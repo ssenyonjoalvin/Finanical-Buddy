@@ -74,11 +74,32 @@ public final class GoalsScreen extends AppScreen {
         for(SavingsGoal g:app.data.goals){
             long remaining=Math.max(0,g.targetMinor-g.currentMinor);
             String when=remaining==0?"Reached":g.monthlyContributionMinor>0?LocalDate.now().plusMonths(Math.min(ceil(remaining,g.monthlyContributionMinor),120000)).format(java.time.format.DateTimeFormatter.ofPattern("MMM yyyy",Locale.getDefault())):"Target "+g.targetDate;
-            LinearLayout r=app.kit.row(list,app.kit.forName(g.name+" savings",false),g.name,money(g.currentMinor,g.currency)+" of "+money(g.targetMinor,g.currency)+" · "+when,percent(g.currentMinor,g.targetMinor)+"%",remaining==0?GREEN:muted(),()->app.kit.sheet(g.name,new String[]{"Contribute or withdraw","Goal details & history","Edit goal"},new Runnable[]{()->contributionForm(g),()->goalDetails(g),()->goalForm(g)}));
+            String state=statusLabel(g.status);
+            LinearLayout r=app.kit.row(list,app.kit.forName(g.name+" savings",false),g.name,(state.isEmpty()?"":state+" · ")+money(g.currentMinor,g.currency)+" of "+money(g.targetMinor,g.currency)+" · "+when,percent(g.currentMinor,g.targetMinor)+"%",remaining==0?GREEN:muted(),()->goalSheet(g));
+            if("PAUSED".equals(g.status)||"COMPLETED".equals(g.status))r.setAlpha(0.6f);
             com.example.financebuddy.ui.common.A11y.onTap(r,"contribute, see history or edit");
             progress(list,g.currentMinor,g.targetMinor,g.name+" saved");app.kit.rise(r,order++);
         }
     }
+    static String statusLabel(String status){
+        switch(status){case "NOT_STARTED":return "Not started";case "PAUSED":return "Paused";case "COMPLETED":return "Completed";default:return "";}
+    }
+    /** v9: the goal's actions, including the status the user controls. */
+    void goalSheet(SavingsGoal g){
+        List<String> labels=new ArrayList<>(Arrays.asList("Save or withdraw","Goal details & history","Edit goal"));
+        List<Runnable> actions=new ArrayList<>(Arrays.asList(()->contributionForm(g),()->goalDetails(g),()->goalForm(g)));
+        if("PAUSED".equals(g.status)||"NOT_STARTED".equals(g.status)){labels.add("PAUSED".equals(g.status)?"Resume goal":"Start goal");actions.add(()->setStatus(g,"ACTIVE"));}
+        if("ACTIVE".equals(g.status)){labels.add("Pause goal");actions.add(()->setStatus(g,"PAUSED"));}
+        if(!"COMPLETED".equals(g.status)){labels.add("Mark as completed");actions.add(()->askCompleted(g));}
+        else{labels.add("Reopen goal");actions.add(()->setStatus(g,"ACTIVE"));}
+        app.kit.sheet(g.name,labels.toArray(new String[0]),actions.toArray(new Runnable[0]));
+    }
+    private void setStatus(SavingsGoal g,String status){write(()->app.model.repository.setGoalStatus(g.id,status));}
+    void askCompleted(SavingsGoal g){
+        app.ui.confirm("Mark "+g.name+" as completed?",(g.currentMinor>=g.targetMinor?"You have saved the full target. ":"You have saved "+money(g.currentMinor,g.currency)+" of "+money(g.targetMinor,g.currency)+". ")
+                +"The money stays reserved until you spend or release it.","Mark completed",()->setStatus(g,"COMPLETED"));
+    }
+
     /** Screen title with a small action on the right. */
     void titleRow(String title,String action,String actionLabel,Runnable run){
         LinearLayout top=new LinearLayout(activity);top.setGravity(android.view.Gravity.CENTER_VERTICAL);top.setPadding(0,dp(8),0,0);app.content.addView(top);
@@ -104,7 +125,9 @@ public final class GoalsScreen extends AppScreen {
             if(a<0&&-a>g.currentMinor)throw new IllegalArgumentException("Withdrawal exceeds saved funds");
             String day=actualDate(date).toString(),note=value(notes);long signed=a;
             Long account=wallets.isEmpty()?null:wallets.get(wallet.getSelectedItemPosition()).id;
-            write(()->app.model.repository.recordSavingsContribution(g.id,signed,day,note,java.util.UUID.randomUUID().toString(),account));
+            write(()->{app.model.repository.recordSavingsContribution(g.id,signed,day,note,java.util.UUID.randomUUID().toString(),account);
+                SavingsGoal now=app.model.repository.dao.getGoal(g.id);
+                if(signed>0&&now!=null&&now.currentMinor>=now.targetMinor&&!"COMPLETED".equals(now.status))activity.runOnUiThread(()->askCompleted(now));});
         });
     }
     void goalDetails(SavingsGoal g){StringBuilder history=new StringBuilder("Savings history\n");for(SavingsContribution c:app.data.contributions)if(c.goalId==g.id)history.append(c.date).append("  ").append(money(c.amountMinor,c.currency)).append("\n");new MaterialAlertDialogBuilder(activity).setTitle(g.name).setMessage(history.toString()).setPositiveButton("Edit goal",(d,w)->goalForm(g)).setNegativeButton("Close",null).show();}

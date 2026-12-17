@@ -44,7 +44,7 @@ The current Room v8 schema stays. One migration, `SchemaV9.MIGRATION_8_9`, adds 
 
 | Table | New or changed columns | Why |
 |---|---|---|
-| `savings_goals` | `description`, `notes`, `position`, `planId?`, `fundAccountId?`. `status` gains NOT_STARTED and PAUSED. Status is no longer changed automatically, except that reaching the target offers "Mark completed". | Goal fields from the brief, reordering, and a link to a savings fund |
+| `savings_goals` | `description`, `notes`, `position`, `planId?`, `fundAccountId?`. `status` gains NOT_STARTED and PAUSED. Status is no longer changed automatically. The one exception: the first saving into a not-started goal makes it active. Reaching the target only offers "Mark completed". | Goal fields from the brief, reordering, and a link to a savings fund |
 | `debts` | `description`, `borrowedDate`, `position`, `completedAt?`. `deadline`, `minimumPaymentMinor` and `frequency` become optional. Status goes ACTIVE → COMPLETED, **only on user confirmation** at a zero balance. | Full-settlement approach |
 | `accounts` | Type gains SAVINGS. SACCO and SAVINGS default to "doesn't count as free money". | Savings funds are wallets |
 | `scenario_plans` | `planType` (WHAT_IF or ROUTINE; `kind` was already taken by standalone/base/variant) and `days` (bit mask Mon–Sun) | One table for routines and what-ifs |

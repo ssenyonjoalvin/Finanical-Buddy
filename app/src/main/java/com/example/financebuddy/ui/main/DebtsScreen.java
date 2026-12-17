@@ -63,20 +63,36 @@ public final class DebtsScreen extends AppScreen {
         app.kit.pills(app.content,new String[]{"Priority","Smallest first","Highest rate"},app.debtSort,i->{app.debtSort=i;app.host.render();});
         int s=app.debtSort;
         debts.sort(s==1?Comparator.comparingLong(d->d.outstandingMinor):s==2?(x,y)->Integer.compare(y.interestRateBasisPoints,x.interestRateBasisPoints):Comparator.comparingInt(d->d.priority));
+        List<Debt> open=new ArrayList<>(),done=new ArrayList<>();
+        for(Debt d:debts)(("COMPLETED".equals(d.status))?done:open).add(d);
         LinearLayout list=card();int order=0;
-        for(Debt d:debts){int before=list.getChildCount();debtCard(list,d);if(list.getChildCount()>before)app.kit.rise(list.getChildAt(before),order++);}
-        if(debts.isEmpty())text(list,"No debts in "+app.currency+". Add only the ones you want to track.",15,false,muted());
+        for(Debt d:open){int before=list.getChildCount();debtCard(list,d);if(list.getChildCount()>before)app.kit.rise(list.getChildAt(before),order++);}
+        if(open.isEmpty())text(list,debts.isEmpty()?"No debts in "+app.currency+". Add only the ones you want to track.":"Nothing owed. Well done!",15,false,debts.isEmpty()?muted():GREEN);
+        if(!done.isEmpty()){
+            section("Completed");
+            LinearLayout old=card();
+            for(Debt d:done){
+                String when=d.completedAt==null?"":java.time.Instant.ofEpochMilli(d.completedAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString();
+                LinearLayout r=app.kit.row(old,app.kit.forName(d.creditor+" loan",false),d.creditor,"Completed"+(when.isEmpty()?"":" · "+when),money(d.originalMinor,d.currency),0,()->debtDetails(d));
+                ((TextView)((LinearLayout)r.getChildAt(1)).getChildAt(0)).setPaintFlags(((TextView)((LinearLayout)r.getChildAt(1)).getChildAt(0)).getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+                ((TextView)r.getChildAt(2)).setPaintFlags(((TextView)r.getChildAt(2)).getPaintFlags()|android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+                r.setAlpha(0.55f);r.setContentDescription(d.creditor+", completed"+(when.isEmpty()?"":" "+when)+", "+money(d.originalMinor,d.currency));
+                com.example.financebuddy.ui.common.A11y.onTap(r,"see repayment history");
+            }
+        }
     }
     void debtCard(LinearLayout parent,Debt d){
         boolean overdue=d.outstandingMinor>0&&d.deadline.compareTo(LocalDate.now().toString())<0;
         DebtTerms terms=termsFor(d.id);DebtInstallment next=terms==null?null:nextInstallment(d.id);
-        String sub=d.outstandingMinor==0?"Paid in full":(overdue?"Overdue · ":"")+(next!=null?"Next "+next.dueDate+" · "+money(next.principalMinor+next.interestMinor,d.currency):"Min "+money(d.minimumPaymentMinor,d.currency)+" · due "+d.deadline);
+        boolean toConfirm=d.outstandingMinor==0;
+        String sub=toConfirm?"Paid off · confirm to complete":(overdue?"Overdue · ":"")+(next!=null?"Next "+next.dueDate+" · "+money(next.principalMinor+next.interestMinor,d.currency):"Min "+money(d.minimumPaymentMinor,d.currency)+" · due "+d.deadline);
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        if(toConfirm){labels.add("Mark as fully paid");actions.add(()->askPaid(d));}
         if(d.outstandingMinor>0){labels.add("Record repayment");actions.add(()->repaymentForm(d));}
         labels.add(terms==null?"Add loan terms (rate, installments)":"Loan terms & schedule");actions.add(()->{if(terms==null)loanTermsForm(d,null);else loanSchedule(d,terms);});
         labels.add("Details & repayment history");actions.add(()->debtDetails(d));
-        LinearLayout r=app.kit.row(parent,app.kit.forName(d.creditor+" loan",false),d.creditor,sub,money(d.outstandingMinor,d.currency),d.outstandingMinor==0?GREEN:overdue?RED:0,()->app.kit.sheet(d.creditor,labels.toArray(new String[0]),actions.toArray(new Runnable[0])));
-        if(overdue)((TextView)((LinearLayout)r.getChildAt(1)).getChildAt(1)).setTextColor(RED);
+        LinearLayout r=app.kit.row(parent,app.kit.forName(d.creditor+" loan",false),d.creditor,sub,money(d.outstandingMinor,d.currency),toConfirm?GREEN:overdue?RED:0,()->app.kit.sheet(d.creditor,labels.toArray(new String[0]),actions.toArray(new Runnable[0])));
+        if(overdue||toConfirm)((TextView)((LinearLayout)r.getChildAt(1)).getChildAt(1)).setTextColor(toConfirm?ORANGE:RED);
         com.example.financebuddy.ui.common.A11y.onTap(r,"record a repayment or see details");
         progress(parent,Math.max(0,d.originalMinor-d.outstandingMinor),d.originalMinor,d.creditor+" repaid");
         if(d.outstandingMinor>0&&d.minimumPaymentMinor>0&&d.interestRateBasisPoints>0&&d.frequency.equals("MONTHLY")&&!FinanceMath.debtFreeMonths(d.outstandingMinor,d.minimumPaymentMinor,BigDecimal.valueOf(d.interestRateBasisPoints,2)).isPresent())
@@ -113,6 +129,27 @@ public final class DebtsScreen extends AppScreen {
         for(DebtInstallment i:app.data.installments)if(i.debtId==d.id){interest=add(interest,i.interestMinor);text.append(i.number).append(". ").append(i.dueDate).append("  ").append(money(i.principalMinor+i.interestMinor,d.currency)).append("\n    balance ").append(money(i.principalMinor,d.currency)).append(" · interest ").append(money(i.interestMinor,d.currency)).append(" · left ").append(money(i.balanceAfterMinor,d.currency)).append("\n");}
         text.append("\nTotal interest ").append(money(interest,d.currency));if(t.upfrontFeeMinor>0)text.append(" + fees at start ").append(money(t.upfrontFeeMinor,d.currency));
         new MaterialAlertDialogBuilder(activity).setTitle(d.creditor+" · schedule").setMessage(text.toString()).setPositiveButton("Close",null).setNeutralButton("Edit terms",(x,w)->loanTermsForm(d,t)).show();}
-    void repaymentForm(Debt d){Form f=new Form();EditText amount=f.field("Amount ("+d.currency+")","",true),date=f.field("Payment date (YYYY-MM-DD)",LocalDate.now().toString(),false),notes=f.field("Notes","",false);f.note("Remaining balance: "+money(d.outstandingMinor,d.currency));DebtInstallment next=nextInstallment(d.id);if(next!=null){amount.setText(amount(next.principalMinor+next.interestMinor,d.currency));f.note("Payments cover interest first, then the balance. Paying only the interest is accepted; the balance stays the same.");}f.show("Repay "+d.creditor,()->{long a=minor(amount,d.currency,false);String day=actualDate(date).toString(),note=value(notes);write(()->app.model.repository.recordDebtPayment(d.id,a,day,note));});}
+    void repaymentForm(Debt d){Form f=new Form();
+        List<Account> wallets=new ArrayList<>();List<String> names=new ArrayList<>();
+        for(Account a:app.data.accounts)if(a.currency.equals(d.currency)&&"ACTIVE".equals(a.status)){wallets.add(a);names.add(a.name);}
+        if(names.isEmpty())names.add("Cash");
+        Spinner wallet=f.choice("Paid from",names,names.get(0));
+        EditText amount=f.field("Amount ("+d.currency+")","",true),date=f.field("Payment date (YYYY-MM-DD)",LocalDate.now().toString(),false),notes=f.field("Notes","",false);
+        f.note("Remaining balance: "+money(d.outstandingMinor,d.currency));
+        DebtInstallment next=nextInstallment(d.id);
+        if(next!=null){amount.setText(amount(next.principalMinor+next.interestMinor,d.currency));f.note("Payments cover interest first, then the balance. Paying only the interest is accepted; the balance stays the same.");}
+        f.show("Repay "+d.creditor,()->{long a=minor(amount,d.currency,false);
+            String day=actualDate(date).toString(),note=value(notes);
+            Long account=wallets.isEmpty()?null:wallets.get(wallet.getSelectedItemPosition()).id;
+            write(()->{app.model.repository.recordDebtPayment(d.id,a,day,note,java.util.UUID.randomUUID().toString(),account);
+                Debt now=app.model.repository.dao.getDebt(d.id);
+                if(now!=null&&now.outstandingMinor==0)activity.runOnUiThread(()->askPaid(now));});
+        });
+    }
+    /** v9: a debt is completed only when the user confirms it is fully paid. */
+    void askPaid(Debt d){
+        app.ui.confirm("Mark "+d.creditor+" as fully paid?","Nothing is outstanding now. It moves to Completed. Keep it open if you still owe something not recorded here.","Mark as paid",
+                ()->write(()->app.model.repository.confirmDebtPaid(d.id)));
+    }
     void debtDetails(Debt debt){StringBuilder history=new StringBuilder("Original: "+money(debt.originalMinor,debt.currency)+"\nRepayment history\n");long interestPaid=0;for(DebtPayment p:app.data.payments)if(p.debtId==debt.id){interestPaid=add(interestPaid,p.interestMinor);history.append(p.date).append("  ").append(money(p.amountMinor,p.currency));if(p.interestMinor>0)history.append(" (interest ").append(money(p.interestMinor,p.currency)).append(", balance ").append(money(p.principalMinor,p.currency)).append(")");history.append("\n");}if(interestPaid>0)history.append("\nInterest paid so far: ").append(money(interestPaid,debt.currency)).append(" (a cost, not a reduction of the balance)");new MaterialAlertDialogBuilder(activity).setTitle(debt.creditor).setMessage(history.toString()).setPositiveButton("Edit details",(d,w)->debtForm(debt)).setNegativeButton("Close",null).show();}
 }

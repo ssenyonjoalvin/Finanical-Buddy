@@ -56,7 +56,7 @@ public class LoanRepositoryTest {
         }
         Debt debt = db.dao().getDebt(debtId);
         assertEquals(0, debt.outstandingMinor);
-        assertEquals("COMPLETED", debt.status);
+        assertEquals("ACTIVE", debt.status);               // v9: completed only when the user confirms
         long recordedInterest = 0, recordedPrincipal = 0;
         for (DebtPayment p : db.dao().getDebtPayments(debtId)) {
             assertEquals(p.amountMinor, p.principalMinor + p.interestMinor);
@@ -91,6 +91,8 @@ public class LoanRepositoryTest {
         DebtTerms saved = db.dao().getDebtTerms(debtId);
         assertEquals(1, saved.termCount); assertEquals(0, saved.rateBasisPoints);   // normalised for the loan type
         repository.recordDebtPayment(debtId, 1_100_000, "2027-01-31", "");
+        assertEquals(0, db.dao().getDebt(debtId).outstandingMinor);
+        repository.confirmDebtPaid(debtId);
         assertEquals("COMPLETED", db.dao().getDebt(debtId).status);
         assertEquals(100_000, db.dao().getDebtPayments(debtId).get(0).interestMinor);
     }

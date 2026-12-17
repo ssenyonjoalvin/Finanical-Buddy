@@ -84,9 +84,51 @@ public final class FinanceRepository {
             goal.targetDate = edited.targetDate;
             goal.monthlyContributionMinor = edited.monthlyContributionMinor;
             goal.priority = edited.priority;
-            goal.status = goal.currentMinor >= goal.targetMinor ? "COMPLETED" : "ACTIVE";
+            goal.description = edited.description == null ? "" : edited.description.trim();
+            goal.notes = edited.notes == null ? "" : edited.notes.trim();
+            requireGoalStatus(edited.status);
+            goal.status = edited.status;   // v9: kept as the user set it
             goal.updatedAt = System.currentTimeMillis();
             dao.updateGoal(goal);
+        });
+    }
+
+    public static final String GOAL_NOT_STARTED = "NOT_STARTED", GOAL_ACTIVE = "ACTIVE", GOAL_PAUSED = "PAUSED", GOAL_COMPLETED = "COMPLETED";
+    static void requireGoalStatus(String status) {
+        if (!java.util.Arrays.asList(GOAL_NOT_STARTED, GOAL_ACTIVE, GOAL_PAUSED, GOAL_COMPLETED).contains(status))
+            throw new IllegalArgumentException("Unknown goal status");
+    }
+
+    /** v9: the user sets a goal's status (not started, active, paused, completed); nothing changes it behind their back. */
+    public void setGoalStatus(long goalId, String status) {
+        requireGoalStatus(status);
+        database.runInTransaction(() -> {
+            SavingsGoal goal = dao.getGoal(goalId);
+            if (goal == null) throw new IllegalArgumentException("This goal no longer exists");
+            SavingsGoal before = copyGoal(goal);
+            goal.status = status;
+            goal.updatedAt = System.currentTimeMillis();
+            dao.updateGoal(goal);
+            LedgerWriter.audit(database, "savings_goals", goalId, "STATUS", before, goal, "");
+        });
+    }
+    private static SavingsGoal copyGoal(SavingsGoal g) { SavingsGoal c = new SavingsGoal(); c.id = g.id; c.name = g.name; c.status = g.status; c.currentMinor = g.currentMinor; return c; }
+
+    /**
+     * v9 full settlement: the user confirms a debt is fully paid. Allowed only when nothing is outstanding; the debt
+     * then moves to the completed list with the date it was confirmed.
+     */
+    public void confirmDebtPaid(long debtId) {
+        database.runInTransaction(() -> {
+            Debt debt = dao.getDebt(debtId);
+            if (debt == null) throw new IllegalArgumentException("This debt no longer exists");
+            if (debt.outstandingMinor != 0) throw new IllegalArgumentException("This debt still has a balance; record the rest of the repayment first");
+            if ("COMPLETED".equals(debt.status)) return;
+            debt.status = "COMPLETED";
+            debt.completedAt = System.currentTimeMillis();
+            debt.updatedAt = debt.completedAt;
+            dao.updateDebt(debt);
+            LedgerWriter.audit(database, "debts", debtId, "COMPLETE", null, null, "Confirmed fully paid");
         });
     }
 
@@ -103,6 +145,9 @@ public final class FinanceRepository {
             debt.deadline = edited.deadline;
             debt.priority = edited.priority;
             debt.frequency = edited.frequency;
+            debt.description = edited.description == null ? "" : edited.description.trim();
+            if (edited.borrowedDate != null && !edited.borrowedDate.isEmpty()) validateDate(edited.borrowedDate);
+            debt.borrowedDate = edited.borrowedDate == null ? "" : edited.borrowedDate;
             debt.updatedAt = System.currentTimeMillis();
             dao.updateDebt(debt);
         });
@@ -749,6 +794,7 @@ public final class FinanceRepository {
         if (goal.name == null || goal.name.trim().isEmpty() || goal.targetMinor <= 0) throw new IllegalArgumentException("Goal name and a positive target are required");
         validateCurrency(goal.currency);
         if (goal.currentMinor != 0) throw new IllegalArgumentException("Record savings as contributions so the balance has history");
+        requireGoalStatus(goal.status);
         final long[] id = new long[1];
         database.runInTransaction(() -> id[0] = dao.insertGoal(goal));
         return id[0];
@@ -854,7 +900,7 @@ public final class FinanceRepository {
             payment.accountId = LedgerWriter.accountFor(database, accountId, debt.currency);
             dao.insertDebtPayment(payment);
             debt.outstandingMinor = Math.subtractExact(debt.outstandingMinor, payment.principalMinor);
-            debt.status = debt.outstandingMinor == 0 ? "COMPLETED" : "ACTIVE";
+            // v9: a debt at 0 stays ACTIVE until the user confirms it is fully paid (confirmDebtPaid).
             debt.updatedAt = System.currentTimeMillis();
             dao.updateDebt(debt);
         });
@@ -914,7 +960,8 @@ public final class FinanceRepository {
             r.notes = contribution.notes;
             dao.insertReservation(r);
             goal.currentMinor = balance;
-            goal.status = balance >= goal.targetMinor ? "COMPLETED" : "ACTIVE";
+            // v9: the status is the user's; saving only starts a goal that had not started. Reaching the target offers "completed".
+            if (GOAL_NOT_STARTED.equals(goal.status) && signedAmountMinor > 0) goal.status = GOAL_ACTIVE;
             goal.updatedAt = System.currentTimeMillis();
             dao.updateGoal(goal);
         });

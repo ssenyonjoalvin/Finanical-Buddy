@@ -234,7 +234,9 @@ public class FinanceDatabaseTest {
         Debt saved = dao.getDebt(id);
         assertEquals("Village SACCO", saved.creditor);
         assertEquals(0, saved.outstandingMinor);
-        assertEquals("COMPLETED", saved.status);
+        assertEquals("ACTIVE", saved.status);              // v9: paid off, waiting for the user's confirmation
+        repository.confirmDebtPaid(id);
+        assertEquals("COMPLETED", dao.getDebt(id).status);
         assertEquals(0, repository.countBalanceMismatches());
     }
 
