@@ -46,14 +46,39 @@ import com.example.financebuddy.ui.common.Ui;
 public final class SchedulesScreen extends AppScreen {
     public SchedulesScreen(Shell app) { super(app); }
 
+    /** UI refresh: bills and income on a schedule as rows, then reminders; actions in a sheet. */
     public void schedules(){
-        heading("A little planning ahead","Regular transactions and reminders, managed on your device.");
-        button(app.content,"+ Recurring transaction",()->recurringForm(null));
-        section("Scheduled transactions");
-        for(RecurringTransaction r:app.data.recurring){LinearLayout box=card();text(box,r.name,18,true,0);text(box,r.type+" · "+money(r.amountMinor,r.currency),16,true,r.type.equals("INCOME")?GREEN:RED);text(box,r.frequency+" · Next "+r.nextDate+" · "+(r.enabled?"Enabled":"Paused"),13,false,muted());if(com.example.financebuddy.data.FinanceRepository.NEEDS_ATTENTION.equals(r.status))text(box,"Needs attention: this schedule stopped recording because its budget ended or changed. Edit it to choose another budget or none.",14,true,ORANGE);if(com.example.financebuddy.data.FinanceRepository.CATCH_UP.equals(r.status))catchUpCard(box,r);text(box,budgetName(r.budgetId),13,false,muted());button(box,"Edit schedule",()->recurringForm(r));button(box,r.enabled?"Pause":"Enable",()->writeSchedule(()->{RecurringTransaction copy=detached(r);copy.enabled=!r.enabled;if(copy.enabled)copy.status="ACTIVE";copy.updatedAt=System.currentTimeMillis();app.model.repository.saveRecurring(copy);}));button(box,"Delete schedule",()->confirm("Delete schedule?","Previously recorded transactions stay in your history.",()->write(()->app.model.repository.deleteRecurring(r))));}
-        if(app.data.recurring.isEmpty())text(app.content,"No recurring transactions yet.",14,false,muted());
-        section("Your reminders");button(app.content,"+ Create reminder",()->reminderForm(null));
-        for(FinancialReminder r:app.data.reminders){LinearLayout box=card();text(box,r.title,18,true,0);text(box,r.type+" · "+r.dueDate+" · "+r.frequency+" · "+(r.enabled?"Enabled":"Paused"),13,false,muted());button(box,"Edit reminder",()->reminderForm(r));button(box,r.enabled?"Pause":"Enable",()->writeSchedule(()->{FinancialReminder copy=detached(r);copy.enabled=!r.enabled;copy.updatedAt=System.currentTimeMillis();app.model.repository.saveReminder(copy);}));button(box,"Delete reminder",()->confirm("Delete reminder?","You can create another reminder at any time.",()->write(()->app.model.repository.deleteReminder(r))));}
+        app.goalsScreen.titleRow("Bills & reminders","+ Schedule","Add a recurring transaction",()->recurringForm(null));
+        LinearLayout box=card();
+        TextView h=text(box,"Scheduled",16,true,0);androidx.core.view.ViewCompat.setAccessibilityHeading(h,true);
+        if(app.data.recurring.isEmpty())text(box,"No recurring bills or income yet.",14,false,muted());
+        int order=0;
+        for(RecurringTransaction r:app.data.recurring){
+            boolean income=r.type.equals("INCOME"),attention=com.example.financebuddy.data.FinanceRepository.NEEDS_ATTENTION.equals(r.status);
+            String sub=r.frequency.charAt(0)+r.frequency.substring(1).toLowerCase(java.util.Locale.ROOT)+" · next "+r.nextDate+(r.enabled?"":" · paused")+(attention?" · needs attention":"");
+            LinearLayout row=app.kit.row(box,app.kit.forName(r.name,income),r.name,sub,(income?"+ ":"− ")+money(r.amountMinor,r.currency),income?GREEN:0,()->app.kit.sheet(r.name,
+                    new String[]{"Edit schedule",r.enabled?"Pause":"Enable","Delete schedule"},
+                    new Runnable[]{()->recurringForm(r),()->writeSchedule(()->{RecurringTransaction copy=detached(r);copy.enabled=!r.enabled;if(copy.enabled)copy.status="ACTIVE";copy.updatedAt=System.currentTimeMillis();app.model.repository.saveRecurring(copy);}),
+                            ()->confirm("Delete schedule?","Previously recorded transactions stay in your history.",()->write(()->app.model.repository.deleteRecurring(r)))}));
+            if(!r.enabled)row.setAlpha(0.6f);
+            com.example.financebuddy.ui.common.A11y.onTap(row,"edit, pause or delete");app.kit.rise(row,order++);
+            if(attention)text(box,"Stopped recording: its budget ended or changed. Edit it to choose another budget or none.",13,false,ORANGE);
+            if(com.example.financebuddy.data.FinanceRepository.CATCH_UP.equals(r.status))catchUpCard(box,r);
+        }
+        LinearLayout rem=card();
+        LinearLayout top=new LinearLayout(activity);top.setGravity(android.view.Gravity.CENTER_VERTICAL);rem.addView(top);
+        TextView rh=new TextView(activity);rh.setText("Reminders");rh.setTextSize(16);rh.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(rh,true);top.addView(rh,new LinearLayout.LayoutParams(0,-2,1));
+        TextView add=new TextView(activity);add.setText("+ Add");add.setTextSize(14);add.setTypeface(null,android.graphics.Typeface.BOLD);add.setTextColor(app.homeWidgets.color(com.example.financebuddy.R.color.fb_on_tint));
+        add.setMinHeight(dp(48));add.setGravity(android.view.Gravity.CENTER_VERTICAL);add.setPadding(dp(12),0,0,0);add.setContentDescription("Create reminder");add.setOnClickListener(v->reminderForm(null));top.addView(add);
+        if(app.data.reminders.isEmpty())text(rem,"No reminders yet.",14,false,muted());
+        for(FinancialReminder r:app.data.reminders){
+            LinearLayout row=app.kit.row(rem,new com.example.financebuddy.ui.common.Kit.Icon(com.example.financebuddy.R.drawable.ic_k_bell,GREEN),r.title,r.dueDate+" · "+r.frequency.toLowerCase(java.util.Locale.ROOT)+(r.enabled?"":" · paused"),null,0,()->app.kit.sheet(r.title,
+                    new String[]{"Edit reminder",r.enabled?"Pause":"Enable","Delete reminder"},
+                    new Runnable[]{()->reminderForm(r),()->writeSchedule(()->{FinancialReminder copy=detached(r);copy.enabled=!r.enabled;copy.updatedAt=System.currentTimeMillis();app.model.repository.saveReminder(copy);}),
+                            ()->confirm("Delete reminder?","You can create another reminder at any time.",()->write(()->app.model.repository.deleteReminder(r)))}));
+            if(!r.enabled)row.setAlpha(0.6f);
+            com.example.financebuddy.ui.common.A11y.onTap(row,"edit, pause or delete");
+        }
     }
     /** Missed entries older than FinanceRepository.CATCH_UP_DAYS are shown for review, never posted silently. */
     void catchUpCard(LinearLayout box,RecurringTransaction r){

@@ -89,24 +89,25 @@ public final class OverviewScreen extends AppScreen {
     /** The green card: wallet cash when the currency has wallets, else recorded available cash; the period's change underneath. */
     private void balanceCard(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
         LinearLayout card=w.gradientCard(app.content);
-        text(card,(s.hasWallets?"Cash in your wallets · ":"Available cash · ")+s.currency,13,false,w.onCardMuted());
-        text(card,money(s.hasWallets?s.walletCash:s.available,s.currency),32,true,w.onCard());
-        String change=(s.available<0?"− ":"+ ")+money(Math.abs(s.available),s.currency)+" this period";
-        text(card,s.hasWallets?change+" (income less spending, savings and debt payments)":"Recorded income less expenses, savings transfers and debt payments",12,false,w.onCardMuted());
+        text(card,(s.hasWallets?"In your wallets":"Available cash")+" · "+s.currency,13,false,w.onCardMuted());
+        TextView big=text(card,"",32,true,w.onCard());final String cur=s.currency;app.kit.countUp(big,s.hasWallets?s.walletCash:s.available,v->money(v,cur));
+        text(card,(s.available<0?"− ":"+ ")+money(Math.abs(s.available),s.currency)+" this period",12,false,w.onCardMuted());
+        if(s.safeToSpend!=null) safeToSpend(w,card,s);
     }
 
-    /** One number for today, and a tap that shows exactly how it was worked out. */
-    private void safeToSpend(OverviewState s) {
+    /** Inside the hero: one number for today; a tap shows exactly how it was worked out. */
+    private void safeToSpend(com.example.financebuddy.ui.common.HomeWidgets w, LinearLayout hero, OverviewState s) {
         OverviewState.SafeToSpend t=s.safeToSpend;
-        LinearLayout box=card();
-        text(box,"SAFE TO SPEND TODAY",12,true,GREEN);
-        text(box,money(Math.max(0,t.perDay),s.currency),26,true,t.perDay<0?RED:0);
+        LinearLayout pill=new LinearLayout(activity);pill.setOrientation(LinearLayout.VERTICAL);pill.setPadding(dp(14),dp(10),dp(14),dp(10));
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0x24FFFFFF);bg.setCornerRadius(dp(18));pill.setBackground(bg);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(14),0,0);hero.addView(pill,lp);
+        LinearLayout top=new LinearLayout(activity);pill.addView(top);
+        TextView cap=new TextView(activity);cap.setText("Safe to spend today");cap.setTextSize(13);cap.setTextColor(w.onCardMuted());top.addView(cap,new LinearLayout.LayoutParams(0,-2,1));
+        TextView v=new TextView(activity);v.setText(money(Math.max(0,t.perDay),s.currency));v.setTextSize(18);v.setTypeface(null,android.graphics.Typeface.BOLD);v.setTextColor(t.perDay<0?0xFFFFC86B:w.onCard());top.addView(v);
         String month=java.time.LocalDate.now().getMonth().getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.getDefault());
-        if(t.perDay<0) text(box,"Bills still due and money set aside for savings and debt are more than your cash for "+month+". Tap to see why.",13,false,RED);
-        else text(box,"For each of the "+t.daysLeft+" days left in "+month+", after bills and money set aside. Tap to see how.",13,false,muted());
-        View card=(View)box.getParent();
-        card.setContentDescription("Safe to spend today, "+money(Math.max(0,t.perDay),s.currency));com.example.financebuddy.ui.common.A11y.onTap(card,"see how it is worked out");
-        card.setOnClickListener(v->app.ui.info("How \"safe to spend\" is worked out",
+        TextView why=new TextView(activity);why.setText(t.perDay<0?"Bills and set-asides are more than your cash for "+month+" · How?":t.daysLeft+" days left in "+month+" · How?");why.setTextSize(12);why.setTextColor(w.onCardMuted());pill.addView(why);
+        pill.setContentDescription("Safe to spend today, "+money(Math.max(0,t.perDay),s.currency));com.example.financebuddy.ui.common.A11y.onTap(pill,"see how it is worked out");
+        pill.setOnClickListener(x->app.ui.info("How \"safe to spend\" is worked out",
                 "Cash this month (income less spending, savings and debt payments): "+money(t.available,s.currency)
                 +"\n− Bills still due this month: "+money(t.billsStillDue,s.currency)
                 +"\n− Still set aside in your budget for savings and debt: "+money(t.reservesLeft,s.currency)
@@ -121,7 +122,7 @@ public final class OverviewScreen extends AppScreen {
         LinearLayout box=card();
         if(s.recent.isEmpty()){text(box,"Nothing recorded in this period yet. Use Expense or Income above.",14,false,muted());return;}
         for(OverviewState.RecentEntry e:s.recent){
-            w.listRow(box,initial(e.title),e.title,e.category,(e.income?"+ ":"− ")+money(e.amount,s.currency),e.income?GREEN:0,e.when,()->openEntry(e));
+            app.kit.row(box,app.kit.forName(e.title+" "+e.category,e.income),e.title,e.category+" · "+e.when,(e.income?"+ ":"− ")+money(e.amount,s.currency),e.income?GREEN:0,()->openEntry(e));
         }
     }
     /** First letter or digit, upper case; "•" when there is none (e.g. a name of only spaces or emoji). */
@@ -222,14 +223,13 @@ public final class OverviewScreen extends AppScreen {
         w.quickAction(actions,"+","Income",()->app.activityScreen.incomeForm(null));
         w.quickAction(actions,"✓","Plan day",activity::planDay);
         w.quickAction(actions,"≡","Bills",()->activity.open(com.example.financebuddy.R.id.nav_schedules));
-        if(s.safeToSpend!=null) safeToSpend(s);
         recent(w,s);
         goalsStrip(w,s);
-        LinearLayout period=card(); text(period,"This period",19,true,0);
-        stat(period,"Income",s.income,GREEN); stat(period,"Expenses",s.expenses,RED);
-        stat(period,"Savings transfers",s.savingsFlow,GREEN); stat(period,"Debt payments",s.debtFlow,muted());
-        LinearLayout balances=card(); text(balances,"Where you stand",19,true,0);
-        stat(balances,"Total savings · all time",s.saved,GREEN); stat(balances,"Outstanding debt · all time",s.debt,s.debt>0?ORANGE:GREEN);
+        section("This period");
+        LinearLayout grid=new LinearLayout(activity);grid.setOrientation(LinearLayout.VERTICAL);app.content.addView(grid);
+        LinearLayout r1=new LinearLayout(activity);grid.addView(r1);LinearLayout r2=new LinearLayout(activity);grid.addView(r2);
+        tile(r1,"Income",s.income,GREEN,s.currency);tile(r1,"Spent",s.expenses,0,s.currency);
+        tile(r2,"Saved · all time",s.saved,GREEN,s.currency);tile(r2,"Owed · all time",s.debt,s.debt>0?ORANGE:GREEN,s.currency);
         spendingChart(w,s);
         section("Budget health");
         for(Budget b:s.activeBudgets) app.budgetsScreen.budgetCard(b,false);
@@ -243,10 +243,36 @@ public final class OverviewScreen extends AppScreen {
         String change=FinancialAnalytics.spendingChangeInsight(s.expenses,s.priorExpenses,s.currency);if(!change.isEmpty()){text(insights,change+" Compared with "+s.priorStart+" to "+s.priorEnd+".",14,false,muted());found=true;}
         if(app.period.equals("This month")&&(s.income>0||s.expenses>0)){monthEndInsight(insights,s.income,s.expenses,s.savingsFlow,s.debtFlow);found=true;}
         if(!found) text(insights,"Record income and expenses to reveal useful patterns in your own data.",14,false,muted());
+        oneTip(insights);
         section("Upcoming payments"); upcoming();
     }
+    /** A small soft tile: label over an amount; two share a row. */
+    private void tile(LinearLayout row,String label,long amount,int color,String currency){
+        LinearLayout t=new LinearLayout(activity);t.setOrientation(LinearLayout.VERTICAL);t.setPadding(dp(14),dp(12),dp(14),dp(12));
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(app.homeWidgets.color(com.example.financebuddy.R.color.fb_surface));bg.setCornerRadius(dp(20));t.setBackground(bg);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(row.getChildCount()>0?dp(6):0,dp(6),row.getChildCount()>0?0:dp(6),0);row.addView(t,lp);
+        TextView l=new TextView(activity);l.setText(label);l.setTextSize(12);l.setTextColor(muted());t.addView(l);
+        TextView v=new TextView(activity);v.setText(money(amount,currency));v.setTextSize(17);v.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)v.setTextColor(color);t.addView(v);
+        t.setFocusable(true);t.setContentDescription(label+", "+money(amount,currency));
+    }
+    /** Insights read as one tip; the rest wait behind "Show n more". */
+    private void oneTip(LinearLayout box){
+        int n=box.getChildCount();if(n<2)return;
+        for(int i=1;i<n;i++)box.getChildAt(i).setVisibility(View.GONE);
+        TextView more=new TextView(activity);more.setText("Show "+(n-1)+" more");more.setTextSize(14);more.setTypeface(null,android.graphics.Typeface.BOLD);
+        more.setTextColor(app.homeWidgets.color(com.example.financebuddy.R.color.fb_on_tint));more.setMinHeight(dp(48));more.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        more.setOnClickListener(v->{for(int i=1;i<n;i++)box.getChildAt(i).setVisibility(View.VISIBLE);more.setVisibility(View.GONE);});
+        box.addView(more);
+    }
 
-    void upcoming(){LinearLayout box=card();List<Debt> outstanding=new ArrayList<>();for(Debt d:app.data.debts)if(d.currency.equals(app.currency)&&d.outstandingMinor>0)outstanding.add(d);outstanding.sort(Comparator.comparing(d->d.deadline));for(int i=0;i<Math.min(3,outstanding.size());i++){Debt d=outstanding.get(i);text(box,d.creditor+" · "+d.deadline+" · "+money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),14,false,d.deadline.compareTo(LocalDate.now().toString())<0?RED:0);}if(outstanding.isEmpty())text(box,"No outstanding debt payments in "+app.currency+".",14,false,muted());}
+    void upcoming(){
+        LinearLayout box=card();List<Debt> outstanding=new ArrayList<>();
+        for(Debt d:app.data.debts)if(d.currency.equals(app.currency)&&d.outstandingMinor>0)outstanding.add(d);
+        outstanding.sort(Comparator.comparing(d->d.deadline));
+        for(int i=0;i<Math.min(3,outstanding.size());i++){Debt d=outstanding.get(i);boolean late=d.deadline.compareTo(LocalDate.now().toString())<0;
+            app.kit.row(box,app.kit.forName(d.creditor+" loan",false),d.creditor,(late?"Overdue · ":"Due ")+d.deadline,money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),late?RED:0,()->{app.goalsSegment=1;activity.selectTab(com.example.financebuddy.R.id.nav_goals);});}
+        if(outstanding.isEmpty())text(box,"Nothing due in "+app.currency+".",14,false,muted());
+    }
 
     /** D11: recurring bills count once; only the remaining day-to-day spending is extrapolated, from day 7. */
     void monthEndInsight(LinearLayout insights,long income,long expenses,long savingsFlow,long debtFlow){
