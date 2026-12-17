@@ -53,7 +53,7 @@ public class NavigationSmokeTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             windowFocused(scenario);   // a tap before the window has focus is dropped (seen on the test phone)
             onView(tab(BUDGETS)).perform(click());
-            onView(withText("Make room for what matters")).check(matches(isDisplayed()));
+            onView(withText("Your budgets")).check(matches(isDisplayed()));
             onView(withId(R.id.addButton)).perform(click());
             onView(withText("Create budget")).check(matches(isDisplayed()));
             onView(withText("Save")).perform(click());

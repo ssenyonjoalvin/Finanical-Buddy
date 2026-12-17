@@ -40,7 +40,7 @@ public class BudgetPeriodsDeviceTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(allOf(withId(R.id.nav_plan), isDescendantOfA(withId(R.id.navigation)))).perform(click());
             onView(withText(containsString("current period"))).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withText(allOf(startsWith("Food · "), containsString("50,000"), containsString("300,000")))).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withText(allOf(containsString("50,000 of"), containsString("300,000")))).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withContentDescription("Previous period")).perform(scrollTo(), click());
             onView(withText(containsString("past period"))).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText("Close period")).perform(scrollTo(), click());

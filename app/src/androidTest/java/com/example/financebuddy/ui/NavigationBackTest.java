@@ -62,9 +62,9 @@ public class NavigationBackTest {
     @Test public void rotationKeepsTheScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(tab(R.id.nav_plan)).perform(click());
-            onView(withText("Make room for what matters")).check(matches(isDisplayed()));
+            onView(withText("Your budgets")).check(matches(isDisplayed()));
             scenario.recreate();
-            onView(withText("Make room for what matters")).check(matches(isDisplayed()));
+            onView(withText("Your budgets")).check(matches(isDisplayed()));
         }
     }
 
