@@ -27,6 +27,8 @@ public final class Shell {
     public int planSegment = 0, goalsSegment = 0;
     /** The scenario shown on screen 10 (S3). */
     public long scenarioId;
+    /** The daily session shown on screen 15 (S8). */
+    public long dailyId;
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */

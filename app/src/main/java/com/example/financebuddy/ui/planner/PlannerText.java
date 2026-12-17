@@ -104,6 +104,20 @@ public final class PlannerText {
         return parts.isEmpty() ? "Same totals (names, order or schedule changed)" : String.join(" · ", parts);
     }
 
+    /**
+     * S8: may a checklist chip save at once? Only for a first outcome (corrections need a reason) on an open day,
+     * and, for a payment, only when no expense already recorded that day could be this one (it might need linking).
+     */
+    public static boolean oneTap(boolean payment, int recordVersion, boolean dayClosed, int possibleMatches) {
+        if (recordVersion > 0 || dayClosed) return false;
+        return !payment || possibleMatches == 0;
+    }
+
+    /** S8's summary line: "Spent 12,000 of 15,000 planned · 2 pending". */
+    public static String daySummary(String spent, String planned, int pending) {
+        return "Spent " + spent + " of " + planned + " planned" + (pending == 0 ? " · all done" : " · " + pending + " pending");
+    }
+
     /** "+86,000" / "−132,000" / "±0" from an already formatted absolute amount. */
     public static String signed(long delta, String absoluteFormatted) {
         return delta > 0 ? "+" + absoluteFormatted : delta < 0 ? "−" + absoluteFormatted : "±0";

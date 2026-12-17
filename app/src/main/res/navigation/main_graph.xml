@@ -32,4 +32,7 @@
     <!-- S7: propose a budget from Shell.scenarioId. -->
     <fragment android:id="@+id/nav_propose" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Propose budget">
         <argument android:name="screen" app:argType="integer" android:defaultValue="14" /></fragment>
+    <!-- S8: one day's checklist (Shell.dailyId). -->
+    <fragment android:id="@+id/nav_daily" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Daily checklist">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="15" /></fragment>
 </navigation>

@@ -62,7 +62,7 @@ public class MainActivity extends AppCompatActivity {
         app.scenarioModel = new ViewModelProvider(this).get(ScenarioViewModel.class);
         if (app.model.state.getValue() != null) app.data = app.model.state.getValue();
         app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
-        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.homeChart=saved.getInt("homeChart",1);app.goalsSegment=saved.getInt("goalsSegment",0);app.scenarioId=saved.getLong("scenarioId",0);}
+        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.homeChart=saved.getInt("homeChart",1);app.goalsSegment=saved.getInt("goalsSegment",0);app.scenarioId=saved.getLong("scenarioId",0);app.dailyId=saved.getLong("dailyId",0);}
         app.scenarioScreen = new ScenarioScreen(this, null, app.scenarioModel, app.currency);   // its column is set when the planner is shown
         if (saved != null) app.scenarioScreen.pageWindow = saved.getInt("scenarioWindow", 2);
         app.newScenario = new com.example.financebuddy.ui.planner.NewScenarioScreen(this, app.scenarioModel, () -> app.data.transactions, () -> app.common.currencies(), app.currency,
@@ -83,14 +83,14 @@ public class MainActivity extends AppCompatActivity {
                 last = destination.getId();
             }
         });
-        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(app.screen==11)app.newScenario.addRow();else if(app.screen==0||app.screen==2)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
+        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(app.screen==11)app.newScenario.addRow();else if(app.screen==15)app.scenarioScreen.dailyAdd();else if(app.screen==0||app.screen==2)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
         app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10 || app.screen >= 12) render(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
-    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("homeChart",app.homeChart);saved.putInt("goalsSegment",app.goalsSegment);saved.putLong("scenarioId",app.scenarioId);saved.putInt("scenarioWindow",app.scenarioScreen.pageWindow);saved.putString("scenarioDraft",app.newScenario.draft.toJson());}
+    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("homeChart",app.homeChart);saved.putInt("goalsSegment",app.goalsSegment);saved.putLong("scenarioId",app.scenarioId);saved.putLong("dailyId",app.dailyId);saved.putInt("scenarioWindow",app.scenarioScreen.pageWindow);saved.putString("scenarioDraft",app.newScenario.draft.toJson());}
 
     /** The state shared with the screens and FormDialog. */
     public Shell shell() { return app; }
@@ -106,6 +106,8 @@ public class MainActivity extends AppCompatActivity {
     public void openProposal(long id) { app.scenarioId = id; open(R.id.nav_propose); }
     /** After S7 creates a budget: back to the plan's page, saying where the budget is. */
     public void budgetCreated(String plan) { app.nav.popBackStack(); app.common.toast("Budget created from " + plan + ". Find it under Plan › Budgets."); }
+    /** S8: one day's checklist. */
+    public void openDaily(long id) { app.dailyId = id; open(R.id.nav_daily); }
     /** S2: a new, empty scenario form. */
     public void newScenario() { app.newScenario.reset(app.currency); open(R.id.nav_scenario_new); }
     /** Opens a screen; Back returns to the one before. */
@@ -157,7 +159,7 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 14) { app.scenarioScreen.proposePage(content, app.scenarioId); return; }   // likewise; only its preview redraws
         content.removeAllViews();
         try{switch (app.screen) { case 1: plan(content); break; case 2: app.activityScreen.transactions(); break; case 3: goalsAndDebts(content); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 15: app.scenarioScreen.dailyPage(content, app.dailyId); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */

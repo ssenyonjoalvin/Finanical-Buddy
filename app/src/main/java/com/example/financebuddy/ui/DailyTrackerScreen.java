@@ -23,7 +23,7 @@ public final class DailyTrackerScreen {
     private final AppCompatActivity activity;
     private final Ui ui;
     private final ScenarioViewModel model;
-    private AlertDialog sessionDialog, listDialog;
+    private AlertDialog listDialog;
     private LinearLayout sessionBody, listBody;
     private long openId;
     public DailyTrackerScreen(AppCompatActivity activity, ScenarioViewModel model) {
@@ -59,12 +59,17 @@ public final class DailyTrackerScreen {
     public void refresh() {
         if (listDialog != null && listDialog.isShowing()) fillList();
         if (inline != null && inline.isAttachedToWindow()) list(inline);
-        if (sessionDialog != null && sessionDialog.isShowing()) fillSession();
+        if (sessionBody != null && sessionBody.isAttachedToWindow()) fillSession();
     }
+    /** S8: a day opens on its own screen (Back returns to where it was started). */
     private void open(long id) {
-        if (sessionDialog != null) sessionDialog.dismiss();
-        openId = id; sessionBody = column(); sessionDialog = show("Daily checklist", sessionBody); fillSession();
+        if (listDialog != null) listDialog.dismiss();
+        ((com.example.financebuddy.MainActivity) activity).openDaily(id);
     }
+    /** The + button on the checklist screen. */
+    public void addUnplanned() { DailyScenarioSession s = current(); if (s != null) add(s); }
+    /** Draws day {@code id} into the screen's column (screen 15). */
+    public void page(LinearLayout into, long id) { openId = id; sessionBody = into; fillSession(); }
     private DailyScenarioSession current() { for (DailyScenarioSession s : model.dailySessions) if (s.id == openId) return s; return null; }
     private List<DailyReconciliation.Entry> entries(DailyScenarioSession s) {
         List<DailyReconciliation.Entry> result = new ArrayList<>();
@@ -80,35 +85,106 @@ public final class DailyTrackerScreen {
     private void fillSession() {
         sessionBody.removeAllViews(); DailyScenarioSession s = current();
         if (s == null) { text(sessionBody, "Loading saved daily session…"); return; }
-        sessionDialog.setTitle(s.scenarioName + " · " + s.date);
-        text(sessionBody, s.status + " · " + s.estimateType + " · " + s.currency + "\nChanges here affect this day only and save automatically.");
+        TextView title = ui.text(sessionBody, s.scenarioName, 24, 8, true, 0);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        boolean closed = s.status.equals("CLOSED");
+        ui.text(sessionBody, s.date + " · " + s.estimateType.toLowerCase(java.util.Locale.ROOT) + " estimates · " + s.currency + (closed ? " · Closed" : ""), 14, 2, false, ui.muted());
+        // The summary first, so the day's state is visible before the list.
         try {
             DailyReconciliation.Summary summary = DailyReconciliation.summarize(entries(s));
+            LinearLayout box = ui.card(sessionBody);
+            TextView line = ui.text(box, com.example.financebuddy.ui.planner.PlannerText.daySummary(Money.bare(summary.actual, s.currency), Money.bare(summary.planned, s.currency), summary.pendingCount), 17, 2, true, 0);
+            line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            android.widget.ProgressBar bar = new android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(Math.max(1, summary.count)); bar.setProgress(summary.resolved);
+            bar.setContentDescription(summary.resolved + " of " + summary.count + " items done");
+            box.addView(bar, new LinearLayout.LayoutParams(-1, dp(12)));
+            if (summary.savings > 0 || summary.overspending > 0 || summary.unplanned > 0)
+                ui.text(box, "Saved " + Money.bare(summary.savings, s.currency) + " · over " + Money.bare(summary.overspending, s.currency) + " · unplanned " + Money.bare(summary.unplanned, s.currency), 14, 2, false, 0);
             long original = 0; for (DailyScenarioItem i : model.dailyItems(s.id)) original = Math.addExact(original, i.originalPlannedMinor);
-            text(sessionBody, "Original snapshot: " + money(original, s.currency) + "\nCurrent planned total: " + money(summary.planned, s.currency) + "\nConfirmed actual: " + money(summary.actual, s.currency)
-                    + "\nConfirmed savings: " + money(summary.savings, s.currency) + "\nOverspending: " + money(summary.overspending, s.currency)
+            final long originalTotal = original;
+            ui.outlinedButton(box, "Details", () -> ui.info("Day summary", "Original snapshot: " + money(originalTotal, s.currency) + "\nCurrent planned total: " + money(summary.planned, s.currency)
+                    + "\nConfirmed actual: " + money(summary.actual, s.currency) + "\nConfirmed savings: " + money(summary.savings, s.currency) + "\nOverspending: " + money(summary.overspending, s.currency)
                     + "\nUnplanned spending: " + money(summary.unplanned, s.currency) + "\nPending / remaining expected: " + money(summary.pending, s.currency) + " (" + summary.pendingCount + " items)"
-                    + "\nConfirmed variance: " + money(summary.variance, s.currency) + "\nCompletion: " + summary.completion() + "% (" + summary.resolved + "/" + summary.count + ")");
-            text(sessionBody, "Pending amounts are not savings. Skipped and cancelled costs affect confirmed variance, but are shown separately from genuine savings.");
+                    + "\nConfirmed variance: " + money(summary.variance, s.currency) + "\nCompletion: " + summary.completion() + "%"
+                    + "\n\nPending amounts are not savings. Skipped and cancelled costs are shown apart from genuine savings."));
         } catch (RuntimeException e) { text(sessionBody, "Summary unavailable: " + e.getMessage()); }
-        button(sessionBody, "+ Add unplanned expense", () -> add(s));
-        button(sessionBody, s.status.equals("CLOSED") ? "Reopen day" : "Close day", () -> close(s));
-        button(sessionBody, "Adjustment history", () -> history(s));
-        for (DailyScenarioItem i : model.dailyItems(s.id)) {
-            ActualExpenseRecord r = model.dailyRecord(i.id);
-            LinearLayout item = column(); sessionBody.addView(item);
-            text(item, (i.position + 1) + ". " + i.name + (i.unplanned ? " · Unplanned" : "") + "\n" + i.category + "\nPlanned " + money(i.plannedMinor, s.currency)
-                    + " · Actual " + (r == null || r.status.equals("PENDING") ? "unresolved" : money(r.actualMinor, s.currency)) + "\n" + (r == null ? "PENDING" : r.status));
-            if (r != null && !r.customOutcome.isEmpty()) text(item, r.customOutcome);
-            if (r != null && !r.explanation.isEmpty()) text(item, r.explanation);
-            if (!i.notes.isEmpty()) text(item, i.notes);
-            if (r != null) {
-                if (r.status.equals("PENDING") && i.plannedMinor > 0) button(item, "Paid as planned", () -> outcomeForm(s, i, r, "PAID_AS_PLANNED"));
-                if (r.status.equals("PENDING") && i.unplanned) button(item, "Record actual amount", () -> outcomeForm(s, i, r, "PAID_MORE"));
-                button(item, r.status.equals("PENDING") ? "Choose outcome" : "Correct outcome", () -> outcomes(s, i, r));
+        for (DailyScenarioItem i : model.dailyItems(s.id)) itemCard(s, i, closed);
+        LinearLayout actions = new LinearLayout(activity); actions.setOrientation(LinearLayout.VERTICAL); sessionBody.addView(actions);
+        button(actions, "+ Add unplanned expense", () -> add(s));
+        button(actions, closed ? "Reopen day" : "Close day", () -> close(s));
+        button(actions, "Adjustment history", () -> history(s));
+        ui.text(sessionBody, "Changes here affect this day only and save automatically. Tapping a chip records what you confirm; nothing is recorded from estimates on its own.", 13, 6, false, ui.muted());
+    }
+    /** One item: what was planned, its outcome, and one-tap chips for the common outcomes. */
+    private void itemCard(DailyScenarioSession s, DailyScenarioItem i, boolean closed) {
+        ActualExpenseRecord r = model.dailyRecord(i.id);
+        LinearLayout card = ui.card(sessionBody);
+        String status = r == null ? "PENDING" : r.status;
+        ui.text(card, i.name + (i.unplanned ? " · Unplanned" : ""), 17, 2, true, 0);
+        ui.text(card, i.category + " · planned " + Money.bare(i.plannedMinor, s.currency)
+                + (status.equals("PENDING") ? " · pending" : " · " + label(status) + (DailyReconciliation.payment(status) ? " " + Money.bare(r.actualMinor, s.currency) : "")), 14, 2, false, status.equals("PENDING") ? ui.muted() : 0);
+        if (r != null && !r.customOutcome.isEmpty()) ui.text(card, r.customOutcome, 13, 2, false, ui.muted());
+        if (!i.notes.isEmpty()) ui.text(card, i.notes, 13, 2, false, ui.muted());
+        if (r == null) return;
+        com.google.android.material.chip.ChipGroup chips = new com.google.android.material.chip.ChipGroup(activity); card.addView(chips);
+        if (status.equals("PENDING") && !closed) {
+            if (i.unplanned || i.plannedMinor == 0) chip(chips, "Record amount", "Record what " + i.name + " cost", () -> outcomeForm(s, i, r, "PAID_MORE"));
+            else {
+                chip(chips, "✓ As planned", "Paid " + i.name + " as planned", () -> quick(s, i, r, "PAID_AS_PLANNED", i.plannedMinor));
+                chip(chips, "Less", "Paid less for " + i.name, () -> outcomeForm(s, i, r, "PAID_LESS"));
+                chip(chips, "More", "Paid more for " + i.name, () -> outcomeForm(s, i, r, "PAID_MORE"));
+                chip(chips, "Free", i.name + " was free or avoided", () -> quick(s, i, r, "FREE_OR_AVOIDED", 0));
             }
-            button(item, "Edit this day’s item", () -> edit(s, i));
+            chip(chips, "Skip", "Skip " + i.name, () -> quick(s, i, r, "SKIPPED", 0));
+        } else chip(chips, "Correct", "Correct the outcome of " + i.name, () -> outcomes(s, i, r));
+        chip(chips, "⋯", "More choices for " + i.name, () -> new MaterialAlertDialogBuilder(activity).setTitle(i.name)
+                .setItems(new String[]{"All outcomes (cancelled, other, pending…)", "Edit this day’s item"}, (d, w) -> { if (w == 0) outcomes(s, i, r); else edit(s, i); }).show());
+    }
+    private void chip(com.google.android.material.chip.ChipGroup group, String text, String description, Runnable action) {
+        com.google.android.material.chip.Chip c = new com.google.android.material.chip.Chip(activity, null, com.google.android.material.R.attr.chipStyle);
+        c.setText(text); c.setContentDescription(description); c.setSaveEnabled(false);
+        c.setOnClickListener(v -> action.run());
+        group.addView(c);
+    }
+    private static String label(String status) {
+        switch (status) {
+            case "PAID_AS_PLANNED": return "paid as planned";
+            case "PAID_LESS": return "paid less";
+            case "PAID_MORE": return "paid more";
+            case "FREE_OR_AVOIDED": return "free or avoided";
+            default: return status.toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
         }
+    }
+    /** Expenses already in Activity that day which this item's payment could be (linking avoids counting twice). */
+    private List<LedgerTransaction> candidates(DailyScenarioSession s, DailyScenarioItem i) {
+        List<LedgerTransaction> payments = new ArrayList<>();
+        for (LedgerTransaction t : model.transactions) {
+            if (!t.date.equals(s.date) || !t.currency.equals(s.currency) || !t.status.equals("POSTED")) continue;
+            boolean elsewhere = false; for (ActualExpenseRecord other : model.dailyRecords) if (Objects.equals(other.transactionId, t.id) && other.dailyItemId != i.id) elsewhere = true;
+            for (ScenarioActual legacy : model.actuals) if (legacy.transactionId == t.id && !Objects.equals(i.sourceItemId, legacy.itemId)) elsewhere = true;
+            if (!elsewhere) payments.add(t);
+        }
+        return payments;
+    }
+    /**
+     * One tap: saves at once when safe (see PlannerText.oneTap) and offers Undo; otherwise opens the full form
+     * so a matching Activity expense can be linked instead of recorded twice.
+     */
+    private void quick(DailyScenarioSession s, DailyScenarioItem i, ActualExpenseRecord r, String status, long paid) {
+        boolean payment = DailyReconciliation.payment(status);
+        if (payment && LocalDate.parse(s.date).isAfter(LocalDate.now())) { ui.info("Not yet", "Payments can only be confirmed for today or a past date."); return; }
+        if (!com.example.financebuddy.ui.planner.PlannerText.oneTap(payment, r.version, s.status.equals("CLOSED"), payment ? candidates(s, i).size() : 0)) { outcomeForm(s, i, r, status); return; }
+        model.write(() -> model.dailyRepository.outcome(i.id, i.version, r.version, status, paid, "", "", false, null, false), () ->
+                com.google.android.material.snackbar.Snackbar.make(activity.findViewById(android.R.id.content), i.name + ": " + label(status) + (paid > 0 ? " · " + money(paid, s.currency) : ""), 6000)
+                        .setAnchorView(activity.findViewById(com.example.financebuddy.R.id.navigation))
+                        .setAction("Undo", v -> {
+                            DailyScenarioItem now = null; for (DailyScenarioItem x : model.dailyItems(s.id)) if (x.id == i.id) now = x;
+                            ActualExpenseRecord latest = model.dailyRecord(i.id);
+                            if (now == null || latest == null) return;
+                            int itemVersion = now.version, recordVersion = latest.version;
+                            model.write(() -> model.dailyRepository.outcome(i.id, itemVersion, recordVersion, "PENDING", 0, "", "Undone from the checklist", false, null, false), () -> { });
+                        }).show());
     }
     private void add(DailyScenarioSession s) {
         Form f = new Form(); EditText name = f.field("Expense name", "", false), category = f.field("Your category", "", false), notes = f.field("Notes / reason (required for a closed day)", "", false);
@@ -138,14 +214,9 @@ public final class DailyTrackerScreen {
         EditText explanation = f.field(r.version > 0 || s.status.equals("CLOSED") || status.equals("OTHER") ? "Explanation / correction reason (required)" : "Reason · optional", "", false);
         CheckBox alternative = new CheckBox(activity); alternative.setText("Lift or alternative transport arrangement");
         if (status.equals("FREE_OR_AVOIDED") || status.equals("PAID_LESS")) { alternative.setChecked(r.alternativeTransport); f.body.addView(alternative); }
-        List<LedgerTransaction> payments = new ArrayList<>(); List<String> choices = new ArrayList<>(); choices.add(r.ownsTransaction && r.transactionId != null ? "Update this checklist’s existing payment" : "Create a new payment");
+        List<LedgerTransaction> payments = candidates(s, i); List<String> choices = new ArrayList<>(); choices.add(r.ownsTransaction && r.transactionId != null ? "Update this checklist’s existing payment" : "Create a new payment");
         int selected = 0;
-        for (LedgerTransaction t : model.transactions) {
-            if (!t.date.equals(s.date) || !t.currency.equals(s.currency) || !t.status.equals("POSTED")) continue;
-            boolean elsewhere = false; for (ActualExpenseRecord other : model.dailyRecords) if (Objects.equals(other.transactionId, t.id) && other.dailyItemId != i.id) elsewhere = true;
-            for (ScenarioActual legacy : model.actuals) if (legacy.transactionId == t.id && !Objects.equals(i.sourceItemId, legacy.itemId)) elsewhere = true;
-            if (!elsewhere) { payments.add(t); choices.add("Link existing: " + t.description + " · " + money(t.amountMinor, s.currency)); if (Objects.equals(r.transactionId, t.id)) selected = choices.size() - 1; }
-        }
+        for (LedgerTransaction t : payments) { choices.add("Link existing: " + t.description + " · " + money(t.amountMinor, s.currency)); if (Objects.equals(r.transactionId, t.id)) selected = choices.size() - 1; }
         Spinner payment = null;
         CheckBox distinct = new CheckBox(activity); distinct.setText("If a matching payment exists, this is a separate additional payment");
         if (monetary) { payment = f.choice("Payment source · link an Activity expense to avoid duplication", choices.toArray(new String[0]), choices.get(selected)); f.body.addView(distinct); }

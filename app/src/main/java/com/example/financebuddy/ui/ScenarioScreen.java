@@ -106,6 +106,9 @@ public final class ScenarioScreen {
     public void createPlan() { ((com.example.financebuddy.MainActivity) activity).newScenario(); }
     /** The Plan tab's Daily segment: the saved daily sessions, drawn into the tab. */
     public void dailyList(LinearLayout into) { daily.list(into); }
+    /** S8: one day's checklist on its own screen (screen 15). */
+    public void dailyPage(LinearLayout into, long sessionId) { daily.page(into, sessionId); }
+    public void dailyAdd() { daily.addUnplanned(); }
     private long latestRevision(long id) {
         for (ScenarioRevision revision : model.revisions) if (revision.scenarioId == id) return revision.id;
         return 0;
