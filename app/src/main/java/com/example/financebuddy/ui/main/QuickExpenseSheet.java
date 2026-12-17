@@ -114,7 +114,7 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         amount = new EditText(c); amount.setId(AMOUNT_ID); amount.setHint("0"); amount.setTextSize(32); amount.setTypeface(null, Typeface.BOLD);
         amount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         amount.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        amount.setContentDescription("Amount in " + currency);
+        com.example.financebuddy.ui.common.A11y.label(amount, "Amount in " + currency);
         amountRow.addView(amount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         box.addView(amountRow);
         warning = label(box, "", 14, false);
@@ -139,7 +139,7 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
             for (Account a : wallets) chip(paid, a.name, a.id == walletId, () -> walletId = a.id);
         }
 
-        note = new EditText(c); note.setId(NOTE_ID); note.setHint("Note (optional)"); note.setSingleLine(true);
+        note = new EditText(c); note.setMinimumHeight(dp(48)); note.setId(NOTE_ID); note.setHint("Note (optional)"); note.setSingleLine(true);
         note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         box.addView(note);
 

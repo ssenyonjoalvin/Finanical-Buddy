@@ -105,7 +105,7 @@ public final class OverviewScreen extends AppScreen {
         if(t.perDay<0) text(box,"Bills still due and money set aside for savings and debt are more than your cash for "+month+". Tap to see why.",13,false,RED);
         else text(box,"For each of the "+t.daysLeft+" days left in "+month+", after bills and money set aside. Tap to see how.",13,false,muted());
         View card=(View)box.getParent();
-        card.setContentDescription("Safe to spend today, "+money(Math.max(0,t.perDay),s.currency)+". Double tap for the breakdown.");
+        card.setContentDescription("Safe to spend today, "+money(Math.max(0,t.perDay),s.currency));com.example.financebuddy.ui.common.A11y.onTap(card,"see how it is worked out");
         card.setOnClickListener(v->app.ui.info("How \"safe to spend\" is worked out",
                 "Cash this month (income less spending, savings and debt payments): "+money(t.available,s.currency)
                 +"\n− Bills still due this month: "+money(t.billsStillDue,s.currency)
@@ -144,7 +144,7 @@ public final class OverviewScreen extends AppScreen {
             String by=g.targetDate.isEmpty()?"":" · by "+g.targetDate;
             w.listRow(box,initial(g.name),g.name,money(g.currentMinor,s.currency)+" of "+money(g.targetMinor,s.currency)+by,
                     percent(g.currentMinor,g.targetMinor)+"%",GREEN,null,()->app.goalsScreen.goalDetails(g));
-            progress(box,g.currentMinor,g.targetMinor);
+            progress(box,g.currentMinor,g.targetMinor,g.name+" saved");
         }
     }
 

@@ -17,7 +17,7 @@ public class MaterialForm {
     }
     public EditText field(String hint, String initial, boolean number) {
         TextInputLayout wrapper = new TextInputLayout(ui.activity); wrapper.setHint(hint);
-        EditText input = new TextInputEditText(ui.activity); input.setText(initial); input.setTextSize(16); input.setSingleLine();
+        EditText input = new TextInputEditText(ui.activity); input.setText(initial); input.setTextSize(16); input.setSingleLine(); input.setMinimumHeight(ui.dp(48));
         if (number) input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         wrapper.addView(input);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, ui.dp(8), 0, 0);

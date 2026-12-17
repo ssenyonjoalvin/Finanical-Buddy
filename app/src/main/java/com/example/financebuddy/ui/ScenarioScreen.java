@@ -89,6 +89,7 @@ public final class ScenarioScreen {
             if (pr.hasIncome) ui.text(box, "Left after spending: " + money(pr.net(1), p.currency), 13, 2, false, ui.muted());
         } catch (RuntimeException e) { total.setText("—"); ui.text(box, "Review this scenario’s schedule or amounts.", 13, 2, false, ui.muted()); }
         box.setOnClickListener(v -> { if (variant && owner != null) whatIf(owner, p); else detail(p); });
+        com.example.financebuddy.ui.common.A11y.onTap(box, variant ? "open this what-if" : "open this plan");
         box.setContentDescription(null);
         for (ScenarioPlan v : g.variants) {
             String delta;
@@ -99,6 +100,7 @@ public final class ScenarioScreen {
             TextView row = ui.text(box, "▸ " + v.name + (v.archived ? " · Archived" : "") + " (" + delta + ")", 14, 10, false, 0);
             row.setMinHeight(dp(48)); row.setGravity(android.view.Gravity.CENTER_VERTICAL);
             row.setOnClickListener(x -> whatIf(p, v));
+            com.example.financebuddy.ui.common.A11y.onTap(row, "open this what-if");
             row.setContentDescription("What-if " + v.name + ", " + delta + " a month than " + p.name);
         }
     }
@@ -480,8 +482,8 @@ public final class ScenarioScreen {
         new android.app.DatePickerDialog(activity, (v, y, m, d) -> onPick.accept(LocalDate.of(y, m + 1, d)), current.getYear(), current.getMonthValue() - 1, current.getDayOfMonth()).show();
     }
     private void proposalField(LinearLayout into, String hint, String value, java.util.function.Consumer<String> onChange) {
-        ui.text(into, hint, 13, 4, false, ui.muted());
-        EditText e = new EditText(activity); e.setText(value); e.setContentDescription(hint); e.setSaveEnabled(false); e.setMinHeight(dp(48));
+        TextView caption = ui.text(into, hint, 13, 4, false, ui.muted());
+        EditText e = new EditText(activity); e.setId(View.generateViewId()); caption.setLabelFor(e.getId()); e.setText(value); com.example.financebuddy.ui.common.A11y.label(e, hint); e.setSaveEnabled(false); e.setMinimumHeight(dp(48));
         e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.addTextChangedListener(watcher(() -> { onChange.accept(value(e)); drawProposal(); }));
         into.addView(e, new LinearLayout.LayoutParams(-1, -2));
@@ -786,9 +788,9 @@ public final class ScenarioScreen {
                 name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
                 EditText amount = new EditText(activity);
                 amount.setHint(num(item.realistic, cur)); amount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-                amount.setContentDescription(item.name + " realistic amount, now " + money(item.realistic, cur)); amount.setMinHeight(dp(48)); amount.setSaveEnabled(false);
+                com.example.financebuddy.ui.common.A11y.label(amount, item.name + " realistic amount, now " + money(item.realistic, cur)); amount.setMinimumHeight(dp(48)); amount.setSaveEnabled(false);
                 row.addView(amount, new LinearLayout.LayoutParams(dp(120), -2));
-                CheckBox stop = new CheckBox(activity); stop.setText("Stop"); stop.setContentDescription("Stop " + item.name); stop.setSaveEnabled(false);
+                CheckBox stop = new CheckBox(activity); stop.setMinimumHeight(dp(48)); stop.setText("Stop"); stop.setContentDescription("Stop " + item.name); stop.setSaveEnabled(false);
                 row.addView(stop);
                 amount.addTextChangedListener(watcher(() -> {
                     try { String t = value(amount).replace(",", ""); draft.setRealistic(item.key, t.isEmpty() ? null : FinanceMath.parseMoney(t, cur)); amount.setError(null); }
@@ -801,8 +803,8 @@ public final class ScenarioScreen {
             LinearLayout days = new LinearLayout(activity); days.setGravity(android.view.Gravity.CENTER_VERTICAL); body.addView(days);
             TextView dl = ui.text(days, "Days per month", 15, 2, false, 0); dl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
             EditText cap = new EditText(activity); cap.setHint(basePlan.monthlyDays == 0 ? "all" : String.valueOf(basePlan.monthlyDays));
-            cap.setInputType(InputType.TYPE_CLASS_NUMBER); cap.setMinHeight(dp(48)); cap.setSaveEnabled(false);
-            cap.setContentDescription("Days per month, now " + (basePlan.monthlyDays == 0 ? "all chosen days" : basePlan.monthlyDays));
+            cap.setInputType(InputType.TYPE_CLASS_NUMBER); cap.setMinimumHeight(dp(48)); cap.setSaveEnabled(false);
+            com.example.financebuddy.ui.common.A11y.label(cap, "Days per month, now " + (basePlan.monthlyDays == 0 ? "all chosen days" : basePlan.monthlyDays));
             days.addView(cap, new LinearLayout.LayoutParams(dp(120), -2));
             cap.addTextChangedListener(watcher(() -> {
                 try { draft.setMonthlyDays(value(cap).isEmpty() ? null : Integer.parseInt(value(cap))); cap.setError(null); }
@@ -1111,7 +1113,7 @@ public final class ScenarioScreen {
                 text(body, k.earliest == null ? "On this plan the purchase does not fit within the next year." : "Earliest date it fits and stays safe for 90 days: " + k.earliest + ".", 16);
         }
         text(body, "How this was worked out (" + caseName.toLowerCase(Locale.ROOT) + " case, until " + (k.nextIncome == null ? "90 days from now, as no income is certain" : "your next certain income on " + k.nextIncome) + "):", 14);
-        TableLayout table = table(body);
+        TableLayout table = ui.keyValueTable(body);
         row(table, "Money in liquid wallets now", money(k.liquid, c));
         row(table, "− Planned spending and debt installments", money(k.obligations, c));
         row(table, "− Goal contributions", money(k.goals, c));

@@ -31,6 +31,7 @@ public final class Ui {
     public TextView text(LinearLayout parent, String value, int sizeSp, int padDp, boolean bold, int color) {
         TextView view = new TextView(activity); view.setText(value); view.setTextSize(sizeSp); view.setPadding(0, dp(padDp), 0, dp(padDp));
         if (bold) view.setTypeface(null, Typeface.BOLD);
+        if (bold && sizeSp >= 20) androidx.core.view.ViewCompat.setAccessibilityHeading(view, true);   // TalkBack can jump between sections
         if (color != 0) view.setTextColor(color);
         parent.addView(view); return view;
     }
@@ -41,7 +42,7 @@ public final class Ui {
     }
     /** The planner's plain button; an error thrown by the action is shown as "Review input". */
     public Button plainButton(LinearLayout parent, String label, Runnable action) {
-        Button view = new Button(activity); view.setText(label); view.setAllCaps(false); parent.addView(view);
+        Button view = new Button(activity); view.setText(label); view.setAllCaps(false); view.setMinHeight(dp(48)); parent.addView(view);
         view.setOnClickListener(v -> { try { action.run(); } catch (RuntimeException error) { reviewInput(error); } });
         return view;
     }
@@ -71,9 +72,24 @@ public final class Ui {
         parent.addView(table, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         return table;
     }
+    /** A label / value table with no header row: each row is read as "label, value". */
+    public TableLayout keyValueTable(LinearLayout parent) { TableLayout t = table(parent); t.setTag(new String[0]); return t; }
+    /**
+     * The first row of a table is its header (unless made with keyValueTable). Each later row is read by TalkBack as one item with the header
+     * names ("Category Food, Amount 4,000") instead of cell by cell with no context.
+     */
     public void row(TableLayout table, String... cells) {
         TableRow row = new TableRow(activity);
         for (String value : cells) { TextView cell = new TextView(activity); cell.setText(value); cell.setTextSize(13); cell.setPadding(dp(4), dp(8), dp(8), dp(8)); row.addView(cell); }
+        if (table.getTag() == null) {
+            table.setTag(cells.clone());
+            for (int i = 0; i < row.getChildCount(); i++) ((TextView) row.getChildAt(i)).setTypeface(null, Typeface.BOLD);
+            row.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);   // repeated in every row
+        } else {
+            row.setFocusable(true);
+            row.setContentDescription(A11y.row((String[]) table.getTag(), cells));
+            for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
         table.addView(row);
     }
 
