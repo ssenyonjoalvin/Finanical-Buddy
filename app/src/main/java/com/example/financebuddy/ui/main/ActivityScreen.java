@@ -46,17 +46,80 @@ import com.example.financebuddy.ui.common.Ui;
 public final class ActivityScreen extends AppScreen {
     public ActivityScreen(Shell app) { super(app); }
 
-    public void transactions(){heading("Everyday activity","Small entries. A clearer financial picture.");filters();LinearLayout actions=new LinearLayout(activity);app.content.addView(actions);button(actions,"+ Expense",()->expenseForm(null));button(actions,"+ Income",()->incomeForm(null));button(app.content,"Allocate income across budgets",this::splitIncomeForm);int voided=app.data.voidedTransactions.size()+app.data.voidedIncome.size();if(voided>0)button(app.content,"Voided entries ("+voided+") · history only",this::voidedEntries);
-        EditText search=new EditText(activity);search.setSingleLine();search.setMinimumHeight(dp(48));search.setHint("Search descriptions, sources or categories");search.setText(app.query);app.content.addView(search);LinearLayout list=new LinearLayout(activity);list.setOrientation(LinearLayout.VERTICAL);app.content.addView(list);fillTransactions(list);search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int st,int before,int count){app.query=s.toString();fillTransactions(list);}public void afterTextChanged(Editable e){}});
+    /** UI refresh: title with search and ⋯, All / Income / Expenses pills, In and Out tiles, rows grouped by day. */
+    public void transactions(){
+        LinearLayout top=new LinearLayout(activity);top.setGravity(android.view.Gravity.CENTER_VERTICAL);app.content.addView(top);
+        TextView title=new TextView(activity);title.setText("Activity");title.setTextSize(24);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);
+        top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        iconButton(top,com.example.financebuddy.R.drawable.ic_k_search,"Search",()->{app.activitySearch=!app.activitySearch;if(!app.activitySearch)app.query="";activity.render();});
+        int voided=app.data.voidedTransactions.size()+app.data.voidedIncome.size();
+        iconButton(top,com.example.financebuddy.R.drawable.ic_k_more,"More activity options",()->{
+            List<String> labels=new ArrayList<>(Arrays.asList("+ Expense","+ Income","Allocate income across budgets"));List<Runnable> actions=new ArrayList<>(Arrays.asList(()->expenseForm(null),()->incomeForm(null),this::splitIncomeForm));
+            if(voided>0){labels.add("Voided entries ("+voided+") · history only");actions.add(this::voidedEntries);}
+            app.kit.sheet("Activity",labels.toArray(new String[0]),actions.toArray(new Runnable[0]));});
+        if(app.activitySearch||!app.query.isEmpty()){
+            EditText search=new EditText(activity);search.setSingleLine();search.setMinimumHeight(dp(48));search.setHint("Search");search.setText(app.query);
+            com.example.financebuddy.ui.common.A11y.label(search,"Search descriptions, sources or categories");app.content.addView(search);
+            search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int st,int before,int count){app.query=s.toString();fillTransactions(listHolder);}public void afterTextChanged(Editable e){}});
+            if(app.activitySearch&&app.query.isEmpty())search.requestFocus();
+        }
+        app.kit.pills(app.content,new String[]{"All","Income","Expenses"},app.activityFilter,i->{app.activityFilter=i;activity.render();});
+        filters();
+        LinearLayout list=new LinearLayout(activity);list.setOrientation(LinearLayout.VERTICAL);app.content.addView(list);listHolder=list;
+        fillTransactions(list);
     }
-    void fillTransactions(LinearLayout list){list.removeAllViews();List<ActivityRow> rows=new ArrayList<>();for(Income i:app.data.income)if(matches(i.currency,i.date)&&(i.source+" "+i.notes).toLowerCase(Locale.ROOT).contains(app.query.toLowerCase(Locale.ROOT)))rows.add(new ActivityRow(i.date,()->incomeCard(list,i)));for(LedgerTransaction t:app.data.transactions)if(matches(t.currency,t.date)&&(t.description+" "+t.notes+" "+categoryName(t.categoryId)).toLowerCase(Locale.ROOT).contains(app.query.toLowerCase(Locale.ROOT)))rows.add(new ActivityRow(t.date,()->expenseCard(list,t)));rows.sort((a,b)->b.date.compareTo(a.date));for(ActivityRow row:rows)row.show.run();if(rows.isEmpty())text(list,"No matching activity. Add income or an expense to get started.",15,false,muted());}
-    static class ActivityRow{String date;Runnable show;ActivityRow(String d,Runnable r){date=d;show=r;}}
-    public void expenseCard(LedgerTransaction t){expenseCard(app.content,t);}
-    public void expenseCard(LinearLayout parent,LedgerTransaction t){LinearLayout box=card(parent);text(box,t.description.isEmpty()?categoryName(t.categoryId):t.description,16,true,0);text(box,"− "+money(t.amountMinor,t.currency),20,true,RED);text(box,t.date+" · "+t.paymentMethod+" · "+categoryName(t.categoryId)+" · "+budgetName(t.budgetId),12,false,muted());if(!t.notes.isEmpty())text(box,t.notes,13,false,muted());box.setOnClickListener(v->expenseOptions(t));com.example.financebuddy.ui.common.A11y.onTap(box,"edit or void this expense");}
+    private LinearLayout listHolder;
+    private void iconButton(LinearLayout parent,int icon,String label,Runnable action){
+        ImageButton b=new ImageButton(activity);b.setImageResource(icon);b.setImageTintList(android.content.res.ColorStateList.valueOf(app.homeWidgets.color(com.example.financebuddy.R.color.fb_text)));
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);bg.setColor(app.homeWidgets.color(com.example.financebuddy.R.color.fb_surface));b.setBackground(bg);
+        b.setContentDescription(label);b.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));p.setMargins(dp(8),0,0,0);parent.addView(b,p);
+    }
+    void fillTransactions(LinearLayout list){
+        list.removeAllViews();
+        String q=app.query.toLowerCase(Locale.ROOT);
+        List<ActivityRow> rows=new ArrayList<>();long in=0,out=0;
+        for(Income i:app.data.income)if(matches(i.currency,i.date)&&(i.source+" "+i.notes).toLowerCase(Locale.ROOT).contains(q)){in=add(in,i.amountMinor);if(app.activityFilter!=2)rows.add(new ActivityRow(i.date,box->incomeCard(box,i)));}
+        for(LedgerTransaction t:app.data.transactions)if(matches(t.currency,t.date)&&(t.description+" "+t.notes+" "+categoryName(t.categoryId)).toLowerCase(Locale.ROOT).contains(q)){out=add(out,t.amountMinor);if(app.activityFilter!=1)rows.add(new ActivityRow(t.date,box->expenseCard(box,t)));}
+        LinearLayout tiles=new LinearLayout(activity);list.addView(tiles);
+        sumTile(tiles,"In","+"+money(in,app.currency),GREEN,0);sumTile(tiles,"Out","−"+money(out,app.currency),RED,dp(10));
+        rows.sort((a,b)->b.date.compareTo(a.date));
+        LinearLayout box=card(list);
+        if(rows.isEmpty()){text(box,app.query.isEmpty()?"Nothing recorded in this period yet. Tap + to add.":"Nothing matches “"+app.query+"”.",15,false,muted());return;}
+        String day=null;int order=0;
+        for(ActivityRow row:rows){
+            if(!row.date.equals(day)){day=row.date;app.kit.dayLabel(box,dayName(day));}
+            int before=box.getChildCount();row.show.accept(box);
+            if(box.getChildCount()>before)app.kit.rise(box.getChildAt(box.getChildCount()-1),order++);
+        }
+    }
+    private void sumTile(LinearLayout parent,String label,String value,int color,int marginStart){
+        LinearLayout tile=card(parent);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(marginStart,dp(12),0,0);((View)tile.getParent()).setLayoutParams(p);
+        text(tile,label,12,false,muted());TextView v=text(tile,value,18,true,color);v.setSingleLine();
+        ((View)tile.getParent()).setContentDescription(label+" "+value);
+    }
+    /** "Today", "Yesterday", else "15 Dec" (with the year when it isn't this year). */
+    static String dayName(String iso){
+        LocalDate d=LocalDate.parse(iso),now=LocalDate.now();
+        if(d.equals(now))return "Today";if(d.equals(now.minusDays(1)))return "Yesterday";
+        return d.format(java.time.format.DateTimeFormatter.ofPattern(d.getYear()==now.getYear()?"d MMM":"d MMM yyyy",Locale.getDefault()));
+    }
+    static class ActivityRow{String date;java.util.function.Consumer<LinearLayout> show;ActivityRow(String d,java.util.function.Consumer<LinearLayout> r){date=d;show=r;}}
+    public void expenseCard(LedgerTransaction t){expenseCard(card(),t);}
+    public void expenseCard(LinearLayout parent,LedgerTransaction t){
+        String name=t.description.isEmpty()?categoryName(t.categoryId):t.description;
+        String sub=categoryName(t.categoryId)+" · "+t.paymentMethod+(t.notes.isEmpty()?"":" · "+t.notes);
+        LinearLayout row=app.kit.row(parent,app.kit.forName(categoryName(t.categoryId)+" "+name,false),name,sub,"−"+money(t.amountMinor,t.currency),RED,()->expenseOptions(t));
+        com.example.financebuddy.ui.common.A11y.onTap(row,"edit or void this expense");
+    }
     /** Edit or void: from an Activity card or a Home row. */
-    public void expenseOptions(LedgerTransaction t){new MaterialAlertDialogBuilder(activity).setTitle("Expense options").setItems(new String[]{"Edit expense","Void expense"},(d,w)->{if(w==0)expenseForm(t);else voidForm("expense",reason->app.model.repository.voidTransaction(t.id,reason));}).show();}
-    void incomeCard(LinearLayout parent,Income i){LinearLayout box=card(parent);text(box,i.source,16,true,0);text(box,"+ "+money(i.amountMinor,i.currency),20,true,GREEN);text(box,i.date+" · "+i.frequency+" · "+budgetName(i.budgetId),12,false,muted());box.setOnClickListener(v->incomeOptions(i));com.example.financebuddy.ui.common.A11y.onTap(box,"edit or void this income");}
-    public void incomeOptions(Income i){new MaterialAlertDialogBuilder(activity).setTitle("Income options").setItems(new String[]{"Edit income","Void income"},(d,w)->{if(w==0)incomeForm(i);else voidForm("income",reason->app.model.repository.voidIncome(i.id,reason));}).show();}
+    public void expenseOptions(LedgerTransaction t){app.kit.sheet("Expense options",new String[]{"Edit expense","Void expense"},new Runnable[]{()->expenseForm(t),()->voidForm("expense",reason->app.model.repository.voidTransaction(t.id,reason))});}
+    void incomeCard(LinearLayout parent,Income i){
+        String sub="Income"+(i.budgetId==null?"":" · "+budgetName(i.budgetId))+(i.frequency.equals("ONCE")?"":" · "+i.frequency.toLowerCase(Locale.ROOT));
+        LinearLayout row=app.kit.row(parent,app.kit.forName(i.source,true),i.source,sub,"+"+money(i.amountMinor,i.currency),GREEN,()->incomeOptions(i));
+        com.example.financebuddy.ui.common.A11y.onTap(row,"edit or void this income");
+    }
+    public void incomeOptions(Income i){app.kit.sheet("Income options",new String[]{"Edit income","Void income"},new Runnable[]{()->incomeForm(i),()->voidForm("income",reason->app.model.repository.voidIncome(i.id,reason))});}
     public void expenseForm(LedgerTransaction old){FormDialog.open(activity,FormDialog.EXPENSE,old==null?-1:old.id);}
     /** Built for FormDialog, which re-creates it after rotation. */
     public androidx.appcompat.app.AlertDialog expenseDialog(LedgerTransaction old){return expenseDialog(old,old);}

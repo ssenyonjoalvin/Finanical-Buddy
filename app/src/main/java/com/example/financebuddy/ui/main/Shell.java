@@ -32,6 +32,8 @@ public final class Shell {
     /** Debts' payoff plan (4.5): 0 snowball, 1 avalanche; the extra amount as typed. */
     public int payoffStrategy;
     public String payoffExtra = "";
+    /** UI refresh, Activity: search field shown; pill filter 0 all, 1 income, 2 expenses. */
+    public boolean activitySearch; public int activityFilter;
     /** 4.6: which period each repeating budget card shows, as an offset from the current one (0 = now). */
     public final java.util.Map<Long, Integer> periodOffsets = new java.util.HashMap<>();
     public DebtPayoffCard payoff;
