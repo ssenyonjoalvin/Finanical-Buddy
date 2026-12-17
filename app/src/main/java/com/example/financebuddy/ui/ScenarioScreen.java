@@ -205,7 +205,7 @@ public final class ScenarioScreen {
         button(into, "Cash flow · Can I afford it?", () -> cashFlow(plan, plan.name, resolved(plan).plan));
         button(into, "Planned vs actual by month", () -> { actualMonth = YearMonth.now(); plannedVsActual(plan); });
         button(into, "Estimate history", () -> history(plan));
-        if (editable) button(into, "Convert to proposed budget", () -> budgetForm(plan));
+        if (!p.archived) button(into, "Propose a budget from this plan", () -> budgetForm(plan));
         if (!ScenarioPlan.VARIANT.equals(p.kind)) button(into, "Edit scenario & schedule", () -> planForm(plan));
         button(into, p.archived ? "Restore scenario" : "Archive scenario", () -> confirm(plan.archived ? "Restore scenario?" : "Archive scenario?", "History and actual expenses will be preserved.", () -> {
             ScenarioPlan changed = copy(plan); changed.archived = !plan.archived;
@@ -428,24 +428,102 @@ public final class ScenarioScreen {
             confirm("Record actual expense?", i.name + " · " + i.category + "\n" + when + "\nActual " + money(actual, p.currency) + "\n" + selected + " estimate " + money(estimate, p.currency) + "\nThis creates one expense in Activity.", () -> model.write(() -> model.repository.recordActual(i.id, selected, estimate, actual, when, memo, reference, revision)));
         });
     }
+    // ---- S7: propose a budget, a screen of its own (screen 14) ---------------------------------------
     private void budgetForm(ScenarioPlan p) {
+        proposalId = -1;   // a fresh proposal next time the screen is drawn
+        ((com.example.financebuddy.MainActivity) activity).openProposal(p.id);
+    }
+    private long proposalId = -1;
+    private int proposalCase = 1;
+    private LocalDate proposalFrom, proposalTo;
+    private String proposalIncome = "", proposalSavings = "", proposalDebt = "";
+    private LinearLayout proposalRoot, proposalPreview;
+    /** Typed values live in fields above, so data redraws never wipe them; only the preview is recomputed. */
+    public void proposePage(LinearLayout into, long id) {
+        if (into == proposalRoot && id == proposalId) { drawProposal(); return; }
+        ScenarioPlan p = planById(id);
+        into.removeAllViews();
+        if (p == null) { text(into, "This scenario was removed.", 16); return; }
+        WhatIf.Plan plan;
+        try { plan = resolved(p).plan; } catch (RuntimeException e) { text(into, "This plan cannot be projected: " + e.getMessage(), 15); return; }
+        if (id != proposalId) {
+            LocalDate monthStart = Windows.calendarMonth(asOf).start;
+            proposalFrom = monthStart.isBefore(plan.start) ? plan.start : monthStart;
+            proposalTo = YearMonth.from(proposalFrom).atEndOfMonth();
+            ScenarioEngine.Projection pr = ScenarioRepository.proposal(plan, proposalFrom, proposalTo);
+            proposalIncome = pr.hasIncome ? amount(pr.income[1], p.currency) : "";
+            proposalSavings = ""; proposalDebt = ""; proposalCase = 1;
+        }
+        proposalRoot = into; proposalId = id;
+        TextView title = ui.text(into, "Propose budget from “" + p.name + "”", 24, 8, true, 0);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        ui.text(into, "Nothing is created until you tap Create budget, and no income or expense is ever recorded from estimates.", 14, 2, false, ui.muted());
+        new com.example.financebuddy.ui.common.HomeWidgets(ui).segmented(into, new String[]{"Best", "Realistic", "Worst"}, proposalCase, i -> { proposalCase = i; drawProposal(); });
+        LinearLayout dates = new LinearLayout(activity); into.addView(dates);
+        Button from = ui.plainButton(dates, "From " + proposalFrom, () -> { });
+        Button to = ui.plainButton(dates, "To " + proposalTo, () -> { });
+        from.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1)); to.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        from.setOnClickListener(v -> pickDate(proposalFrom, d -> { proposalFrom = d; from.setText("From " + d); if (proposalTo.isBefore(d)) { proposalTo = YearMonth.from(d).atEndOfMonth(); to.setText("To " + proposalTo); } drawProposal(); }));
+        to.setOnClickListener(v -> pickDate(proposalTo, d -> { proposalTo = d; to.setText("To " + d); drawProposal(); }));
+        proposalField(into, "Planned income for these dates · " + p.currency, proposalIncome, v -> proposalIncome = v);
+        proposalField(into, "Savings reserve (optional)", proposalSavings, v -> proposalSavings = v);
+        proposalField(into, "Debt reserve (optional)", proposalDebt, v -> proposalDebt = v);
+        proposalPreview = new LinearLayout(activity); proposalPreview.setOrientation(LinearLayout.VERTICAL); into.addView(proposalPreview);
+        proposalPreview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        drawProposal();
+    }
+    private void pickDate(LocalDate current, java.util.function.Consumer<LocalDate> onPick) {
+        new android.app.DatePickerDialog(activity, (v, y, m, d) -> onPick.accept(LocalDate.of(y, m + 1, d)), current.getYear(), current.getMonthValue() - 1, current.getDayOfMonth()).show();
+    }
+    private void proposalField(LinearLayout into, String hint, String value, java.util.function.Consumer<String> onChange) {
+        ui.text(into, hint, 13, 4, false, ui.muted());
+        EditText e = new EditText(activity); e.setText(value); e.setContentDescription(hint); e.setSaveEnabled(false); e.setMinHeight(dp(48));
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.addTextChangedListener(watcher(() -> { onChange.accept(value(e)); drawProposal(); }));
+        into.addView(e, new LinearLayout.LayoutParams(-1, -2));
+    }
+    private long optionalAmount(String text, String currency, String what) {
+        String t = text.trim().replace(",", "");
+        if (t.isEmpty()) return 0;
+        try { long v = FinanceMath.parseMoney(t, currency); if (v < 0) throw new NumberFormatException(); return v; }
+        catch (RuntimeException e) { throw new IllegalArgumentException("Check the " + what); }
+    }
+    private void drawProposal() {
+        if (proposalPreview == null) return;
+        proposalPreview.removeAllViews();
+        ScenarioPlan p = planById(proposalId);
+        if (p == null) return;
+        String cur = p.currency, type = TYPES[proposalCase];
+        com.example.financebuddy.domain.BudgetProposal proposal; ScenarioEngine.Projection pr; long income, savings, debt;
+        try {
+            if (proposalFrom.isAfter(proposalTo)) throw new IllegalArgumentException("The end date is before the start date");
+            WhatIf.Plan plan = resolved(p).plan;
+            if (proposalFrom.isBefore(plan.start)) throw new IllegalArgumentException("Start on or after the plan's start, " + plan.start);
+            income = optionalAmount(proposalIncome, cur, "planned income"); savings = optionalAmount(proposalSavings, cur, "savings reserve"); debt = optionalAmount(proposalDebt, cur, "debt reserve");
+            pr = ScenarioRepository.proposal(plan, proposalFrom, proposalTo);
+            proposal = com.example.financebuddy.domain.BudgetProposal.of(ScenarioEngine.toProposedBudget(pr, type), income, savings, debt);
+        } catch (RuntimeException e) { ui.text(proposalPreview, e.getMessage(), 15, 8, false, 0xffbb3535); return; }
+        ui.text(proposalPreview, pr.applicableDays + (pr.applicableDays == 1 ? " planned day" : " planned days") + " · " + type.toLowerCase(Locale.ROOT) + " case", 14, 8, false, 0);
+        TableLayout table = table(proposalPreview);
+        row(table, "Category", "Amount", "% income");
+        for (com.example.financebuddy.domain.BudgetProposal.Line l : proposal.lines) row(table, l.category, num(l.amount, cur), l.percent);
+        row(table, proposal.fits() ? "Unallocated" : "Short by", num(Math.abs(proposal.unallocated), cur), "");
+        for (String w : proposal.warnings) ui.text(proposalPreview, "⚠ " + w, 14, 4, false, 0);
+        if (proposal.lines.isEmpty()) { ui.text(proposalPreview, "Nothing is planned in these dates.", 15, 6, false, 0); return; }
+        if (!proposal.fits()) { ui.text(proposalPreview, "Planned income must cover the allocations and reserves (" + money(Math.addExact(proposal.spending, proposal.reserves), cur) + ").", 15, 6, false, 0xffbb3535); return; }
         long revision = latestRevision(p.id);
-        Form form = new Form();
-        Spinner type = form.choice("Estimate type", TYPES, "REALISTIC");
-        LocalDate planStart = LocalDate.parse(p.startDate), monthStart = Windows.calendarMonth(asOf).start;
-        LocalDate defaultStart = monthStart.isBefore(planStart) ? planStart : monthStart;
-        EditText start = form.field("Budget start · YYYY-MM-DD", defaultStart.toString(), false);
-        EditText end = form.field("Budget end · YYYY-MM-DD", YearMonth.from(defaultStart).atEndOfMonth().toString(), false);
-        ScenarioEngine.Projection planned = ScenarioRepository.project(p, model.items(p.id), model.incomes(p.id), new FinanceMath.DateRange(defaultStart, YearMonth.from(defaultStart).atEndOfMonth()));
-        EditText income = form.field("Planned income for this budget · " + p.currency, planned.hasIncome ? amount(planned.income[1], p.currency) : "", true);
-        form.show("Propose budget", () -> {
-            String selected = type.getSelectedItem().toString(); LocalDate from = LocalDate.parse(value(start)), to = LocalDate.parse(value(end));
-            if (from.isBefore(LocalDate.parse(p.startDate)) || from.isAfter(to)) throw new IllegalArgumentException("Budget dates must be ordered and start on or after the scenario start");
-            if (model.items(p.id).isEmpty()) throw new IllegalArgumentException("Add expense items first");
-            long total = total(p, selected, from, to), inc = parse(income, p.currency);
-            if (inc < total) throw new IllegalArgumentException("Planned income must cover " + money(total, p.currency) + " of category allocations");
-            confirm("Create this budget?", p.name + " · " + selected + "\n" + from + " to " + to + "\nCategory allocations: " + money(total, p.currency) + "\nPlanned income: " + money(inc, p.currency) + "\nNo income or expense transactions will be created.", () -> model.write(() -> model.repository.createBudget(p.id, selected, from.toString(), to.toString(), inc, revision)));
-        });
+        LocalDate from = proposalFrom, to = proposalTo;
+        MaterialButtonHolder.create(ui, proposalPreview, "Create budget", () -> model.write(
+                () -> model.repository.createBudget(p.id, type, from.toString(), to.toString(), income, savings, debt, revision),
+                () -> { proposalId = -1; ((com.example.financebuddy.MainActivity) activity).budgetCreated(p.name); }));
+    }
+    /** A filled button (Material's default style), for the one action that saves. */
+    private static final class MaterialButtonHolder {
+        static void create(Ui ui, LinearLayout parent, String label, Runnable action) {
+            com.google.android.material.button.MaterialButton b = new com.google.android.material.button.MaterialButton(ui.activity);
+            b.setText(label); b.setAllCaps(false); b.setMinHeight(ui.dp(48)); b.setOnClickListener(v -> action.run());
+            parent.addView(b, new LinearLayout.LayoutParams(-1, -2));
+        }
     }
     // ---- Comparison (stage 3.4, spec §6) ----------------------------------------------------------------
     private static final String[] COMPARE_WINDOWS = {"This week", "This month", "This year", "Next 12 months"};

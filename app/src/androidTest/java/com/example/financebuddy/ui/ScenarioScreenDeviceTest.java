@@ -233,4 +233,28 @@ public class ScenarioScreenDeviceTest {
             org.junit.Assert.assertEquals(6, scenarios.dao.activeItems(planId).size());   // the original keeps all six
         }
     }
+
+    @Test public void proposeBudgetPreviewsThenCreatesOnlyABudget() throws Exception {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openPage();
+            onView(withText("Propose a budget from this plan")).perform(scrollTo(), click());
+            // January 2027 (the plan's first month): 21 working days
+            shown("21 planned days · realistic case");
+            onView(allOf(withText("189,000"), hasSibling(withText("Transport")))).check(matches(isDisplayed()));
+            onView(withText("Short by")).check(matches(isAssignableFrom(TextView.class)));      // no income entered yet
+            onView(withContentDescription(org.hamcrest.Matchers.startsWith("Planned income"))).perform(scrollTo(), replaceText("300000"));
+            onView(allOf(withText("6,000"), hasSibling(withText("Unallocated")))).check(matches(isAssignableFrom(TextView.class)));
+            onView(withText("Create budget")).perform(scrollTo(), click());
+            for (int n = 0; n < 50; n++) {
+                if (!FinanceRepository.getInstance(context).dao.getBudgets().isEmpty()) break;
+                Thread.sleep(100);
+            }
+            java.util.List<com.example.financebuddy.data.entity.Budget> budgets = FinanceRepository.getInstance(context).dao.getBudgets();
+            org.junit.Assert.assertEquals(1, budgets.size());
+            org.junit.Assert.assertEquals(300000, budgets.get(0).incomeMinor);
+            org.junit.Assert.assertTrue(FinanceRepository.getInstance(context).dao.getTransactions().isEmpty());
+            shown("Expense items (6)");                                   // back on the plan's page
+        }
+    }
 }

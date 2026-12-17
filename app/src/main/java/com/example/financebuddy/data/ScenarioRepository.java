@@ -278,29 +278,44 @@ public final class ScenarioRepository {
     }
     /** Conversion creates a budget and category allocations; never income or expense transactions. */
     public void createBudget(long planId, String type, String from, String to, long income, long expectedRevision) {
+        createBudget(planId, type, from, to, income, 0, 0, expectedRevision);
+    }
+    /** S7's projection of a plan (a what-if is resolved first) over the budget dates. */
+    public static ScenarioEngine.Projection proposal(WhatIf.Plan plan, LocalDate start, LocalDate end) {
+        return WhatIf.project(plan, new FinanceMath.DateRange(start, end));
+    }
+    /**
+     * S7: the same BudgetProposal the preview showed — case-insensitive category merge, zero rows dropped,
+     * optional savings and debt reserves — saved as a budget linked to {plan, revision, case}.
+     */
+    public long createBudget(long planId, String type, String from, String to, long income, long savingsReserve, long debtReserve, long expectedRevision) {
+        final long[] id = new long[1];
         db.runInTransaction(() -> {
             ScenarioPlan p = editablePlan(planId);
             if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; review the proposed budget again");
             LocalDate start = LocalDate.parse(from), end = LocalDate.parse(to);
-            if (start.isBefore(LocalDate.parse(p.startDate)) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
-            List<ScenarioItem> items = dao.activeItems(p.id);
-            if (items.isEmpty()) throw new IllegalArgumentException("Add expense items first");
-            ScenarioEngine.Projection projection = project(p, items, new FinanceMath.DateRange(start, end));
-            Map<String, Long> categories = ScenarioEngine.toProposedBudget(projection, type);
-            long total = projection.total(type);
-            if (income < total) throw new IllegalArgumentException("Planned income must cover category allocations (" + FinanceMath.formatMoney(total, p.currency) + ")");
+            WhatIf.Plan plan = resolve(planId).plan;
+            if (start.isBefore(plan.start) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
+            if (plan.items.isEmpty()) throw new IllegalArgumentException("Add expense items first");
+            ScenarioEngine.Projection projection = proposal(plan, start, end);
+            com.example.financebuddy.domain.BudgetProposal proposal = com.example.financebuddy.domain.BudgetProposal.of(
+                    ScenarioEngine.toProposedBudget(projection, type), income, savingsReserve, debtReserve);
+            if (!proposal.fits()) throw new IllegalArgumentException("Planned income must cover allocations and reserves (" + FinanceMath.formatMoney(Math.addExact(proposal.spending, proposal.reserves), p.currency) + ")");
+            if (proposal.lines.isEmpty()) throw new IllegalArgumentException("Nothing to allocate in these dates");
             Budget budget = new Budget(); budget.name = p.name + " · " + type;
             budget.sourceScenarioId = p.id; budget.sourceRevisionId = expectedRevision; budget.sourceCase = type;   // for forecast vs actual
             budget.description = "Scenario spending plan; estimates only. No transactions created.";
             budget.currency = p.currency; budget.startDate = from; budget.endDate = to;
             budget.period = "CUSTOM"; budget.incomeMinor = income;
             long budgetId = db.dao().insertBudget(budget);
-            for (Map.Entry<String, Long> entry : categories.entrySet()) {
+            for (com.example.financebuddy.domain.BudgetProposal.Line line : proposal.lines) {
                 BudgetCategory category = new BudgetCategory(); category.budgetId = budgetId;
-                category.name = entry.getKey(); category.limitMinor = entry.getValue(); db.dao().insertCategory(category);
+                category.name = line.category; category.limitMinor = line.amount; db.dao().insertCategory(category);
             }
             BudgetLinks.tagEarlierPayments(db, p.id);   // payments already made in these dates count too
+            id[0] = budgetId;
         });
+        return id[0];
     }
     // ---- What-if (stage 3.3): resolve, save as variant, apply to base -------------------------------
 

@@ -96,6 +96,22 @@ public class ScenarioRepositoryTest {
         assertEquals(ScenarioPlan.STANDALONE, repository.dao.plan(id).kind);
         assertTrue(db.dao().getTransactions().isEmpty());
     }
+    @Test public void proposedBudgetMergesCategoriesAddsReservesAndWorksForAWhatIf() {
+        ScenarioItem lunch = new ScenarioItem(); lunch.scenarioId = plan.id; lunch.name = "Lunch"; lunch.category = "user-defined TRAVEL";
+        lunch.bestMinor = lunch.realisticMinor = lunch.worstMinor = 1000; repository.saveItem(lunch);
+        long variant = repository.saveAsVariant(plan.id, "Cheaper journey",
+                java.util.Collections.singletonList(com.example.financebuddy.domain.WhatIf.Delta.setItemAmount(item.itemKey, "ALL", 10000)), repository.dao.latestRevision(plan.id));
+        repository.createBudget(variant, "REALISTIC", "2026-07-01", "2026-07-31", 500000, 50000, 0, repository.dao.latestRevision(variant));
+        java.util.List<BudgetCategory> categories = db.dao().getCategories();
+        assertEquals(2, categories.size());                                    // the two travel spellings became one
+        java.util.Map<String, Long> limits = new java.util.HashMap<>();
+        for (BudgetCategory c : categories) limits.put(c.name, c.limitMinor);
+        assertEquals(Long.valueOf(22 * (10000 + 1000)), limits.get("User-defined travel"));   // July 2026: 22 working days, the what-if's 10,000
+        assertEquals(Long.valueOf(50000), limits.get("Savings reserve"));
+        assertTrue(db.dao().getTransactions().isEmpty());
+        try { repository.createBudget(variant, "REALISTIC", "2026-07-01", "2026-07-31", 100, 0, 0, repository.dao.latestRevision(variant)); fail(); }
+        catch (IllegalArgumentException expected) { }
+    }
     @Test public void actualConfirmationIsAtomicIdempotentAndKeepsFrozenEstimate() {
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
