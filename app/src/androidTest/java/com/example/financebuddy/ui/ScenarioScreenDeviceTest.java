@@ -62,8 +62,7 @@ public class ScenarioScreenDeviceTest {
     @Test public void detailShowsSpecWorkedExampleForJanuary2027() {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
-            onView(withText("Scenarios")).perform(click());   // Plan tab: Budgets | Scenarios | Daily
+            Nav.whatIf();   // Settings › Plan tools › What-if
             onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());   // S1 card
             onView(withText("Project from another date")).perform(scrollTo(), click());
             onView(allOf(isAssignableFrom(EditText.class), withText(LocalDate.now().toString()))).perform(replaceText("2027-01-15"));
@@ -90,8 +89,7 @@ public class ScenarioScreenDeviceTest {
     }
 
     private void openPage() {
-        onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
-        onView(withText("Scenarios")).perform(click());
+        Nav.whatIf();
         onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());
         shown("Expense items (6)");
     }
@@ -167,8 +165,7 @@ public class ScenarioScreenDeviceTest {
     @Test public void newScenarioScreenSavesRowsAndSurvivesRotation() throws Exception {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
-            onView(withText("Scenarios")).perform(click());
+            Nav.whatIf();
             onView(withText("+ New")).perform(click());
             onView(withHint("Name, e.g. Work day")).perform(replaceText("Weekend"));
             onView(withHint("Category")).perform(scrollTo(), replaceText("Transport"));

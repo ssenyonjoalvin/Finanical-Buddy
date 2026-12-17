@@ -364,7 +364,7 @@ public final class StatementImportScreen extends AppScreen {
         if (app.kit.motion()) { check.setScaleX(0.4f); check.setScaleY(0.4f); check.animate().scaleX(1f).scaleY(1f).setInterpolator(new android.view.animation.OvershootInterpolator(2.2f)).setDuration(420).start(); }
         TextView t = text(box, s.imported + (s.imported == 1 ? " line imported" : " lines imported"), 22, true, 0); t.setGravity(Gravity.CENTER);
         TextView sub = text(box, "Into " + (wallet == null ? "your wallet" : wallet.name) + ". Importing this file again adds nothing.", 14, false, muted()); sub.setGravity(Gravity.CENTER);
-        app.kit.primary(app.content, "See them in Activity", () -> { s.step = 2; activity.open(R.id.nav_activity); });
+        app.kit.primary(app.content, "See them in Money", () -> { s.step = 2; activity.selectTab(R.id.nav_money); });
         button(app.content, "Back to the review", () -> { s.step = 2; s.filter = 2; app.host.render(); });
     }
 }

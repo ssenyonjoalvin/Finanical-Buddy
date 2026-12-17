@@ -50,11 +50,12 @@ public final class MoreScreen extends AppScreen {
 
     /** UI refresh: a grouped settings list (icon · label · value or switch · ›). */
     public void more(){
-        TextView title=new TextView(activity);title.setText("More");title.setTextSize(24);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);app.content.addView(title);
+        TextView title=new TextView(activity);title.setText("Settings");title.setTextSize(24);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);app.content.addView(title);
         LinearLayout money=group("Money");
-        row(money,R.drawable.ic_k_wallet,"Wallets & transfers",null,()->activity.open(R.id.nav_wallets));
-        row(money,R.drawable.ic_k_import,"Import statement","New",()->activity.openImport());
-        row(money,R.drawable.ic_k_calendar,"Schedules & reminders",null,()->activity.open(R.id.nav_schedules));
+        row(money,R.drawable.ic_k_calendar,"Bills & reminders",null,()->activity.open(R.id.nav_schedules));
+        row(money,R.drawable.ic_k_import,"Import statement",null,()->activity.openImport());
+        LinearLayout planning=group("Planning");
+        row(planning,R.drawable.ic_k_plan,"Plan tools","Budgets · What-if",()->activity.open(R.id.nav_plan));
         LinearLayout reports=group("Reports");
         row(reports,R.drawable.ic_k_doc,"Export report","CSV · PDF",()->app.kit.sheet("Export "+rangeStart()+" – "+rangeEnd()+" · "+app.currency,new String[]{"Export financial report · CSV","Export financial report · PDF"},new Runnable[]{()->export(false),()->export(true)}));
         LinearLayout appGroup=group("App");

@@ -25,8 +25,7 @@ import static org.junit.Assume.assumeFalse;
 public class NavigationSmokeTest {
     // Bottom-navigation items share the navigation destinations' ids. Matching the item by id is
     // unambiguous; matching by label text hits both the small and large label views of the item.
-    private static final int BUDGETS = R.id.nav_plan,   // Plan tab, Budgets half (the default)
-            ACTIVITY = R.id.nav_activity, GOALS = R.id.nav_goals;
+    private static final int MONEY = R.id.nav_money, GOALS = R.id.nav_goals;
     private Context context;
 
     private static org.hamcrest.Matcher<android.view.View> tab(int itemId) {
@@ -52,7 +51,7 @@ public class NavigationSmokeTest {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             windowFocused(scenario);   // a tap before the window has focus is dropped (seen on the test phone)
-            onView(tab(BUDGETS)).perform(click());
+            Nav.planTools();   // Settings › Plan tools, Budgets half
             onView(withText("Your budgets")).check(matches(isDisplayed()));
             onView(withId(R.id.addButton)).perform(click());
             onView(withText("Create budget")).check(matches(isDisplayed()));
@@ -62,9 +61,9 @@ public class NavigationSmokeTest {
             onView(withText("Cancel")).perform(click());
             onView(tab(GOALS)).perform(click());
             onView(withText("Your goals")).check(matches(isDisplayed()));
-            onView(tab(ACTIVITY)).perform(click());
+            onView(tab(MONEY)).perform(click());
             onView(withId(R.id.addButton)).perform(click());
-            onView(withText("Quick expense")).check(matches(isDisplayed()));   // 4.3: + on Home and Activity opens the quick sheet
+            onView(withText("Quick expense")).check(matches(isDisplayed()));   // + on Home and Money opens the quick sheet
         }
     }
 

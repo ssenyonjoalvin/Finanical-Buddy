@@ -119,7 +119,7 @@ public final class OverviewScreen extends AppScreen {
 
     /** Compact rows, newest first; a row opens the same edit / void menu as in Activity. */
     private void recent(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
-        w.sectionHeader(app.content,"Recent transactions","See all",()->activity.selectTab(com.example.financebuddy.R.id.nav_activity));
+        w.sectionHeader(app.content,"Recent transactions","See all",()->activity.selectTab(com.example.financebuddy.R.id.nav_money));
         LinearLayout box=card();
         if(s.recent.isEmpty()){text(box,"Nothing recorded in this period yet. Use Expense or Income above.",14,false,muted());return;}
         for(OverviewState.RecentEntry e:s.recent){
@@ -215,8 +215,14 @@ public final class OverviewScreen extends AppScreen {
 
     void dashboard(OverviewState s) {
         com.example.financebuddy.ui.common.HomeWidgets w=app.homeWidgets;
-        text(app.content,greeting(),14,false,muted());
-        text(app.content,"Your money, in focus",26,true,0);
+        LinearLayout head=new LinearLayout(activity);head.setGravity(android.view.Gravity.CENTER_VERTICAL);app.content.addView(head);
+        LinearLayout words=new LinearLayout(activity);words.setOrientation(LinearLayout.VERTICAL);head.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        text(words,greeting(),14,false,muted());
+        text(words,"Your money, in focus",26,true,0);
+        ImageButton gear=new ImageButton(activity);gear.setImageResource(com.example.financebuddy.R.drawable.ic_k_settings);
+        gear.setImageTintList(android.content.res.ColorStateList.valueOf(w.color(com.example.financebuddy.R.color.fb_text)));
+        android.graphics.drawable.GradientDrawable gbg=new android.graphics.drawable.GradientDrawable();gbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);gbg.setColor(w.color(com.example.financebuddy.R.color.fb_surface));gear.setBackground(gbg);
+        gear.setContentDescription("Settings");gear.setOnClickListener(v->activity.openSettings());head.addView(gear,new LinearLayout.LayoutParams(dp(48),dp(48)));
         filters();
         balanceCard(w,s);
         LinearLayout actions=w.actionRow(app.content);
@@ -271,7 +277,7 @@ public final class OverviewScreen extends AppScreen {
         for(Debt d:app.data.debts)if(d.currency.equals(app.currency)&&d.outstandingMinor>0)outstanding.add(d);
         outstanding.sort(Comparator.comparing(d->d.deadline));
         for(int i=0;i<Math.min(3,outstanding.size());i++){Debt d=outstanding.get(i);boolean late=d.deadline.compareTo(LocalDate.now().toString())<0;
-            app.kit.row(box,app.kit.forName(d.creditor+" loan",false),d.creditor,(late?"Overdue · ":"Due ")+d.deadline,money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),late?RED:0,()->{app.goalsSegment=1;activity.selectTab(com.example.financebuddy.R.id.nav_goals);});}
+            app.kit.row(box,app.kit.forName(d.creditor+" loan",false),d.creditor,(late?"Overdue · ":"Due ")+d.deadline,money(Math.min(d.minimumPaymentMinor,d.outstandingMinor),d.currency),late?RED:0,()->activity.selectTab(com.example.financebuddy.R.id.nav_debts));}
         if(outstanding.isEmpty())text(box,"Nothing due in "+app.currency+".",14,false,muted());
     }
 

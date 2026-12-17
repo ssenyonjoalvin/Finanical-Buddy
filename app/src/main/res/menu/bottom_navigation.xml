@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Item ids equal the navigation destinations, so NavigationUI can link them. -->
+<!-- Item ids equal the navigation destinations, so NavigationUI can link them. Refocus: Home · Money · Goals · Debts · Routine. -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@id/nav_overview" android:title="Home" android:icon="@drawable/ic_k_home" />
-    <item android:id="@id/nav_activity" android:title="Activity" android:icon="@drawable/ic_k_activity" />
-    <item android:id="@id/nav_plan" android:title="Plan" android:icon="@drawable/ic_k_plan" />
-    <item android:id="@id/nav_goals" android:title="Goals &amp; Debts" android:icon="@drawable/ic_k_goals" />
-    <item android:id="@id/nav_more" android:title="More" android:icon="@drawable/ic_k_more" />
+    <item android:id="@id/nav_money" android:title="Money" android:icon="@drawable/ic_k_wallet" />
+    <item android:id="@id/nav_goals" android:title="Goals" android:icon="@drawable/ic_k_goals" />
+    <item android:id="@id/nav_debts" android:title="Debts" android:icon="@drawable/ic_k_debt" />
+    <item android:id="@id/nav_routine" android:title="Routine" android:icon="@drawable/ic_k_check" />
 </menu>

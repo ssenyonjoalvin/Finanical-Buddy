@@ -38,7 +38,7 @@ public class BudgetPeriodsDeviceTest {
         LedgerTransaction lunch = new LedgerTransaction(); lunch.amountMinor = 50_000; lunch.currency = "UGX"; lunch.date = now.atDay(1).toString();
         lunch.description = "Lunch"; lunch.paymentMethod = "Cash"; lunch.budgetId = id; lunch.categoryId = foodId; finance.saveTransaction(lunch);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(R.id.nav_plan), isDescendantOfA(withId(R.id.navigation)))).perform(click());
+            Nav.planTools();
             onView(withText(containsString("current period"))).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText(allOf(containsString("50,000 of"), containsString("300,000")))).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withContentDescription("Previous period")).perform(scrollTo(), click());

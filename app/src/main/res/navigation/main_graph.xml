@@ -1,19 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4.2 tabs: Home · Activity · Plan [Budgets | Planner] · Goals & Debts [Goals | Debts] · More.
-     "screen" is the destination's first screen number in MainActivity.render(); Plan and Goals & Debts
-     switch between two screens with a segmented control (Shell.planSegment / goalsSegment). -->
+<!-- Refocus tabs: Home · Money · Goals · Debts · Routine. Settings (nav_more) opens from Home's gear; Plan tools
+     (nav_plan: Budgets | What-if, Shell.planSegment) from Settings. nav_activity stays for older links.
+     "screen" is the destination's screen number in MainActivity.render(). -->
 <navigation xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/main_graph" app:startDestination="@id/nav_overview">
     <fragment android:id="@+id/nav_overview" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Home">
         <argument android:name="screen" app:argType="integer" android:defaultValue="0" /></fragment>
     <fragment android:id="@+id/nav_activity" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Activity">
         <argument android:name="screen" app:argType="integer" android:defaultValue="2" /></fragment>
-    <fragment android:id="@+id/nav_plan" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Plan">
+    <fragment android:id="@+id/nav_plan" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Plan tools">
         <argument android:name="screen" app:argType="integer" android:defaultValue="1" /></fragment>
-    <fragment android:id="@+id/nav_goals" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Goals &amp; Debts">
+    <fragment android:id="@+id/nav_goals" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Goals">
         <argument android:name="screen" app:argType="integer" android:defaultValue="3" /></fragment>
-    <fragment android:id="@+id/nav_more" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="More">
+    <fragment android:id="@+id/nav_more" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Settings">
         <argument android:name="screen" app:argType="integer" android:defaultValue="4" /></fragment>
+    <fragment android:id="@+id/nav_money" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Money">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="18" /></fragment>
+    <fragment android:id="@+id/nav_debts" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Debts">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="5" /></fragment>
+    <fragment android:id="@+id/nav_routine" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Routine">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="9" /></fragment>
     <fragment android:id="@+id/nav_schedules" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Bills">
         <argument android:name="screen" app:argType="integer" android:defaultValue="6" /></fragment>
     <fragment android:id="@+id/nav_wallets" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Wallets">

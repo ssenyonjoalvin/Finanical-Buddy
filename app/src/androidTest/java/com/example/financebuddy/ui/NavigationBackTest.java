@@ -37,43 +37,41 @@ public class NavigationBackTest {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
     }
 
-    @Test public void backReturnsFromSubScreenToMoreThenToOverview() {
+    @Test public void backReturnsFromSubScreenToSettingsThenToOverview() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_more)).perform(click());
-            onView(withText("Wallets & transfers")).perform(scrollTo(), click());
-            onView(withText("Wallets")).check(matches(isDisplayed()));
+            Nav.settings();
+            onView(withText("Bills & reminders")).perform(scrollTo(), click());
+            onView(withText("Scheduled")).check(matches(isDisplayed()));
             pressBack();
-            onView(withText("Schedules & reminders")).check(matches(isDisplayed()));
+            onView(withText("Plan tools")).check(matches(isDisplayed()));
             pressBack();
             onView(withText("Your money, in focus")).check(matches(isDisplayed()));
         }
     }
 
-    @Test public void tappingMoreAgainLeavesTheSubScreen() {
+    @Test public void tappingMoneyAgainLeavesTheSubScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_more)).perform(click());
+            onView(tab(R.id.nav_money)).perform(click());
             onView(withText("Wallets & transfers")).perform(scrollTo(), click());
-            onView(withText("Wallets")).check(matches(isDisplayed()));
-            onView(tab(R.id.nav_more)).perform(click());
-            onView(withText("Schedules & reminders")).check(matches(isDisplayed()));
+            onView(withText("Move money")).check(matches(isDisplayed()));
+            onView(tab(R.id.nav_money)).perform(click());
+            onView(withText("Wallets & transfers")).check(matches(isDisplayed()));
         }
     }
 
     @Test public void rotationKeepsTheScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_plan)).perform(click());
+            Nav.planTools();
             onView(withText("Your budgets")).check(matches(isDisplayed()));
             scenario.recreate();
             onView(withText("Your budgets")).check(matches(isDisplayed()));
         }
     }
 
-    /** 4.2: Goals & Debts keeps its Debts half across rotation. */
-    @Test public void rotationKeepsTheChosenHalfOfATab() {
+    /** Refocus: Debts is its own tab; it survives rotation and Back goes Home. */
+    @Test public void rotationKeepsTheDebtsTab() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_goals)).perform(click());
-            onView(withText("Your goals")).check(matches(isDisplayed()));
-            onView(withText("Debts")).perform(click());
+            onView(tab(R.id.nav_debts)).perform(click());
             onView(withText("Your debts")).check(matches(isDisplayed()));
             scenario.recreate();
             onView(withText("Your debts")).check(matches(isDisplayed()));
@@ -84,7 +82,7 @@ public class NavigationBackTest {
 
     @Test public void rotationKeepsAHalfFilledExpenseForm() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(tab(R.id.nav_more)).perform(click());           // + on More still opens the menu with the full forms
+            Nav.settings();                                         // + on Settings opens the menu with the full forms
             onView(withId(R.id.addButton)).perform(click());
             onView(withText("Expense")).perform(click());
             onView(withText("Record expense")).check(matches(isDisplayed()));

@@ -46,7 +46,7 @@ public class PresetsDeviceTest {
         b.startDate = YearMonth.now().atDay(1).toString(); b.endDate = YearMonth.now().atEndOfMonth().toString();
         long id = finance.saveBudget(b);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(R.id.nav_plan), isDescendantOfA(withId(R.id.navigation)))).perform(click());
+            Nav.planTools();
             onView(withText("Add starter categories")).perform(scrollTo(), click());
             onView(withText("Transport")).perform(click());
             onView(withText("Airtime & data")).perform(click());

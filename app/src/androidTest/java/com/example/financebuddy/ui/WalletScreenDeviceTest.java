@@ -56,11 +56,12 @@ public class WalletScreenDeviceTest {
     @Test public void walletBalancesFollowATransferAndItsFee() {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(MORE), isDescendantOfA(withId(R.id.navigation)))).perform(click());
+            onView(Nav.tab(R.id.nav_money)).perform(click());
             onView(withText("Wallets & transfers")).perform(scrollTo(), click());
             shown(ugx(500_000));
             shown(ugx(20_000));
-            shown("UGX · available " + ugx(520_000));
+            shown("Free to use · UGX");
+            shown(ugx(520_000));
 
             onView(withText("Move money")).perform(scrollTo(), click());   // defaults: from MTN MoMo to Pocket
             onView(withHint("Amount")).perform(replaceText("100000"));
@@ -69,7 +70,7 @@ public class WalletScreenDeviceTest {
             eventually(() -> onView(withText("MTN MoMo → Pocket")).perform(scrollTo()));   // saved on the app's background executor
             shown(ugx(397_500));                                     // 500,000 − 100,000 − 2,500 fee
             shown(ugx(120_000));                                     // 20,000 + 100,000
-            shown("UGX · available " + ugx(517_500));                // only the fee left the household
+            shown(ugx(517_500));                                     // free to use: only the fee left the household
         }
     }
 }

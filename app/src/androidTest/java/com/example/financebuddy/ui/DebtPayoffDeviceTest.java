@@ -38,8 +38,7 @@ public class DebtPayoffDeviceTest {
     @Test public void extraPaymentShortensThePlanAndTheMonthsAreListed() {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            onView(allOf(withId(R.id.nav_goals), isDescendantOfA(withId(R.id.navigation)))).perform(click());
-            onView(withText("Debts")).perform(click());
+            onView(Nav.tab(R.id.nav_debts)).perform(click());
             // 10,000 a month in minimums: the small loan clears in month 2, then everything goes to the big one
             onView(withText(containsString("(11 months)"))).check(matches(isDisplayed()));
             onView(withHint(containsString("Extra each month"))).perform(replaceText("10000"));

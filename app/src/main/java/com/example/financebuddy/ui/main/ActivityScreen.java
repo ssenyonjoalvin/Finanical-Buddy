@@ -47,9 +47,12 @@ public final class ActivityScreen extends AppScreen {
     public ActivityScreen(Shell app) { super(app); }
 
     /** UI refresh: title with search and ⋯, All / Income / Expenses pills, In and Out tiles, rows grouped by day. */
-    public void transactions(){
+    public void transactions(){transactions("Activity",24);}
+    /** Refocus: the Money tab shows this list under its own heading ("History"). */
+    public void transactions(String heading,int size){
         LinearLayout top=new LinearLayout(activity);top.setGravity(android.view.Gravity.CENTER_VERTICAL);app.content.addView(top);
-        TextView title=new TextView(activity);title.setText("Activity");title.setTextSize(24);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);
+        if(size<24)top.setPadding(0,dp(16),0,0);
+        TextView title=new TextView(activity);title.setText(heading);title.setTextSize(size);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         iconButton(top,com.example.financebuddy.R.drawable.ic_k_search,"Search",()->{app.activitySearch=!app.activitySearch;if(!app.activitySearch)app.query="";activity.render();});
         int voided=app.data.voidedTransactions.size()+app.data.voidedIncome.size();

@@ -83,7 +83,7 @@ public class MainActivity extends AppCompatActivity {
                 last = destination.getId();
             }
         });
-        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(app.screen==11)app.newScenario.addRow();else if(app.screen==15)app.scenarioScreen.dailyAdd();else if(app.screen==0||app.screen==2)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
+        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(app.screen==11)app.newScenario.addRow();else if(app.screen==15)app.scenarioScreen.dailyAdd();else if(app.screen==0||app.screen==2||app.screen==18)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
         app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10 || app.screen >= 12) render(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });
@@ -130,31 +130,31 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onDestroy() { main.removeCallbacks(renderNow); super.onDestroy(); }
 
     /**
-     * The Plan tab: Budgets | Planner. app.screen becomes 1 or 7 so the + button and quick add act on
-     * the half that is showing. The planner draws into its own column under the switch, because it
-     * clears its column on every redraw.
+     * Plan tools (from Settings): Budgets | What-if, optional planning aids. app.screen becomes 1 or 7 so the + button
+     * acts on the half that is showing. The planner draws into its own column, because it clears it on every redraw.
      */
-    private void plan(LinearLayout content) {
-        app.screen = app.planSegment == 0 ? 1 : app.planSegment == 1 ? 7 : 9;
-        app.homeWidgets.segmented(content, new String[]{"Budgets", "Scenarios", "Daily"}, app.planSegment, i -> { app.planSegment = i; render(); });
+    private void planTools(LinearLayout content) {
+        if (app.planSegment > 1) app.planSegment = 0;   // the old Daily half is now the Routine tab
+        app.screen = app.planSegment == 0 ? 1 : 7;
+        app.homeWidgets.segmented(content, new String[]{"Budgets", "What-if"}, app.planSegment, i -> { app.planSegment = i; render(); });
         if (app.planSegment == 0) { app.budgetsScreen.budgets(); return; }
         LinearLayout planner = new LinearLayout(this); planner.setOrientation(LinearLayout.VERTICAL);
         content.addView(planner);
-        if (app.planSegment == 2) { app.scenarioScreen.dailyList(planner); return; }
         app.scenarioScreen.setRoot(planner); app.scenarioScreen.render();
     }
-    /** The Goals & Debts tab: Goals | Debts (app.screen 3 or 5). */
-    private void goalsAndDebts(LinearLayout content) {
-        app.screen = app.goalsSegment == 0 ? 3 : 5;
-        app.homeWidgets.segmented(content, new String[]{"Goals", "Debts"}, app.goalsSegment, i -> { app.goalsSegment = i; render(); });
-        if (app.goalsSegment == 0) app.goalsScreen.goals(); else app.debtsScreen.debts();
+    /** The Routine tab (P1.7 turns it into routines with today's checklist); for now the saved daily checklists. */
+    private void routine(LinearLayout content) {
+        app.screen = 9;
+        TextView title = new TextView(this); title.setText("Routine"); title.setTextSize(24); title.setTypeface(null, android.graphics.Typeface.BOLD);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true); title.setPadding(0, app.common.dp(8), 0, 0); content.addView(title);
+        LinearLayout planner = new LinearLayout(this); planner.setOrientation(LinearLayout.VERTICAL);
+        content.addView(planner);
+        app.scenarioScreen.dailyList(planner);
     }
-    /** Home's "Plan day": the Plan tab's Daily segment (saved daily sessions). */
-    public void planDay() {
-        app.planSegment = 2;   // the Plan tab's Daily segment
-        if (app.nav.getCurrentDestination() != null && app.nav.getCurrentDestination().getId() == R.id.nav_plan) render();
-        else app.binding.navigation.setSelectedItemId(R.id.nav_plan);
-    }
+    /** Home's "Plan day": the Routine tab. */
+    public void planDay() { selectTab(R.id.nav_routine); }
+    /** Home's gear: Settings. */
+    public void openSettings() { open(R.id.nav_more); }
 
     /** Draws the visible screen again (after a data change or a filter change). */
     public void render() {
@@ -164,8 +164,8 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 11) { app.newScenario.show(content); return; }   // a form: never cleared by data changes while typing
         if (app.screen == 14) { app.scenarioScreen.proposePage(content, app.scenarioId); return; }   // likewise; only its preview redraws
         content.removeAllViews();
-        try{switch (app.screen) { case 1: plan(content); break; case 2: app.activityScreen.transactions(); break; case 3: goalsAndDebts(content); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 15: app.scenarioScreen.dailyPage(content, app.dailyId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
+        try{switch (app.screen) { case 1: planTools(content); break; case 2: app.activityScreen.transactions(); break; case 3: app.goalsScreen.goals(); break; case 18: app.moneyScreen.money(); break;
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: planTools(content); break; case 9: routine(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 15: app.scenarioScreen.dailyPage(content, app.dailyId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */

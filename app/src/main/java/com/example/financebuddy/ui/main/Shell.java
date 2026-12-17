@@ -65,6 +65,8 @@ public final class Shell {
     public DebtsScreen debtsScreen;
     public WalletsScreen walletsScreen;
     public SchedulesScreen schedulesScreen;
+    /** Refocus P1.1: the Money tab. */
+    public MoneyScreen moneyScreen;
 
     public final com.example.financebuddy.ui.common.HomeWidgets homeWidgets;
     /** UI refresh kit: icons, rows, pills, the main button, sheets, steps, motion. */
@@ -75,6 +77,7 @@ public final class Shell {
     public void createScreens() {
         common = new AppScreen(this) {};
         overviewScreen = new OverviewScreen(this);
+        moneyScreen = new MoneyScreen(this);
         budgetsScreen = new BudgetsScreen(this);
         activityScreen = new ActivityScreen(this);
         goalsScreen = new GoalsScreen(this);
