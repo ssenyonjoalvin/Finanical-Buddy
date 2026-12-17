@@ -15,6 +15,11 @@
         <item name="colorOnSecondaryContainer">@color/fb_on_tint</item>
         <item name="android:statusBarColor">@color/fb_ground</item>
     </style>
+    <!-- UI refresh: the + button is a rounded square -->
+    <style name="ShapeAppearance.FinanceBuddy.Fab" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
     <!-- Bottom tabs: 11sp so "Goals &amp; Debts" fits a fifth of a 360 dp screen -->
     <style name="TextAppearance.FinanceBuddy.TabLabel" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:textSize">11sp</item>

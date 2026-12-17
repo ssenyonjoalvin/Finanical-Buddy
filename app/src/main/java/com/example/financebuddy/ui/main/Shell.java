@@ -61,7 +61,9 @@ public final class Shell {
     public SchedulesScreen schedulesScreen;
 
     public final com.example.financebuddy.ui.common.HomeWidgets homeWidgets;
-    public Shell(MainActivity host) { this.host = host; ui = new Ui(host); homeWidgets = new com.example.financebuddy.ui.common.HomeWidgets(ui); }
+    /** UI refresh kit: icons, rows, pills, the main button, sheets, steps, motion. */
+    public final com.example.financebuddy.ui.common.Kit kit;
+    public Shell(MainActivity host) { this.host = host; ui = new Ui(host); homeWidgets = new com.example.financebuddy.ui.common.HomeWidgets(ui); kit = new com.example.financebuddy.ui.common.Kit(ui); }
 
     /** Call once, after the colours are final. */
     public void createScreens() {

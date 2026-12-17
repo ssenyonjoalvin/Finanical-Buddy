@@ -9,5 +9,6 @@ public class FinanceTestRunner extends AndroidJUnitRunner {
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
         A11yChecks.enable();
+        System.setProperty("financebuddy.reduceMotion", "true");   // UI refresh: no count-ups or fades mid-assertion
     }
 }
