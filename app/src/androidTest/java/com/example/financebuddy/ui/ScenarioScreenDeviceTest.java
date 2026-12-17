@@ -190,4 +190,30 @@ public class ScenarioScreenDeviceTest {
             onView(withText("+ New")).check(matches(isDisplayed()));
         }
     }
+
+    @Test public void whatIfSheetShowsLiveImpactAndAppliesToTheBase() throws Exception {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openPage();
+            onView(withText("What if…?")).perform(scrollTo(), click());
+            Thread.sleep(600);                                       // the sheet slides up (animations stay on)
+            onView(withContentDescription(org.hamcrest.Matchers.startsWith("Lunch realistic amount"))).perform(replaceText("2000"));
+            onView(withText("12 months")).perform(scrollTo(), click());   // the plan starts in 2027: this month has no spending
+            // Lunch 4,000 → 2,000 on every planned day: spending goes down, shown with an arrow and words
+            for (int n = 0; n < 50; n++) {
+                try { onView(withText(org.hamcrest.Matchers.containsString("▼ lower (better)"))).check(matches(isDisplayed())); break; }
+                catch (Throwable notYet) { if (n == 49) throw notYet; Thread.sleep(100); }
+            }
+            onView(withText(startsWithText("Apply to Normal working day"))).perform(scrollTo(), click());
+            onView(withText("Confirm")).perform(click());
+            for (int n = 0; n < 50; n++) {
+                ScenarioItem lunch = null;
+                for (ScenarioItem i : scenarios.dao.activeItems(planId)) if (i.name.equals("Lunch")) lunch = i;
+                if (lunch.realisticMinor == 2000) return;
+                Thread.sleep(100);
+            }
+            org.junit.Assert.fail("Lunch was not changed to 2,000");
+        }
+    }
+    private static org.hamcrest.Matcher<String> startsWithText(String prefix) { return org.hamcrest.Matchers.startsWith(prefix); }
 }
