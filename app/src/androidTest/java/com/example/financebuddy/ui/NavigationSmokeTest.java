@@ -33,14 +33,25 @@ public class NavigationSmokeTest {
         return allOf(withId(itemId), isDescendantOfA(withId(R.id.navigation)));
     }
 
+    /** Waits (up to 5 s) until the activity's window has input focus. */
+    static void windowFocused(ActivityScenario<MainActivity> scenario) throws InterruptedException {
+        for (int n = 0; n < 50; n++) {
+            boolean[] focused = {false};
+            scenario.onActivity(activity -> focused[0] = activity.hasWindowFocus());
+            if (focused[0]) return;
+            Thread.sleep(100);
+        }
+    }
+
     @Before public void isolateDatabase() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         FinanceRepository.useInMemoryDatabaseForTesting(context);
     }
 
-    @Test public void navigationAndInvalidBudgetEntryRemainUsable() {
+    @Test public void navigationAndInvalidBudgetEntryRemainUsable() throws InterruptedException {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            windowFocused(scenario);   // a tap before the window has focus is dropped (seen on the test phone)
             onView(tab(BUDGETS)).perform(click());
             onView(withText("Make room for what matters")).check(matches(isDisplayed()));
             onView(withId(R.id.addButton)).perform(click());

@@ -38,4 +38,7 @@
     <!-- 4.5: the debt payoff plan, month by month. -->
     <fragment android:id="@+id/nav_payoff" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Payoff plan">
         <argument android:name="screen" app:argType="integer" android:defaultValue="16" /></fragment>
+    <!-- Phase 5: import a bank or mobile-money statement (CSV). -->
+    <fragment android:id="@+id/nav_import" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Import statement">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="17" /></fragment>
 </navigation>

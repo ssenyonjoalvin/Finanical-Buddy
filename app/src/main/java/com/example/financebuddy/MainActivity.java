@@ -108,6 +108,10 @@ public class MainActivity extends AppCompatActivity {
     public void budgetCreated(String plan) { app.nav.popBackStack(); app.common.toast("Budget created from " + plan + ". Find it under Plan › Budgets."); }
     /** 4.5: the debt payoff plan, month by month. */
     public void openPayoff() { open(R.id.nav_payoff); }
+    /** Phase 5: the statement import page. */
+    public void openImport() { open(R.id.nav_import); }
+    /** A statement file's text was read (the file picker, or a test): show its columns and lines. */
+    public void loadStatement(String name, String text) { app.statementImport.loaded(name, text); }
     /** S8: one day's checklist. */
     public void openDaily(long id) { app.dailyId = id; open(R.id.nav_daily); }
     /** S2: a new, empty scenario form. */
@@ -161,19 +165,27 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 14) { app.scenarioScreen.proposePage(content, app.scenarioId); return; }   // likewise; only its preview redraws
         content.removeAllViews();
         try{switch (app.screen) { case 1: plan(content); break; case 2: app.activityScreen.transactions(); break; case 3: goalsAndDebts(content); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 15: app.scenarioScreen.dailyPage(content, app.dailyId); break; case 16: app.payoff.page(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: goalsAndDebts(content); break; case 6: app.schedulesScreen.schedules(); break; case 7: plan(content); break; case 9: plan(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 15: app.scenarioScreen.dailyPage(content, app.dailyId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */
     public FinanceViewModel.State financeData(){return app.data;}
     /** Saves text through Android's document picker (used by the Scenario Planner's comparison export). */
     public void exportCsv(String fileName,String contents){app.model.pendingText=contents;app.model.pendingReport=null;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,fileName);startActivityForResult(intent,701);}
+    /** Reads a chosen statement off the main thread (at most 5 MB, UTF-8), then hands it to the import page. */
+    private void readStatement(android.net.Uri uri){
+        String name="statement.csv";
+        try(android.database.Cursor c=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&!c.isNull(0))name=c.getString(0);}catch(RuntimeException ignored){}
+        final String fileName=name;
+        app.model.repository.execute(()->{try(java.io.InputStream input=getContentResolver().openInputStream(uri)){if(input==null)throw new IllegalStateException("Unable to open the file");java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();byte[] bytes=new byte[8192];int count;while((count=input.read(bytes))!=-1){if(buffer.size()+count>5*1024*1024)throw new IllegalArgumentException("The file is too large (maximum 5 MB)");buffer.write(bytes,0,count);}String text=new String(buffer.toByteArray(),StandardCharsets.UTF_8);runOnUiThread(()->loadStatement(fileName,text));}catch(Exception e){runOnUiThread(()->app.common.toast("The file couldn't be read: "+e.getMessage()));}});
+    }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
         if(app.lock.onActivityResult(request,result))return;
         if(result!=Activity.RESULT_OK||intent==null||intent.getData()==null)return;
         android.net.Uri uri=intent.getData();
         if(request==703){app.model.repository.execute(()->{try(java.io.InputStream input=getContentResolver().openInputStream(uri)){if(input==null)throw new IllegalStateException("Unable to open backup");java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();byte[] bytes=new byte[8192];int count;while((count=input.read(bytes))!=-1){if(buffer.size()+count>20*1024*1024)throw new IllegalArgumentException("Backup is too large (maximum 20 MB)");buffer.write(bytes,0,count);}app.model.repository.restoreBackup(new String(buffer.toByteArray(),StandardCharsets.UTF_8));int mismatches=app.model.repository.countBalanceMismatches();runOnUiThread(()->app.common.toast(mismatches==0?"Backup restored":"Backup restored. "+mismatches+" goal or debt balance(s) do not match their payment history; review Goals and Debts."));}catch(Exception e){runOnUiThread(()->app.common.toast("Restore failed: "+e.getMessage()));}});return;}
+        if(request==com.example.financebuddy.ui.main.StatementImportScreen.PICK_FILE){readStatement(uri);return;}
         if(request!=701&&request!=702)return;
         ReportExporter.Request report=app.model.pendingReport;boolean pdf=report!=null&&report.pdf;String contents=report!=null?ReportExporter.csv(app.data,report):app.model.pendingText;app.model.pendingReport=null;app.model.pendingText=null;if(request==701&&contents==null){app.common.toast("Export was interrupted. Please export again.");return;}
         app.model.repository.execute(()->{try(OutputStream stream=getContentResolver().openOutputStream(uri)){if(stream==null)throw new IllegalStateException("Unable to open export location");if(request==702)stream.write(app.model.repository.exportBackup().getBytes(StandardCharsets.UTF_8));else if(pdf)PdfReport.write(stream,contents);else stream.write(contents.getBytes(StandardCharsets.UTF_8));runOnUiThread(()->app.common.toast(request==702?"Backup saved":"Report exported"));}catch(Exception e){runOnUiThread(()->app.common.toast("Export failed: "+e.getMessage()));}});

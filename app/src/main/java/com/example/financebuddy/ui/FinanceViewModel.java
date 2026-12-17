@@ -22,6 +22,8 @@ public class FinanceViewModel extends AndroidViewModel {
     public com.example.financebuddy.data.ReportExporter.Request pendingReport;
     /** Ready-made CSV (the planner's comparison) waiting for the document picker. */
     public String pendingText;
+    /** Phase 5: the statement being imported and the choices made (StatementImportScreen.State); survives rotation. */
+    public Object statementImport;
     public FinanceViewModel(@NonNull Application application) {
         super(application);
         repository = FinanceRepository.getInstance(application);

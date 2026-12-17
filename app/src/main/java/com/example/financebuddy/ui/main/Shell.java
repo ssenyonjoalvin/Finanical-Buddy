@@ -35,6 +35,8 @@ public final class Shell {
     /** 4.6: which period each repeating budget card shows, as an offset from the current one (0 = now). */
     public final java.util.Map<Long, Integer> periodOffsets = new java.util.HashMap<>();
     public DebtPayoffCard payoff;
+    /** Phase 5: More › Import statement (screen 17). */
+    public StatementImportScreen statementImport;
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
@@ -71,6 +73,7 @@ public final class Shell {
         moreScreen = new MoreScreen(this);
         debtsScreen = new DebtsScreen(this);
         payoff = new DebtPayoffCard(this);
+        statementImport = new StatementImportScreen(this);
         walletsScreen = new WalletsScreen(this);
         schedulesScreen = new SchedulesScreen(this);
     }
