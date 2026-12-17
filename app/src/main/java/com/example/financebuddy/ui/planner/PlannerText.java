@@ -59,6 +59,38 @@ public final class PlannerText {
         return result;
     }
 
+    /** How often an item repeats, in words: "Every planned day", "Weekly", "Every 3 planned days"… */
+    public static String frequency(String frequency, int customInterval) {
+        switch (frequency) {
+            case "ONCE": return "Once";
+            case "DAILY": return "Every planned day";
+            case "WEEKLY": return "Weekly";
+            case "MONTHLY": return "Monthly";
+            case "CUSTOM": return customInterval <= 1 ? "Every planned day" : "Every " + customInterval + " planned days";
+            default: return frequency;
+        }
+    }
+
+    /** The scenario page's window switch: index 0–3 = Day, Week, Month, Year. */
+    public static final String[] WINDOWS = {"Day", "Week", "Month", "Year"};
+
+    /** The window that holds asOf: the day itself, its Mon–Sun week, its calendar month or its calendar year. */
+    public static com.example.financebuddy.domain.FinanceMath.DateRange window(int index, java.time.LocalDate asOf) {
+        switch (index) {
+            case 0: return new com.example.financebuddy.domain.FinanceMath.DateRange(asOf, asOf);
+            case 1: return com.example.financebuddy.domain.Windows.isoWeek(asOf);
+            case 3: return com.example.financebuddy.domain.Windows.calendarYear(asOf);
+            default: return com.example.financebuddy.domain.Windows.calendarMonth(asOf);
+        }
+    }
+
+    /** "Today", "This week", "This month", "This year" for windows that hold today; otherwise the dates. */
+    public static String windowTitle(int index, java.time.LocalDate asOf, java.time.LocalDate today) {
+        if (asOf.equals(today)) return new String[]{"Today", "This week", "This month", "This year"}[Math.max(0, Math.min(3, index))];
+        com.example.financebuddy.domain.FinanceMath.DateRange w = window(index, asOf);
+        return w.start.equals(w.end) ? w.start.toString() : w.start + " – " + w.end;
+    }
+
     /** "+86,000" / "−132,000" / "±0" from an already formatted absolute amount. */
     public static String signed(long delta, String absoluteFormatted) {
         return delta > 0 ? "+" + absoluteFormatted : delta < 0 ? "−" + absoluteFormatted : "±0";

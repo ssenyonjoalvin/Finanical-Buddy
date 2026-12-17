@@ -190,6 +190,39 @@ public final class ScenarioRepository {
             snapshot(item.scenarioId);
         });
     }
+    /**
+     * Saves a new order after a drag: ids must be exactly the plan's active items, each once.
+     * One revision is recorded for the whole drag, not one per step.
+     */
+    public void reorder(long scenarioId, List<Long> ids) {
+        db.runInTransaction(() -> {
+            editableItemsOf(scenarioId);
+            List<ScenarioItem> items = dao.activeItems(scenarioId);
+            Map<Long, ScenarioItem> byId = new HashMap<>();
+            for (ScenarioItem i : items) byId.put(i.id, i);
+            if (ids.size() != items.size() || !byId.keySet().equals(new HashSet<>(ids))) throw new IllegalArgumentException("The item list changed; try again");
+            boolean changed = false;
+            for (int n = 0; n < ids.size(); n++) {
+                ScenarioItem i = byId.get(ids.get(n));
+                if (i.position != n) { i.position = n; dao.updateItem(i); changed = true; }
+            }
+            if (changed) snapshot(scenarioId);
+        });
+    }
+    /** Undo for remove(): the item comes back where it was (its position is kept while removed). */
+    public void restore(long itemId) {
+        db.runInTransaction(() -> {
+            ScenarioItem i = dao.item(itemId);
+            if (i == null) throw new IllegalArgumentException("Expense item no longer exists");
+            editableItemsOf(i.scenarioId);
+            if (!i.removed) return;
+            List<ScenarioItem> items = dao.activeItems(i.scenarioId);
+            i.removed = false;
+            items.add(Math.max(0, Math.min(i.position, items.size())), i);
+            for (int n = 0; n < items.size(); n++) { items.get(n).position = n; dao.updateItem(items.get(n)); }
+            snapshot(i.scenarioId);
+        });
+    }
     /** Call only after the user confirms this exact actual amount, date and estimate. */
     public void recordActual(long itemId, String type, long expected, long amount, String date, String notes, String reference, long expectedRevision) {
         if (amount <= 0) throw new IllegalArgumentException("Actual expense must be positive");

@@ -36,6 +36,37 @@ public class ScenarioRepositoryTest {
         assertTrue(repository.dao.activeItems(plan.id).isEmpty());
         assertEquals(4, repository.dao.revisions().size());
     }
+    private ScenarioItem add(String name) {
+        ScenarioItem i = new ScenarioItem(); i.scenarioId = plan.id; i.name = name; i.category = "Test";
+        i.bestMinor = 100; i.realisticMinor = 200; i.worstMinor = 300;
+        repository.saveItem(i); return i;
+    }
+    private String names() {
+        StringBuilder out = new StringBuilder();
+        for (ScenarioItem i : repository.dao.activeItems(plan.id)) out.append(out.length() == 0 ? "" : ",").append(i.name);
+        return out.toString();
+    }
+    @Test public void dragReorderSavesOneRevisionAndRejectsAStaleList() {
+        ScenarioItem b = add("B"), c = add("C");
+        int revisions = repository.dao.revisions().size();
+        repository.reorder(plan.id, java.util.Arrays.asList(c.id, item.id, b.id));
+        assertEquals("C,User-defined journey,B", names());
+        assertEquals(revisions + 1, repository.dao.revisions().size());
+        repository.reorder(plan.id, java.util.Arrays.asList(c.id, item.id, b.id));   // same order: no new revision
+        assertEquals(revisions + 1, repository.dao.revisions().size());
+        try { repository.reorder(plan.id, java.util.Arrays.asList(c.id, item.id)); fail(); }
+        catch (IllegalArgumentException expected) { }
+        assertEquals("C,User-defined journey,B", names());
+    }
+    @Test public void undoRemoveRestoresTheItemToItsPlace() {
+        ScenarioItem b = add("B"); add("C");
+        repository.remove(b.id);
+        assertEquals("User-defined journey,C", names());
+        repository.restore(b.id);
+        assertEquals("User-defined journey,B,C", names());
+        repository.restore(b.id);                         // a second Undo changes nothing
+        assertEquals("User-defined journey,B,C", names());
+    }
     @Test public void actualConfirmationIsAtomicIdempotentAndKeepsFrozenEstimate() {
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));
         repository.recordActual(item.id, "REALISTIC", 14000, 16000, "2026-07-02", "", "confirmation-token", repository.dao.latestRevision(plan.id));

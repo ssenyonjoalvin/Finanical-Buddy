@@ -23,6 +23,8 @@ public final class Shell {
     public int screen = 0;
     /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
     public int planSegment = 0, goalsSegment = 0;
+    /** The scenario shown on screen 10 (S3). */
+    public long scenarioId;
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
     /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */

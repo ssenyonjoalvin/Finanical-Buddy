@@ -33,9 +33,10 @@ public final class ScenarioScreen {
     private final ScenarioViewModel model;
     private final String defaultCurrency;
     private final DailyTrackerScreen daily;
-    private LinearLayout detailBody;
-    private androidx.appcompat.app.AlertDialog detailDialog;
-    private long detailPlanId;
+    /** S3, the scenario page: its column, which plan it shows and the Day/Week/Month/Year switch (0–3). */
+    private LinearLayout pageRoot;
+    private long pageId;
+    public int pageWindow = 2;
     /** Projections are anchored on this date (today unless the user picks another), never on the plan start. */
     private LocalDate asOf = LocalDate.now();
     /** The planner's screen column (a new one each time its destination is shown). */
@@ -109,75 +110,141 @@ public final class ScenarioScreen {
         return 0;
     }
     public void refresh() {
-        render();
+        if (root != null) render();
         daily.refresh();
-        if (detailDialog != null && detailDialog.isShowing()) {
-            boolean found = false;
-            for (ScenarioPlan p : model.plans) if (p.id == detailPlanId) {
-                found = true; detailBody.removeAllViews(); fillDetail(p, detailBody); detailDialog.setTitle(p.name); break;
-            }
-            if (!found) detailDialog.dismiss();
-        }
     }
-    private void detail(ScenarioPlan source) {
-        // Dialogs are rebuilt from current Room state on each open.
-        ScenarioPlan p = source;
-        for (ScenarioPlan current : model.plans) if (current.id == source.id) p = current;
-        LinearLayout body = column();
-        detailPlanId = p.id; detailBody = body;
-        if (detailDialog != null) detailDialog.dismiss();
-        fillDetail(p, body);
-        detailDialog = show(p.name, body);
+    /** Opens S3 for a plan: a screen of its own (Back returns to the list). */
+    private void detail(ScenarioPlan p) { ((com.example.financebuddy.MainActivity) activity).openScenario(p.id); }
+    /** Redraws the scenario page if it is showing. */
+    private void redraw() { if (pageRoot != null && pageRoot.isAttachedToWindow()) page(pageRoot, pageId); }
+    private boolean editable(ScenarioPlan p) { return !p.archived && !ScenarioPlan.VARIANT.equals(p.kind); }
+    /** The + button on the scenario page. */
+    public void addItem() {
+        ScenarioPlan p = planById(pageId);
+        if (p != null && editable(p)) itemForm(p, null);
     }
-    private void fillDetail(ScenarioPlan p, LinearLayout body) {
+
+    /**
+     * S3: one scenario on its own screen. Best / realistic / worst for the chosen window (as of today), the
+     * expense items (drag ≡ to reorder, swipe to remove with Undo, tap to open), income, then the tools.
+     */
+    public void page(LinearLayout into, long id) {
+        pageRoot = into; pageId = id;
+        into.removeAllViews();
+        ScenarioPlan p = planById(id);
+        if (p == null) { text(into, "This scenario was removed.", 16); return; }
         final ScenarioPlan plan = p;
-        if (!p.archived) button(body, "Start daily checklist", () -> daily.start(plan));
-        button(body, "Saved daily sessions", daily::sessions);
-        text(body, "Estimates only; actual expenses are recorded separately after confirmation.", 14);
+        boolean editable = editable(p);
+        TextView title = ui.text(into, p.name, 26, 8, true, 0);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        String kind = ScenarioPlan.BASE.equals(p.kind) ? "★ Base · " : ScenarioPlan.VARIANT.equals(p.kind) ? "What-if · " : "";
+        ui.text(into, kind + com.example.financebuddy.ui.planner.PlannerText.days(p.weekdays, p.monthlyDays, p.customDates)
+                + " · " + p.currency + " · from " + p.startDate + (p.archived ? " · Archived" : ""), 14, 2, false, ui.muted());
+        new com.example.financebuddy.ui.common.HomeWidgets(ui).segmented(into, com.example.financebuddy.ui.planner.PlannerText.WINDOWS, pageWindow, i -> { pageWindow = i; redraw(); });
+        LocalDate today = LocalDate.now();
+        FinanceMath.DateRange window = com.example.financebuddy.ui.planner.PlannerText.window(pageWindow, asOf);
+        try {
+            ScenarioEngine.Projection pr = WhatIf.project(resolved(p).plan, window);
+            String dates = window.start.equals(window.end) ? window.start.toString() : window.start + " – " + window.end;
+            ui.text(into, com.example.financebuddy.ui.planner.PlannerText.windowTitle(pageWindow, asOf, today)
+                    + (asOf.equals(today) ? " · " + dates : "") + " · " + pr.applicableDays + (pr.applicableDays == 1 ? " planned day" : " planned days"), 14, 10, false, 0);
+            LinearLayout cards = new LinearLayout(activity);
+            into.addView(cards);
+            String[] names = {"Best", "Realistic", "Worst"};
+            for (int c = 0; c < 3; c++) {
+                LinearLayout box = new LinearLayout(activity); box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(12), dp(10), dp(12), dp(10));
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setCornerRadius(dp(16)); bg.setColor(androidx.core.content.ContextCompat.getColor(activity, com.example.financebuddy.R.color.fb_track));
+                box.setBackground(bg);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+                if (c > 0) lp.setMarginStart(dp(8));
+                cards.addView(box, lp);
+                ui.text(box, names[c], 13, 0, false, ui.muted());
+                ui.text(box, num(pr.totals[c], p.currency), c == 1 ? 18 : 16, 2, c == 1, 0);
+                if (pr.hasIncome) ui.text(box, "Left " + num(pr.net(c), p.currency), 12, 0, false, ui.muted());
+                box.setContentDescription(names[c] + " case: spend " + money(pr.totals[c], p.currency) + (pr.hasIncome ? ", left after spending " + money(pr.net(c), p.currency) : ""));
+            }
+            if (!pr.hasIncome) ui.text(into, "Add income below to see what is left after spending.", 13, 6, false, ui.muted());
+        } catch (RuntimeException error) { text(into, "Projection unavailable: " + error.getMessage(), 15); }
+        if (!asOf.equals(today)) ui.text(into, "Projected as of " + asOf + ", not today.", 13, 4, false, ui.muted());
+        button(into, asOf.equals(today) ? "Project from another date" : "Back to today", () -> {
+            if (!asOf.equals(LocalDate.now())) { asOf = LocalDate.now(); redraw(); return; }
+            Form form = new Form();
+            EditText date = form.field("Project as of · YYYY-MM-DD", asOf.toString(), false);
+            form.show("Projection date", () -> { asOf = LocalDate.parse(value(date)); redraw(); });
+        });
+        LinearLayout actions = new LinearLayout(activity); into.addView(actions);
+        if (editable) ui.outlinedButton(actions, "What if…?", () -> whatIf(plan, null));
+        else if (ScenarioPlan.VARIANT.equals(p.kind) && planById(p.baseScenarioId) != null && !p.archived) ui.outlinedButton(actions, "Open what-if", () -> whatIf(planById(plan.baseScenarioId), plan));
+        if (!p.archived) ui.outlinedButton(actions, "Daily checklist", () -> daily.start(plan));
+        for (int n = 1; n < actions.getChildCount(); n++) ((LinearLayout.LayoutParams) actions.getChildAt(n).getLayoutParams()).setMarginStart(dp(8));
+
+        List<ScenarioItem> items = model.items(p.id);
+        LinearLayout head = new LinearLayout(activity); head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView itemsTitle = ui.text(head, "Expense items (" + items.size() + ")", 20, 8, true, 0);
+        itemsTitle.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        androidx.core.view.ViewCompat.setAccessibilityHeading(itemsTitle, true);
+        if (editable) ui.outlinedButton(head, "+ Add", () -> itemForm(plan, null));
+        into.addView(head);
+        if (ScenarioPlan.VARIANT.equals(p.kind)) ui.text(into, "A what-if changes its base plan’s items; open it to see or change them.", 13, 2, false, ui.muted());
+        else if (items.isEmpty()) ui.text(into, "No items yet. Add what you expect to spend: best, realistic and worst amounts.", 14, 4, false, 0);
+        else {
+            if (editable) ui.text(into, "Drag ≡ to reorder · swipe an item away to remove it", 13, 2, false, ui.muted());
+            into.addView(com.example.financebuddy.ui.planner.PlanItemsList.create(activity, items, p.currency, editable, ui.muted(),
+                    new com.example.financebuddy.ui.planner.PlanItemsList.Listener() {
+                        @Override public void open(ScenarioItem item) { itemMenu(plan, item); }
+                        @Override public void reorder(List<Long> ids) { model.write(() -> model.repository.reorder(plan.id, ids), () -> {}); }
+                        @Override public void remove(ScenarioItem item) { removeItem(item); }
+                    }));
+        }
+        if (!ScenarioPlan.VARIANT.equals(p.kind)) incomeSection(into, plan);
+        text(into, "More", 20);
+        button(into, "All windows, categories & planned vs actual", () -> { LinearLayout body = column(); fillDetail(plan, body); show(plan.name, body); });
+        button(into, "Cash flow · Can I afford it?", () -> cashFlow(plan, plan.name, resolved(plan).plan));
+        button(into, "Planned vs actual by month", () -> { actualMonth = YearMonth.now(); plannedVsActual(plan); });
+        button(into, "Estimate history", () -> history(plan));
+        if (editable) button(into, "Convert to proposed budget", () -> budgetForm(plan));
+        if (!ScenarioPlan.VARIANT.equals(p.kind)) button(into, "Edit scenario & schedule", () -> planForm(plan));
+        button(into, p.archived ? "Restore scenario" : "Archive scenario", () -> confirm(plan.archived ? "Restore scenario?" : "Archive scenario?", "History and actual expenses will be preserved.", () -> {
+            ScenarioPlan changed = copy(plan); changed.archived = !plan.archived;
+            model.write(() -> model.repository.savePlan(changed));
+        }));
+        text(into, "Estimates only; actual expenses are recorded separately after you confirm them.", 13);
+    }
+    /** Tapping an item: its estimates and what can be done with it. */
+    private void itemMenu(ScenarioPlan p, ScenarioItem item) {
+        LinearLayout body = column();
+        text(body, item.category + " · " + com.example.financebuddy.ui.planner.PlannerText.frequency(item.frequency, item.customInterval), 14);
+        text(body, "Best " + money(item.bestMinor, p.currency) + "\nRealistic " + money(item.realisticMinor, p.currency) + "\nWorst " + money(item.worstMinor, p.currency), 15);
+        if (!item.notes.isEmpty()) text(body, item.notes, 14);
+        androidx.appcompat.app.AlertDialog[] dialog = new androidx.appcompat.app.AlertDialog[1];
+        if (editable(p)) {
+            button(body, "Edit estimates", () -> { dialog[0].dismiss(); itemForm(p, item); });
+            button(body, "Record actual expense", () -> { dialog[0].dismiss(); actualForm(p, item); });
+            button(body, "Remove item", () -> { dialog[0].dismiss(); removeItem(item); });
+        }
+        dialog[0] = show(item.name, body);
+    }
+    /** Removes at once and offers Undo (the item keeps its history either way). */
+    private void removeItem(ScenarioItem item) {
+        model.write(() -> model.repository.remove(item.id), () ->
+                com.google.android.material.snackbar.Snackbar.make(activity.findViewById(android.R.id.content), "Removed " + item.name, 6000)
+                        .setAnchorView(activity.findViewById(com.example.financebuddy.R.id.navigation))   // above the tabs, not over them
+                        .setAction("Undo", v -> model.write(() -> model.repository.restore(item.id), () -> {})).show());
+    }
+    /** The older full report, now behind "All windows, categories & planned vs actual" on the page. */
+    private void fillDetail(ScenarioPlan p, LinearLayout body) {
         try {
             projections(body, p);
             categorySummary(body, p);
             actualSummary(body, p);
         } catch (RuntimeException error) { text(body, "Projection unavailable: " + error.getMessage(), 15); }
-        incomeSection(body, plan);
-        if (!p.archived) button(body, "What if…? (try changes safely)", () -> whatIf(plan, null));
-        button(body, "Cash flow · Can I afford it?", () -> cashFlow(plan, plan.name, resolved(plan).plan));
-        button(body, "Planned vs actual", () -> { actualMonth = YearMonth.now(); plannedVsActual(plan); });
-        button(body, "Edit scenario & schedule", () -> planForm(plan));
-        if (!p.archived) button(body, "+ Add expense item", () -> itemForm(plan, null));
-        button(body, "Refresh totals", () -> detail(plan));
-        button(body, "Estimate history", () -> history(plan));
-        if (!p.archived) button(body, "Convert to proposed budget", () -> budgetForm(plan));
-        for (ScenarioItem item : model.items(p.id)) {
-            LinearLayout row = box(body);
-            text(row, (item.position + 1) + ". " + item.name, 19);
-            text(row, item.category + " · " + item.frequency + (item.frequency.equals("CUSTOM") ? " / every " + item.customInterval + " applicable days" : ""), 14);
-            text(row, "Best " + money(item.bestMinor, p.currency) + "\nRealistic " + money(item.realisticMinor, p.currency) + "\nWorst " + money(item.worstMinor, p.currency), 15);
-            if (!item.notes.isEmpty()) text(row, item.notes, 14);
-            if (!p.archived) {
-                button(row, "Edit estimates", () -> itemForm(plan, item));
-                button(row, "Record actual expense", () -> actualForm(plan, item));
-                LinearLayout reorder = new LinearLayout(activity); reorder.setOrientation(LinearLayout.VERTICAL); row.addView(reorder);
-                button(reorder, "Move up", () -> model.write(() -> model.repository.move(item.id, -1)));
-                button(reorder, "Move down", () -> model.write(() -> model.repository.move(item.id, 1)));
-                button(row, "Remove item", () -> confirm("Remove " + item.name + "?", "Estimate revisions and recorded actual expenses are retained.", () -> model.write(() -> model.repository.remove(item.id))));
-            }
-        }
-        button(body, p.archived ? "Restore scenario" : "Archive scenario", () -> confirm(plan.archived ? "Restore scenario?" : "Archive scenario?", "History and actual expenses will be preserved.", () -> {
-            ScenarioPlan changed = copy(plan); changed.archived = !plan.archived;
-            model.write(() -> model.repository.savePlan(changed));
-        }));
     }
     private void projections(LinearLayout body, ScenarioPlan p) {
         List<ScenarioItem> items = model.items(p.id);
         List<ScenarioIncome> incomes = model.incomes(p.id);
         text(body, "Projections · as of " + asOf, 20);
-        button(body, asOf.equals(LocalDate.now()) ? "Project from another date" : "Back to today", () -> {
-            if (!asOf.equals(LocalDate.now())) { asOf = LocalDate.now(); detail(p); return; }
-            Form form = new Form();
-            EditText date = form.field("Project as of · YYYY-MM-DD", asOf.toString(), false);
-            form.show("Projection date", () -> { asOf = LocalDate.parse(value(date)); detail(p); });
-        });
         if (asOf.isBefore(LocalDate.parse(p.startDate))) text(body, "This plan starts on " + p.startDate + "; earlier dates have no planned spending.", 13);
         FinanceMath.DateRange month = Windows.calendarMonth(asOf), year = Windows.calendarYear(asOf);
         List<String> labels = new ArrayList<>(Arrays.asList("Today", "This week (Mon–Sun)", "Next 7 days", "This month"));

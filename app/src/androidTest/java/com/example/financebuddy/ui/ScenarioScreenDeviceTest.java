@@ -33,13 +33,15 @@ import static org.junit.Assume.assumeFalse;
 public class ScenarioScreenDeviceTest {
     private static final int PLAN = R.id.nav_plan;
     private Context context;
+    private ScenarioRepository scenarios;
+    private long planId;
 
     @Before public void seedWorkingDayPlan() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        ScenarioRepository scenarios = FinanceRepository.useInMemoryDatabaseForTesting(context).scenarios();
+        scenarios = FinanceRepository.useInMemoryDatabaseForTesting(context).scenarios();
         ScenarioPlan plan = new ScenarioPlan();
         plan.name = "Normal working day"; plan.currency = "UGX"; plan.startDate = "2027-01-01"; plan.weekdays = 31;
-        plan.id = scenarios.savePlan(plan);
+        plan.id = scenarios.savePlan(plan); planId = plan.id;
         String[][] items = {{"Home → town taxi", "Transport", "2000"}, {"Town → work taxi", "Transport", "2000"},
                 {"Snack", "Food", "1000"}, {"Lunch", "Food", "4000"}, {"Work → town taxi", "Transport", "2000"},
                 {"Town → home taxi", "Transport", "3000"}};
@@ -67,6 +69,11 @@ public class ScenarioScreenDeviceTest {
             onView(allOf(isAssignableFrom(EditText.class), withText(LocalDate.now().toString()))).perform(replaceText("2027-01-15"));
             onView(withText("Review / save")).perform(click());
 
+            // S3's cards: this month (January 2027) as of the chosen date
+            shown("2027-01-01 – 2027-01-31 · 21 planned days");
+            shown("147,000"); shown("294,000"); shown("588,000");
+            shown("Projected as of 2027-01-15, not today.");
+            onView(withText("All windows, categories & planned vs actual")).perform(scrollTo(), click());
             shown("Projections · as of 2027-01-15");
             String january = "This month\n2027-01-01 – 2027-01-31", year = "This year\n2027-01-01 – 2027-12-31";
             inRow(january, "21");
@@ -79,6 +86,81 @@ public class ScenarioScreenDeviceTest {
             shown("Category estimates · 2027-01-01 – 2027-01-31");
             inRow("Transport", ugx(189_000));  // 9,000 a day × 21
             inRow("Food", ugx(105_000));       // 5,000 a day × 21
+        }
+    }
+
+    private void openPage() {
+        onView(allOf(withId(PLAN), isDescendantOfA(withId(R.id.navigation)))).perform(click());
+        onView(withText("Scenarios")).perform(click());
+        onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());
+        shown("Expense items (6)");
+    }
+    private String order() {
+        StringBuilder out = new StringBuilder();
+        for (ScenarioItem i : scenarios.dao.activeItems(planId)) out.append(out.length() == 0 ? "" : "|").append(i.name);
+        return out.toString();
+    }
+    /** Room writes happen off the main thread: wait up to 5 s for the expected order. */
+    private void awaitOrder(String expected) throws InterruptedException {
+        for (int n = 0; n < 50 && !order().equals(expected); n++) Thread.sleep(100);
+        org.junit.Assert.assertEquals(expected, order());
+    }
+    /** Runs a row's accessibility action by its label, as TalkBack's actions menu would. */
+    private static androidx.test.espresso.ViewAction accessibility(String label) {
+        return new androidx.test.espresso.ViewAction() {
+            @Override public org.hamcrest.Matcher<android.view.View> getConstraints() { return isDisplayed(); }
+            @Override public String getDescription() { return "accessibility action " + label; }
+            @Override public void perform(androidx.test.espresso.UiController ui, android.view.View view) {
+                android.view.accessibility.AccessibilityNodeInfo info = view.createAccessibilityNodeInfo();
+                for (android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction a : info.getActionList())
+                    if (label.contentEquals(String.valueOf(a.getLabel()))) { view.performAccessibilityAction(a.getId(), null); ui.loopMainThreadUntilIdle(); return; }
+                throw new AssertionError("No accessibility action " + label);
+            }
+        };
+    }
+    /** Waits (up to 5 s) until the view has stopped sliding in: animations stay on, as on a real phone. */
+    private static void settled(org.hamcrest.Matcher<android.view.View> matcher) throws InterruptedException {
+        for (int n = 0; n < 50; n++) {
+            boolean[] still = {false};
+            try {
+                onView(matcher).check((view, missing) -> {
+                    if (view == null) return;
+                    android.view.View bar = view;
+                    while (bar != null && !(bar instanceof com.google.android.material.snackbar.Snackbar.SnackbarLayout)) bar = bar.getParent() instanceof android.view.View ? (android.view.View) bar.getParent() : null;
+                    still[0] = bar != null && bar.getTranslationY() == 0 && bar.getAlpha() == 1f && view.isShown();
+                });
+            } catch (RuntimeException notYet) { }
+            if (still[0]) return;
+            Thread.sleep(100);
+        }
+    }
+    private static org.hamcrest.Matcher<android.view.View> row(String name) {
+        return allOf(isAssignableFrom(android.widget.LinearLayout.class), hasDescendant(withText(name)), withParent(isAssignableFrom(androidx.recyclerview.widget.RecyclerView.class)));
+    }
+
+    @Test public void swipeRemovesAnItemAndUndoPutsItBack() throws Exception {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openPage();
+            // from the row's centre: its right edge can sit under the + button
+            onView(row("Snack")).perform(scrollTo(), new androidx.test.espresso.action.GeneralSwipeAction(androidx.test.espresso.action.Swipe.FAST,
+                    androidx.test.espresso.action.GeneralLocation.CENTER, androidx.test.espresso.action.GeneralLocation.CENTER_LEFT, androidx.test.espresso.action.Press.FINGER));
+            awaitOrder("Home → town taxi|Town → work taxi|Lunch|Work → town taxi|Town → home taxi");
+            settled(withText("Undo"));
+            onView(withText("Undo")).perform(click());
+            awaitOrder("Home → town taxi|Town → work taxi|Snack|Lunch|Work → town taxi|Town → home taxi");
+            shown("Expense items (6)");
+        }
+    }
+
+    @Test public void moveDownReordersLikeADrag() throws Exception {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openPage();
+            onView(row("Home → town taxi")).perform(scrollTo(), accessibility("Move down"));
+            awaitOrder("Town → work taxi|Home → town taxi|Snack|Lunch|Work → town taxi|Town → home taxi");
+            androidx.test.espresso.Espresso.pressBack();   // the page is its own screen: Back returns to the list
+            onView(withText("+ New")).check(matches(isDisplayed()));
         }
     }
 }

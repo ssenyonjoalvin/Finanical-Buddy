@@ -48,4 +48,20 @@ public class PlannerTextTest {
         assertEquals("−132,000", PlannerText.signed(-132_000, "132,000"));
         assertEquals("±0", PlannerText.signed(0, "0"));
     }
+    @Test public void frequencies() {
+        assertEquals("Every planned day", PlannerText.frequency("DAILY", 1));
+        assertEquals("Every 3 planned days", PlannerText.frequency("CUSTOM", 3));
+        assertEquals("Once", PlannerText.frequency("ONCE", 1));
+    }
+
+    @Test public void windowsHoldTheChosenDay() {
+        java.time.LocalDate wed = java.time.LocalDate.of(2026, 12, 16);
+        assertEquals("2026-12-16", PlannerText.window(0, wed).start.toString());
+        assertEquals("2026-12-14", PlannerText.window(1, wed).start.toString());   // Monday
+        assertEquals("2026-12-20", PlannerText.window(1, wed).end.toString());     // Sunday
+        assertEquals("2026-12-31", PlannerText.window(2, wed).end.toString());
+        assertEquals("2026-01-01", PlannerText.window(3, wed).start.toString());
+        assertEquals("This week", PlannerText.windowTitle(1, wed, wed));
+        assertEquals("2026-12-01 – 2026-12-31", PlannerText.windowTitle(2, wed, wed.plusDays(1)));
+    }
 }

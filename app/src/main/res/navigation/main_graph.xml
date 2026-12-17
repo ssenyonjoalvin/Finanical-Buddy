@@ -18,4 +18,7 @@
         <argument android:name="screen" app:argType="integer" android:defaultValue="6" /></fragment>
     <fragment android:id="@+id/nav_wallets" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Wallets">
         <argument android:name="screen" app:argType="integer" android:defaultValue="8" /></fragment>
+    <!-- S3: one scenario full screen; which one is Shell.scenarioId (saved across rotation). -->
+    <fragment android:id="@+id/nav_scenario" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Scenario">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="10" /></fragment>
 </navigation>
