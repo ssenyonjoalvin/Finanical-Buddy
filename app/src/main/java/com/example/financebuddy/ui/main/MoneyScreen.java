@@ -49,6 +49,7 @@ public final class MoneyScreen extends AppScreen {
         action(actions, "+ Income", "Record income", () -> app.activityScreen.incomeForm(null));
         action(actions, "− Expense", "Record an expense", () -> QuickExpenseSheet.open(activity));
         action(actions, "Move", "Move money between wallets", () -> app.walletsScreen.transferForm());
+        action(actions, "Allocate", "Decide what your free money is for", () -> activity.openAllocate(null));
 
         flows(cur);
 
@@ -74,7 +75,7 @@ public final class MoneyScreen extends AppScreen {
 
     private void action(LinearLayout row, String label, String description, Runnable run) {
         com.google.android.material.button.MaterialButton b = app.ui.outlinedButton(row, label, run);
-        b.setContentDescription(description);
+        b.setContentDescription(description); b.setTextSize(13); b.setPadding(dp(4), b.getPaddingTop(), dp(4), b.getPaddingBottom());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1); lp.setMargins(row.getChildCount() > 1 ? dp(8) : 0, dp(8), 0, 0); b.setLayoutParams(lp);
     }
 

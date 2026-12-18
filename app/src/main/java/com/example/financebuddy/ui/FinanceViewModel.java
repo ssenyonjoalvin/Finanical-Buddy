@@ -24,6 +24,8 @@ public class FinanceViewModel extends AndroidViewModel {
     public String pendingText;
     /** Phase 5: the statement being imported and the choices made (StatementImportScreen.State); survives rotation. */
     public Object statementImport;
+    /** P1.2: the Allocate page's rows and amounts (AllocateScreen.State); survives rotation. */
+    public Object allocate;
     public FinanceViewModel(@NonNull Application application) {
         super(application);
         repository = FinanceRepository.getInstance(application);

@@ -153,6 +153,8 @@ public class MainActivity extends AppCompatActivity {
     }
     /** Home's "Plan day": the Routine tab. */
     public void planDay() { selectTab(R.id.nav_routine); }
+    /** P1.2: decide what money is for; incomeId = the income just recorded, or null for money already free. */
+    public void openAllocate(Long incomeId) { app.allocateScreen.start(incomeId); open(R.id.nav_allocate); }
     /** Home's gear: Settings. */
     public void openSettings() { open(R.id.nav_more); }
 
@@ -161,7 +163,8 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout content = app.content;
         if (content == null) return;   // between screens; the next ScreenFragment draws itself
         if (app.screen == 0) { app.overviewScreen.load(); return; }   // computed off the main thread; keeps the old numbers until then
-        if (app.screen == 11) { app.newScenario.show(content); return; }   // a form: never cleared by data changes while typing
+        if (app.screen == 11) { app.newScenario.show(content); return; }
+        if (app.screen == 19) { app.allocateScreen.show(content); return; }   // likewise: amounts being typed survive data changes   // a form: never cleared by data changes while typing
         if (app.screen == 14) { app.scenarioScreen.proposePage(content, app.scenarioId); return; }   // likewise; only its preview redraws
         content.removeAllViews();
         try{switch (app.screen) { case 1: planTools(content); break; case 2: app.activityScreen.transactions(); break; case 3: app.goalsScreen.goals(); break; case 18: app.moneyScreen.money(); break;

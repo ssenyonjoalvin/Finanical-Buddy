@@ -20,6 +20,9 @@
         <argument android:name="screen" app:argType="integer" android:defaultValue="5" /></fragment>
     <fragment android:id="@+id/nav_routine" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Routine">
         <argument android:name="screen" app:argType="integer" android:defaultValue="9" /></fragment>
+    <!-- P1.2: decide what new money is for (AllocateScreen; its rows live in FinanceViewModel.allocate). -->
+    <fragment android:id="@+id/nav_allocate" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Allocate">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="19" /></fragment>
     <fragment android:id="@+id/nav_schedules" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Bills">
         <argument android:name="screen" app:argType="integer" android:defaultValue="6" /></fragment>
     <fragment android:id="@+id/nav_wallets" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Wallets">

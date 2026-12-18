@@ -177,6 +177,7 @@ public interface FinanceDao {
     @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM reservations WHERE goalId = :goalId AND status = 'ACTIVE'") long reservedForGoal(long goalId);
     @Query("SELECT COALESCE(SUM(amountMinor), 0) FROM reservations WHERE goalId = :goalId AND accountId = :accountId AND status = 'ACTIVE'") long reservedForGoalIn(long goalId, long accountId);
     @Query("SELECT accountId FROM reservations WHERE goalId = :goalId AND status = 'ACTIVE' GROUP BY accountId HAVING SUM(amountMinor) > 0 ORDER BY SUM(amountMinor) DESC LIMIT 1") Long largestGoalWallet(long goalId);
+    @Query("SELECT * FROM reservations WHERE clientReference = :reference LIMIT 1") Reservation getReservationByReference(String reference);
     @Insert long insertReservation(Reservation value);
     @Update void updateReservation(Reservation value);
 

@@ -67,6 +67,8 @@ public final class Shell {
     public SchedulesScreen schedulesScreen;
     /** Refocus P1.1: the Money tab. */
     public MoneyScreen moneyScreen;
+    /** P1.2: decide what new money is for. */
+    public AllocateScreen allocateScreen;
 
     public final com.example.financebuddy.ui.common.HomeWidgets homeWidgets;
     /** UI refresh kit: icons, rows, pills, the main button, sheets, steps, motion. */
@@ -78,6 +80,7 @@ public final class Shell {
         common = new AppScreen(this) {};
         overviewScreen = new OverviewScreen(this);
         moneyScreen = new MoneyScreen(this);
+        allocateScreen = new AllocateScreen(this);
         budgetsScreen = new BudgetsScreen(this);
         activityScreen = new ActivityScreen(this);
         goalsScreen = new GoalsScreen(this);

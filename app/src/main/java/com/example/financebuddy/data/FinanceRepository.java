@@ -132,6 +132,99 @@ public final class FinanceRepository {
         });
     }
 
+    /** P1.2: one decision on the Allocate screen. PAY_DEBT moves money out of the wallet; RESERVE earmarks it there. */
+    public static final class Allocation {
+        public static final String PAY_DEBT = "PAY_DEBT", RESERVE = "RESERVE";
+        public final String kind, purpose, label;
+        public final long accountId, amountMinor;
+        public final Long goalId, debtId;
+        public Allocation(String kind, String purpose, long accountId, long amountMinor, Long goalId, Long debtId, String label) {
+            this.kind = kind; this.purpose = purpose; this.accountId = accountId; this.amountMinor = amountMinor;
+            this.goalId = goalId; this.debtId = debtId; this.label = label == null ? "" : label.trim();
+        }
+        public static Allocation payDebt(long accountId, long amount, long debtId) { return new Allocation(PAY_DEBT, Reservation.DEBT, accountId, amount, null, debtId, ""); }
+        public static Allocation forGoal(long accountId, long amount, long goalId) { return new Allocation(RESERVE, Reservation.GOAL, accountId, amount, goalId, null, ""); }
+        public static Allocation reserve(String purpose, long accountId, long amount, Long debtId, String label) { return new Allocation(RESERVE, purpose, accountId, amount, null, debtId, label); }
+    }
+
+    /**
+     * P1.2: the user's decisions for new (or already free) money, saved together or not at all. Each wallet must have
+     * enough free money (balance less what is already reserved) for everything taken from or reserved in it.
+     * Nothing is decided for the user: only the given decisions are written.
+     * @param incomeId the income that prompted the decisions (reservations are linked to it), or null
+     */
+    public void allocate(Long incomeId, String date, List<Allocation> parts) {
+        validateDate(date);
+        if (parts == null || parts.isEmpty()) throw new IllegalArgumentException("Choose at least one thing to do with the money");
+        database.runInTransaction(() -> {
+            Income income = incomeId == null ? null : dao.getIncome(incomeId);
+            if (incomeId != null && income == null) throw new IllegalArgumentException("That income no longer exists");
+            Map<Long, Long> balances = WalletMath.balances(dao.getAccounts(), dao.getIncome(), dao.getTransactions(), dao.getDebtPayments(), dao.getTransfers());
+            Map<Long, Long> reserved = WalletMath.reserved(dao.getReservations());
+            Map<Long, Long> needed = new java.util.LinkedHashMap<>();
+            for (Allocation a : parts) {
+                if (a.amountMinor <= 0) throw new IllegalArgumentException("Amounts must be positive");
+                Account wallet = dao.getAccount(a.accountId);
+                if (wallet == null || !"ACTIVE".equals(wallet.status)) throw new IllegalArgumentException("Choose an active wallet");
+                if (income != null && !income.currency.equals(wallet.currency)) throw new IllegalArgumentException("Wallets must be in " + income.currency);
+                if (Allocation.PAY_DEBT.equals(a.kind) || Reservation.DEBT.equals(a.purpose)) {
+                    Debt debt = a.debtId == null ? null : dao.getDebt(a.debtId);
+                    if (debt == null || !debt.currency.equals(wallet.currency)) throw new IllegalArgumentException("Choose a debt in " + wallet.currency);
+                }
+                if (Reservation.GOAL.equals(a.purpose)) {
+                    SavingsGoal goal = a.goalId == null ? null : dao.getGoal(a.goalId);
+                    if (goal == null || !goal.currency.equals(wallet.currency)) throw new IllegalArgumentException("Choose a goal in " + wallet.currency);
+                }
+                if ((Reservation.BILL.equals(a.purpose) || Reservation.OTHER.equals(a.purpose)) && a.label.isEmpty())
+                    throw new IllegalArgumentException("Name what the money is for");
+                needed.put(a.accountId, Math.addExact(needed.getOrDefault(a.accountId, 0L), a.amountMinor));
+            }
+            for (Map.Entry<Long, Long> e : needed.entrySet()) {
+                long free = WalletMath.free(balances.getOrDefault(e.getKey(), 0L), reserved.getOrDefault(e.getKey(), 0L));
+                if (e.getValue() > free) {
+                    Account w = dao.getAccount(e.getKey());
+                    throw new IllegalArgumentException("Only " + com.example.financebuddy.domain.FinanceMath.formatMoney(free, w.currency) + " is free in " + w.name);
+                }
+            }
+            for (Allocation a : parts) {
+                String ref = java.util.UUID.randomUUID().toString();
+                if (Allocation.PAY_DEBT.equals(a.kind)) {
+                    recordDebtPayment(a.debtId, a.amountMinor, date, income == null ? "" : "From " + income.source, ref, a.accountId);
+                } else if (Reservation.GOAL.equals(a.purpose)) {
+                    recordSavingsContribution(a.goalId, a.amountMinor, date, income == null ? "" : "From " + income.source, ref, a.accountId);
+                    Reservation r = dao.getReservationByReference("contribution:" + ref);
+                    if (r != null && incomeId != null) { r.incomeId = incomeId; dao.updateReservation(r); }
+                } else {
+                    Account wallet = dao.getAccount(a.accountId);
+                    Reservation r = new Reservation();
+                    r.clientReference = ref;
+                    r.accountId = a.accountId;
+                    r.currency = wallet.currency;
+                    r.amountMinor = a.amountMinor;
+                    r.date = date;
+                    r.purpose = a.purpose;
+                    r.debtId = a.debtId;
+                    r.label = a.label.isEmpty() && a.debtId != null ? dao.getDebt(a.debtId).creditor : a.label;
+                    r.incomeId = incomeId;
+                    dao.insertReservation(r);
+                }
+            }
+        });
+    }
+
+    /** P1.2: gives back money set aside for a bill, a debt or another purpose (voided, kept as history). Goal money is released from its goal. */
+    public void releaseReservation(long reservationId, String reason) {
+        database.runInTransaction(() -> {
+            Reservation r = dao.getReservation(reservationId);
+            if (r == null || !Reservation.ACTIVE.equals(r.status)) throw new IllegalArgumentException("That reservation is no longer active");
+            if (Reservation.GOAL.equals(r.purpose)) throw new IllegalArgumentException("Withdraw goal money from the goal itself");
+            r.status = Reservation.VOID;
+            r.voidReason = reason == null || reason.trim().isEmpty() ? "Released" : reason.trim();
+            r.updatedAt = System.currentTimeMillis();
+            dao.updateReservation(r);
+        });
+    }
+
     /** Same rule for debts: outstandingMinor and status are owned by the repayment history, not the form. */
     public void updateDebtDetails(Debt edited) {
         database.runInTransaction(() -> {
