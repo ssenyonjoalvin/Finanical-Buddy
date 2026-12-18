@@ -78,8 +78,8 @@ public interface FinanceDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) long insertDebtPayment(DebtPayment value);
     // No update/delete for debt payments: history is append-only and outstandingMinor is derived from it.
 
-    @Query("SELECT * FROM savings_goals ORDER BY id DESC") LiveData<List<SavingsGoal>> observeGoals();
-    @Query("SELECT * FROM savings_goals ORDER BY id DESC") List<SavingsGoal> getGoals();
+    @Query("SELECT * FROM savings_goals ORDER BY position, id") LiveData<List<SavingsGoal>> observeGoals();
+    @Query("SELECT * FROM savings_goals ORDER BY position, id") List<SavingsGoal> getGoals();
     @Query("SELECT * FROM savings_goals WHERE id = :id") SavingsGoal getGoal(long id);
     @Insert(onConflict = OnConflictStrategy.ABORT) long insertGoal(SavingsGoal value);
     @Update void updateGoal(SavingsGoal value);

@@ -74,7 +74,7 @@ public final class OverviewCalculator {
 
         List<SavingsGoal> topGoals = new ArrayList<>();
         for (SavingsGoal g : data.goals) if (g.currency.equals(currency) && "ACTIVE".equals(g.status)) topGoals.add(g);
-        topGoals.sort(Comparator.comparingInt((SavingsGoal g) -> g.priority).thenComparing(g -> g.targetDate));
+        topGoals.sort(Comparator.comparingInt((SavingsGoal g) -> g.position).thenComparingInt(g -> g.priority).thenComparing(g -> g.targetDate));
         topGoals = new ArrayList<>(topGoals.subList(0, Math.min(3, topGoals.size())));
 
         boolean hasWallets = false;

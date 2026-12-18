@@ -83,11 +83,11 @@ public final class FinanceRepository {
             goal.targetMinor = edited.targetMinor;
             goal.targetDate = edited.targetDate;
             goal.monthlyContributionMinor = edited.monthlyContributionMinor;
-            goal.priority = edited.priority;
             goal.description = edited.description == null ? "" : edited.description.trim();
             goal.notes = edited.notes == null ? "" : edited.notes.trim();
             requireGoalStatus(edited.status);
             goal.status = edited.status;   // v9: kept as the user set it
+            goal.fundAccountId = requireGoalWallet(edited.fundAccountId, goal.currency);
             goal.updatedAt = System.currentTimeMillis();
             dao.updateGoal(goal);
         });
@@ -111,6 +111,31 @@ public final class FinanceRepository {
             dao.updateGoal(goal);
             LedgerWriter.audit(database, "savings_goals", goalId, "STATUS", before, goal, "");
         });
+    }
+    /** P1.3: the user's order of goals; the first is the top priority. Every goal must be listed once. */
+    public void reorderGoals(List<Long> ids) {
+        database.runInTransaction(() -> {
+            List<SavingsGoal> all = dao.getGoals();
+            if (ids == null || ids.size() != all.size() || new java.util.HashSet<>(ids).size() != ids.size())
+                throw new IllegalArgumentException("The goal list changed; try again");
+            for (int i = 0; i < ids.size(); i++) {
+                SavingsGoal g = dao.getGoal(ids.get(i));
+                if (g == null) throw new IllegalArgumentException("The goal list changed; try again");
+                if (g.position == i && g.priority == i + 1) continue;
+                g.position = i;
+                g.priority = i + 1;   // kept in step for the planners that still read it
+                g.updatedAt = System.currentTimeMillis();
+                dao.updateGoal(g);
+            }
+            LedgerWriter.audit(database, "savings_goals", 0, "REORDER", null, null, ids.toString());
+        });
+    }
+    /** P1.3: a goal's default wallet for savings: null (ask each time) or an active wallet in the goal's currency. */
+    private Long requireGoalWallet(Long accountId, String currency) {
+        if (accountId == null) return null;
+        Account a = dao.getAccount(accountId);
+        if (a == null || !"ACTIVE".equals(a.status) || !a.currency.equals(currency)) throw new IllegalArgumentException("Choose an active wallet in " + currency);
+        return accountId;
     }
     private static SavingsGoal copyGoal(SavingsGoal g) { SavingsGoal c = new SavingsGoal(); c.id = g.id; c.name = g.name; c.status = g.status; c.currentMinor = g.currentMinor; return c; }
 
@@ -889,7 +914,14 @@ public final class FinanceRepository {
         if (goal.currentMinor != 0) throw new IllegalArgumentException("Record savings as contributions so the balance has history");
         requireGoalStatus(goal.status);
         final long[] id = new long[1];
-        database.runInTransaction(() -> id[0] = dao.insertGoal(goal));
+        database.runInTransaction(() -> {
+            goal.fundAccountId = requireGoalWallet(goal.fundAccountId, goal.currency);
+            int last = -1;
+            for (SavingsGoal g : dao.getGoals()) last = Math.max(last, g.position);
+            goal.position = last + 1;   // P1.3: new goals go to the end of the user's order
+            goal.priority = goal.position + 1;
+            id[0] = dao.insertGoal(goal);
+        });
         return id[0];
     }
 
