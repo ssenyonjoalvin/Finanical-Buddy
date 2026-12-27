@@ -75,6 +75,7 @@ public final class BudgetLinks {
         }
         return count;
     }
+    // i don't get it
 
     /** Transaction id → plan category, for every payment recorded against {@code planId} (plan actuals and daily checklist). */
     public static Map<Long, String> paymentsOf(long planId, List<ScenarioItem> items, List<ScenarioActual> actuals, List<DailyScenarioSession> sessions,
