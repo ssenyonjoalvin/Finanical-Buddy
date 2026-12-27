@@ -36,7 +36,7 @@ import org.junit.runner.RunWith;
 public class QuickExpenseDeviceTest {
     private Context context;
     private FinanceRepository repository;
-    private long budget, food, pocket;
+    private long budget, food, pocket;   // a budget from an old backup: nothing new is linked to it
 
     @Before public void seed() {
         context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -112,15 +112,15 @@ public class QuickExpenseDeviceTest {
     @Test public void amountAndCategoryRecordAnExpenseWithAnInlineWarning() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openSheet(scenario);                                                              // tap 1
-            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("15000"));           // keyboard is already open
+            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("350000"));           // keyboard is already open
             Nav.pick(CATEGORY, "Food");                                            // tap 2
-            onView(withText(containsString("over the Food limit"))).check(matches(isDisplayed()));   // 15,000 > 10,000: shown, not blocking
+            onView(withText(containsString("more than the cash"))).check(matches(isDisplayed()));   // 350,000 > 300,000: shown, not blocking
             onView(withText("Save")).perform(click());                                        // tap 3
             eventually(() -> {
                 LedgerTransaction t = onlyExpense();
-                assertEquals(15_000, t.amountMinor);
-                assertEquals(Long.valueOf(food), t.categoryId);
-                assertEquals(Long.valueOf(budget), t.budgetId);
+                assertEquals(350_000, t.amountMinor);
+                assertEquals(repository.dao.getCategory(food).globalCategoryId, t.globalCategoryId);
+                assertNull(t.budgetId); assertNull(t.categoryId);
                 assertEquals(Long.valueOf(pocket), t.accountId);
                 assertEquals(LocalDate.now().toString(), t.date);
                 assertEquals("", t.description);
@@ -154,7 +154,7 @@ public class QuickExpenseDeviceTest {
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).check(matches(withText("4000")));
             onView(CATEGORY).check(matches(withSpinnerText("Food")));
             onView(withText("Save")).perform(click());
-            eventually(() -> assertEquals(Long.valueOf(food), onlyExpense().categoryId));
+            eventually(() -> assertEquals(repository.dao.getCategory(food).globalCategoryId, onlyExpense().globalCategoryId));
         }
     }
 
@@ -166,13 +166,11 @@ public class QuickExpenseDeviceTest {
             onView(withText(containsString("More options"))).perform(scrollTo(), click());
             onView(withText("Record expense")).check(matches(isDisplayed()));
             onView(withSpinnerText("Food")).check(matches(isDisplayed()));
-            onView(withSpinnerText("This month · UGX")).check(matches(isDisplayed()));
         }
     }
 
-    /** No budget is needed: a new category is made in the sheet, saved to the list, and the expense keeps it. */
-    @Test public void aNewCategoryIsMadeWithoutLeavingTheSheetAndNeedsNoBudget() {
-        Budget b = repository.dao.getBudget(budget); b.status = "ARCHIVED"; repository.dao.updateBudget(b);
+    /** A new category is made in the sheet, saved to the list, and the expense keeps it. */
+    @Test public void aNewCategoryIsMadeWithoutLeavingTheSheet() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             openSheet(scenario);
             onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("3000"));
@@ -186,23 +184,6 @@ public class QuickExpenseDeviceTest {
                 assertEquals("Boda rides", repository.dao.getGlobalCategory(t.globalCategoryId).name);
                 assertNull(t.budgetId); assertNull(t.categoryId);
             });
-        }
-    }
-
-    /** Two budgets limit Food: saving waits for an answer instead of guessing. */
-    @Test public void twoBudgetsWithTheCategoryAskWhichOne() {
-        Budget b = repository.dao.getBudget(budget); b.id = 0; b.name = "Side business"; long side = repository.dao.insertBudget(b);
-        BudgetCategory f = new BudgetCategory(); f.budgetId = side; f.name = "Food"; f.limitMinor = 50_000; long sideFood = repository.saveCategory(f);
-        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            openSheet(scenario);
-            onView(withId(QuickExpenseSheet.AMOUNT_ID)).perform(typeText("3000"));
-            Nav.pick(CATEGORY, "Food");
-            onView(withText("Save")).perform(click());
-            onView(withText(containsString("Choose which budget"))).check(matches(isDisplayed()));
-            assertEquals(0, repository.dao.getTransactions().size());
-            Nav.pick(withContentDescription("Count it in"), "Side business");
-            onView(withText("Save")).perform(click());
-            eventually(() -> { assertEquals(Long.valueOf(sideFood), onlyExpense().categoryId); assertEquals(Long.valueOf(side), onlyExpense().budgetId); });
         }
     }
 }

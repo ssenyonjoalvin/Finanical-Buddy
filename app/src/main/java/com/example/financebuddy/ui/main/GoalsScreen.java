@@ -42,13 +42,22 @@ import com.example.financebuddy.MainActivity;
 import com.example.financebuddy.ui.common.MaterialForm;
 import com.example.financebuddy.ui.common.Ui;
 
-/** The Goals tab: savings goals and contributions. */
+/** The Goals tab: savings goals and contributions, and the wish list (WishlistScreen) as its second half. */
 public final class GoalsScreen extends AppScreen {
     public GoalsScreen(Shell app) { super(app); }
 
+    /** Back on the wish list returns to the goals first, like History on the Money page. */
+    private final androidx.activity.OnBackPressedCallback back=new androidx.activity.OnBackPressedCallback(false){@Override public void handleOnBackPressed(){show(0);}};
+    void handleBack(androidx.lifecycle.LifecycleOwner owner){activity.getOnBackPressedDispatcher().addCallback(owner,back);}
+    private void show(int tab){app.goalsSegment=tab;activity.render();if(app.content!=null&&app.content.getParent() instanceof ScrollView)((ScrollView)app.content.getParent()).scrollTo(0,0);}
+
     /** UI refresh: title with + New, a hero ring of everything saved, one card of goal rows (tap for actions). */
     public void goals(){
-        titleRow("Your goals","+ New","Create goal",()->goalForm(null));
+        boolean wishes=app.goalsSegment==1;back.setEnabled(wishes);
+        if(wishes)titleRow("Your wish list","+ New","Add to wish list",()->app.wishlistScreen.form(null));
+        else titleRow("Your goals","+ New","Create goal",()->goalForm(null));
+        app.homeWidgets.segmented(app.content,new String[]{"Goals","Wish list"},wishes?1:0,this::show);
+        if(wishes){app.wishlistScreen.wishes();return;}
         if(app.data.goals.isEmpty()){empty("Your next milestone","Start with an emergency fund, education, or a goal of your own.","Create goal",()->goalForm(null));return;}
         long saved=0,target=0;int count=0;
         for(SavingsGoal g:app.data.goals)if(g.currency.equals(app.currency)){saved=add(saved,g.currentMinor);target=add(target,g.targetMinor);count++;}
@@ -170,13 +179,15 @@ public final class GoalsScreen extends AppScreen {
         com.google.android.material.button.MaterialButton b=app.ui.outlinedButton(top,action,run);b.setContentDescription(actionLabel);
     }
     /** P1.3: name, target and date, then optional description, notes and the wallet savings usually go to. Order is set by dragging, not typed. */
-    public void goalForm(SavingsGoal old){
+    public void goalForm(SavingsGoal old){goalForm(old,null);}
+    /** @param wish the wish list item a new goal is for ("Start saving"), or null; its name and cost start the form. */
+    void goalForm(SavingsGoal old,WishlistItem wish){
         Form f=new Form();
-        EditText name=f.field("Goal name",old==null?"":old.name,false),code=f.extraField("Currency code",old==null?app.currency:old.currency,false),
-                target=f.field("Target amount",old==null?"":amount(old.targetMinor,old.currency),true),
+        EditText name=f.field("Goal name",old!=null?old.name:wish!=null?wish.name:"",false),code=f.extraField("Currency code",old!=null?old.currency:wish!=null?wish.currency:app.currency,false),
+                target=f.field("Target amount",old==null?wish==null||wish.estimatedMinor==0?"":amount(wish.estimatedMinor,wish.currency):amount(old.targetMinor,old.currency),true),
                 date=f.dateField("Target date",old==null?LocalDate.now().plusMonths(6).toString():old.targetDate),
                 monthly=f.field("Planned monthly saving (optional)",old==null?"0":amount(old.monthlyContributionMinor,old.currency),true),
-                description=f.extraField("Description (optional)",old==null?"":old.description,false),
+                description=f.extraField("Description (optional)",old!=null?old.description:wish!=null?wish.description:"",false),
                 notes=f.extraField("Notes (optional)",old==null?"":old.notes,false);
         List<Account> wallets=walletChoices(old==null?null:old.fundAccountId);
         Spinner fund=f.extraChoice("Usually saved in",walletLabels(wallets,"Ask each time"),walletLabel(old==null?null:old.fundAccountId,wallets,"Ask each time"));
@@ -187,10 +198,11 @@ public final class GoalsScreen extends AppScreen {
             SavingsGoal g=old==null?new SavingsGoal():detached(old);
             g.name=n;g.currency=c;g.targetMinor=t;g.targetDate=day;g.monthlyContributionMinor=m;g.description=value(description);g.notes=value(notes);g.fundAccountId=chosenWallet(fund,wallets);
             g.updatedAt=System.currentTimeMillis();
-            write(()->{if(old==null)app.model.repository.createGoal(g);else app.model.repository.updateGoalDetails(g);});
+            write(()->{if(wish!=null)app.model.repository.startSavingFor(wish.id,g);else if(old==null)app.model.repository.createGoal(g);else app.model.repository.updateGoalDetails(g);});
         });
     }
     void contributionForm(SavingsGoal g){moneyForm(g,true);}
+    void withdrawForm(SavingsGoal g){moneyForm(g,false);}
     /**
      * Saving moves money from one wallet into a savings wallet and keeps it there for the goal; withdrawing is the way back.
      * The same wallet twice only reserves or frees it. What will happen is spelled out while typing.

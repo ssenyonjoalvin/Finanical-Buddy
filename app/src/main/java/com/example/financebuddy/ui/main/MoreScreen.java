@@ -56,7 +56,7 @@ public final class MoreScreen extends AppScreen {
         row(money,R.drawable.ic_k_tag,"Categories",null,()->activity.open(R.id.nav_categories));
         row(money,R.drawable.ic_k_import,"Import statement",null,()->activity.openImport());
         LinearLayout planning=group("Planning");
-        row(planning,R.drawable.ic_k_plan,"Plan tools","Budgets · What-if",()->activity.open(R.id.nav_plan));
+        row(planning,R.drawable.ic_k_plan,"Plans",null,()->activity.open(R.id.nav_plan));
         LinearLayout reports=group("Reports");
         row(reports,R.drawable.ic_k_doc,"Export report","CSV · PDF",()->app.kit.sheet("Export "+com.example.financebuddy.ui.common.Dates.range(rangeStart(),rangeEnd())+" · "+app.currency,new String[]{"Export financial report · CSV","Export financial report · PDF"},new Runnable[]{()->export(false),()->export(true)}));
         LinearLayout appGroup=group("App");
@@ -69,7 +69,7 @@ public final class MoreScreen extends AppScreen {
         LinearLayout data=group("Your data");
         row(data,R.drawable.ic_k_backup,"Backup & restore",null,()->app.kit.sheet("Backup & restore",new String[]{"Save local backup - JSON","Restore from backup"},new Runnable[]{
             ()->{app.backupExport=true;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,"FinanceBuddy-backup-"+LocalDate.now()+".json");activity.startActivityForResult(intent,702);},
-            ()->confirm("Replace all local financial records?","Choose a FinanceBuddy JSON backup. Restoring replaces budgets, transactions, goals and debts. Save a backup of your current records first if needed.",()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");activity.startActivityForResult(intent,703);})}));
+            ()->confirm("Replace all local financial records?","Choose a FinanceBuddy JSON backup. Restoring replaces your plans, wallets, transactions, goals and debts. Save a backup of your current records first if needed.",()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");activity.startActivityForResult(intent,703);})}));
         TextView foot=text(app.content,"Private · stays on this phone · works offline",12,false,muted());foot.setGravity(android.view.Gravity.CENTER);foot.setPadding(0,dp(16),0,0);
     }
     /** Kept for the render switch; everything is in more() now. */

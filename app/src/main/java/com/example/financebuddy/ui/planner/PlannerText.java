@@ -7,6 +7,11 @@ import java.util.*;
 public final class PlannerText {
     private PlannerText() {}
 
+    /** Words, not colour alone: "+84,000 higher", "−66,000 lower", "same". */
+    public static String deltaWords(long delta, String formatted) {
+        return delta == 0 ? "same" : (delta > 0 ? "+" : "−") + formatted + (delta > 0 ? " higher ▲" : " lower ▼");
+    }
+
     private static final String[] DAY = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
 
     /** "Every day", "Mon–Fri", "Sat–Sun", "Mon, Wed, Fri", or "Chosen dates"; "· up to 18 days/month" when capped. Bit 0 is Monday. */

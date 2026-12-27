@@ -53,7 +53,7 @@ public final class ScenarioScreen {
     public void render() {
         root.removeAllViews();
         LinearLayout head = new LinearLayout(activity); head.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView title = ui.text(head, "Scenarios", 26, 8, true, 0);
+        TextView title = ui.text(head, "Plans", 26, 8, true, 0);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         ui.outlinedButton(head, "+ New", this::createPlan);
@@ -61,12 +61,11 @@ public final class ScenarioScreen {
         text(root, "Plan before you spend. Every estimate is yours to enter.", 15);
         FinanceMath.DateRange month = Windows.calendarMonth(LocalDate.now());
         List<com.example.financebuddy.ui.planner.PlannerText.Group> groups = com.example.financebuddy.ui.planner.PlannerText.groups(model.plans, showArchived);
-        if (groups.isEmpty()) text(root, model.plans.isEmpty() ? "Create a scenario, then add your own expense items and estimates." : "All your scenarios are archived.", 16);
+        if (groups.isEmpty()) text(root, model.plans.isEmpty() ? "Create a plan, then add your own expense items and estimates." : "All your plans are archived.", 16);
         for (com.example.financebuddy.ui.planner.PlannerText.Group g : groups) planCard(g, month);
         LinearLayout actions = new LinearLayout(activity); actions.setOrientation(LinearLayout.VERTICAL);
         root.addView(actions);
-        int open = 0, archived = 0; for (ScenarioPlan p : model.plans) if (p.archived) archived++; else open++;
-        if (open >= 2) button(actions, "Compare scenarios side by side", this::compare);
+        int archived = 0; for (ScenarioPlan p : model.plans) if (p.archived) archived++;
         if (archived > 0) button(actions, showArchived ? "Hide archived" : "Show archived (" + archived + ")", () -> { showArchived = !showArchived; render(); });
     }
 
@@ -81,7 +80,7 @@ public final class ScenarioScreen {
         TextView total = ui.text(top, "", 16, 2, true, 0);
         total.setGravity(android.view.Gravity.END);
         box.addView(top);
-        String schedule = variant ? "What-if of " + (owner == null ? "a plan that was removed" : owner.name)
+        String schedule = variant ? "Based on " + (owner == null ? "a plan that was removed" : owner.name)
                 : com.example.financebuddy.ui.planner.PlannerText.days(p.weekdays, p.monthlyDays, p.customDates) + " · from " + p.startDate;
         ui.text(box, schedule, 13, 2, false, ui.muted());
         long baseTotal = 0;
@@ -90,9 +89,9 @@ public final class ScenarioScreen {
             baseTotal = pr.totals[1];
             total.setText(money(pr.totals[1], p.currency) + "\nPlanned / month");
             if (pr.hasIncome) ui.text(box, "Left after spending: " + money(pr.net(1), p.currency), 13, 2, false, ui.muted());
-        } catch (RuntimeException e) { total.setText("—"); ui.text(box, "Review this scenario’s schedule or amounts.", 13, 2, false, ui.muted()); }
-        box.setOnClickListener(v -> { if (variant && owner != null) whatIf(owner, p); else detail(p); });
-        com.example.financebuddy.ui.common.A11y.onTap(box, variant ? "open this what-if" : "open this plan");
+        } catch (RuntimeException e) { total.setText("—"); ui.text(box, "Review this plan’s schedule or amounts.", 13, 2, false, ui.muted()); }
+        box.setOnClickListener(v -> { detail(p); });
+        com.example.financebuddy.ui.common.A11y.onTap(box, "open this plan");
         box.setContentDescription(null);
         for (ScenarioPlan v : g.variants) {
             String delta;
@@ -102,9 +101,9 @@ public final class ScenarioScreen {
             } catch (RuntimeException e) { delta = "needs review"; }
             TextView row = ui.text(box, "▸ " + v.name + (v.archived ? " · Archived" : "") + " (" + delta + ")", 14, 10, false, 0);
             row.setMinHeight(dp(48)); row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setOnClickListener(x -> whatIf(p, v));
-            com.example.financebuddy.ui.common.A11y.onTap(row, "open this what-if");
-            row.setContentDescription("What-if " + v.name + ", " + delta + " a month than " + p.name);
+            row.setOnClickListener(x -> detail(v));
+            com.example.financebuddy.ui.common.A11y.onTap(row, "open this plan");
+            row.setContentDescription("Plan " + v.name + ", " + delta + " a month than " + p.name);
         }
     }
     /** "+ New" and the + button on Scenarios: S2, the new-scenario screen. */
@@ -124,26 +123,27 @@ public final class ScenarioScreen {
     /** Redraws the scenario page if it is showing. */
     private void redraw() { if (pageRoot != null && pageRoot.isAttachedToWindow()) page(pageRoot, pageId); }
     private boolean editable(ScenarioPlan p) { return !p.archived && !ScenarioPlan.VARIANT.equals(p.kind); }
-    /** The + button on the scenario page. */
-    public void addItem() {
-        ScenarioPlan p = planById(pageId);
-        if (p != null && editable(p)) itemForm(p, null);
-    }
-
     /**
      * S3: one scenario on its own screen. Best / realistic / worst for the chosen window (as of today), the
-     * expense items (drag ≡ to reorder, swipe to remove with Undo, tap to open), income, then the tools.
+     * expense items (drag ≡ to reorder, swipe to remove with Undo, tap to open),
+     * then the two next steps. Everything needed only now and then is behind ⋯ (progressive disclosure).
      */
     public void page(LinearLayout into, long id) {
         pageRoot = into; pageId = id;
         into.removeAllViews();
         ScenarioPlan p = planById(id);
-        if (p == null) { text(into, "This scenario was removed.", 16); return; }
+        if (p == null) { text(into, "This plan was removed.", 16); return; }
         final ScenarioPlan plan = p;
         boolean editable = editable(p);
-        TextView title = ui.text(into, p.name, 26, 8, true, 0);
+        LinearLayout top = new LinearLayout(activity); top.setGravity(android.view.Gravity.CENTER_VERTICAL); into.addView(top);
+        TextView title = ui.text(top, p.name, 26, 8, true, 0);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
-        String kind = ScenarioPlan.BASE.equals(p.kind) ? "★ Base · " : ScenarioPlan.VARIANT.equals(p.kind) ? "What-if · " : "";
+        ImageButton more = new ImageButton(activity); more.setImageResource(com.example.financebuddy.R.drawable.ic_k_more); more.setBackground(null);
+        more.setImageTintList(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(activity, com.example.financebuddy.R.color.fb_text)));
+        more.setContentDescription("Plan options"); more.setOnClickListener(v -> planMenu(plan));
+        top.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        String kind = ScenarioPlan.BASE.equals(p.kind) ? "★ Base · " : ScenarioPlan.VARIANT.equals(p.kind) && planById(p.baseScenarioId) != null ? "Based on " + planById(p.baseScenarioId).name + " · " : "";
         ui.text(into, kind + com.example.financebuddy.ui.planner.PlannerText.days(p.weekdays, p.monthlyDays, p.customDates)
                 + " · " + p.currency + " · from " + p.startDate + (p.archived ? " · Archived" : ""), 14, 2, false, ui.muted());
         new com.example.financebuddy.ui.common.HomeWidgets(ui).segmented(into, com.example.financebuddy.ui.planner.PlannerText.WINDOWS, pageWindow, i -> { pageWindow = i; redraw(); });
@@ -155,21 +155,11 @@ public final class ScenarioScreen {
             ui.text(into, com.example.financebuddy.ui.planner.PlannerText.windowTitle(pageWindow, asOf, today)
                     + (asOf.equals(today) ? " · " + dates : "") + " · " + pr.applicableDays + (pr.applicableDays == 1 ? " planned day" : " planned days"), 14, 10, false, 0);
             ui.text(into, money(pr.totals[PLANNED], p.currency), 26, 2, true, 0);
-            if (pr.hasIncome) ui.text(into, "Income left " + money(pr.net(PLANNED), p.currency), 14, 2, false, ui.muted());
-            if (!pr.hasIncome) ui.text(into, "Add income below to see what is left after spending.", 13, 6, false, ui.muted());
         } catch (RuntimeException error) { text(into, "Projection unavailable: " + error.getMessage(), 15); }
-        if (!asOf.equals(today)) ui.text(into, "Projected as of " + asOf + ", not today.", 13, 4, false, ui.muted());
-        button(into, asOf.equals(today) ? "Project from another date" : "Back to today", () -> {
-            if (!asOf.equals(LocalDate.now())) { asOf = LocalDate.now(); redraw(); return; }
-            Form form = new Form();
-            EditText date = form.dateField("Project as of", asOf.toString());
-            form.show("Projection date", () -> { asOf = com.example.financebuddy.ui.common.Dates.parse(value(date)); redraw(); });
-        });
-        if (!ScenarioPlan.VARIANT.equals(p.kind)) button(into, "What I really spend", () -> daily.summary(plan.id, plan.currency));
-        LinearLayout actions = new LinearLayout(activity); into.addView(actions);
-        if (editable) ui.outlinedButton(actions, "What if…?", () -> whatIf(plan, null));
-        else if (ScenarioPlan.VARIANT.equals(p.kind) && planById(p.baseScenarioId) != null && !p.archived) ui.outlinedButton(actions, "Open what-if", () -> whatIf(planById(plan.baseScenarioId), plan));
-        for (int n = 1; n < actions.getChildCount(); n++) ((LinearLayout.LayoutParams) actions.getChildAt(n).getLayoutParams()).setMarginStart(dp(8));
+        if (!asOf.equals(today)) {
+            ui.text(into, "Projected as of " + asOf + ", not today.", 13, 4, false, ui.muted());
+            button(into, "Back to today", () -> { asOf = LocalDate.now(); redraw(); });
+        }
         savingsIdeas(into, plan, editable);
 
         List<ScenarioItem> items = model.items(p.id);
@@ -179,7 +169,7 @@ public final class ScenarioScreen {
         androidx.core.view.ViewCompat.setAccessibilityHeading(itemsTitle, true);
         if (editable) ui.outlinedButton(head, "+ Add", () -> itemForm(plan, null));
         into.addView(head);
-        if (ScenarioPlan.VARIANT.equals(p.kind)) ui.text(into, "A what-if changes its base plan’s items; open it to see or change them.", 13, 2, false, ui.muted());
+        if (ScenarioPlan.VARIANT.equals(p.kind)) ui.text(into, "This plan uses the items of the plan it is based on; change them there.", 13, 2, false, ui.muted());
         else if (items.isEmpty()) ui.text(into, "No items yet. Add what you expect to spend and how often.", 14, 4, false, 0);
         else {
             if (editable) ui.text(into, "Drag ≡ to reorder · swipe an item away to remove it", 13, 2, false, ui.muted());
@@ -190,19 +180,33 @@ public final class ScenarioScreen {
                         @Override public void remove(ScenarioItem item) { removeItem(item); }
                     }));
         }
-        if (!ScenarioPlan.VARIANT.equals(p.kind)) incomeSection(into, plan);
-        text(into, "More", 20);
-        button(into, "All windows, categories & planned vs actual", () -> { LinearLayout body = column(); fillDetail(plan, body); show(plan.name, body); });
-        button(into, "Cash flow · Can I afford it?", () -> cashFlow(plan, plan.name, resolved(plan).plan));
-        button(into, "Planned vs actual by month", () -> { actualMonth = YearMonth.now(); plannedVsActual(plan); });
-        button(into, "Estimate history", () -> history(plan));
-        if (!p.archived) button(into, "Propose a budget from this plan", () -> budgetForm(plan));
-        if (!ScenarioPlan.VARIANT.equals(p.kind)) button(into, "Edit scenario & schedule", () -> planForm(plan));
-        button(into, p.archived ? "Restore scenario" : "Archive scenario", () -> confirm(plan.archived ? "Restore scenario?" : "Archive scenario?", "History and actual expenses will be preserved.", () -> {
+        androidx.core.view.ViewCompat.setAccessibilityHeading(ui.text(into, "Use this plan", 20, 8, true, 0), true);
+        com.example.financebuddy.ui.common.Kit kit = new com.example.financebuddy.ui.common.Kit(ui);
+        int green = androidx.core.content.ContextCompat.getColor(activity, com.example.financebuddy.R.color.fb_primary);
+        LinearLayout uses = ui.card(into);
+        com.example.financebuddy.ui.common.A11y.onTap(kit.row(uses, new com.example.financebuddy.ui.common.Kit.Icon(com.example.financebuddy.R.drawable.ic_k_chart, green),
+                "Planned vs actual", "Did I spend what I planned?", "›", ui.muted(), () -> { actualMonth = YearMonth.now(); plannedVsActual(plan); }), "compare month by month");
+        text(into, "Estimates only; actual expenses are recorded separately after you confirm them.", 13);
+    }
+    /** ⋯ on the plan page: what is needed only now and then. */
+    private void planMenu(ScenarioPlan plan) {
+        List<String> labels = new ArrayList<>(); List<Runnable> actions = new ArrayList<>();
+        if (!ScenarioPlan.VARIANT.equals(plan.kind)) { labels.add("Edit plan & days"); actions.add(() -> planForm(plan)); }
+        labels.add("Can I afford it?"); actions.add(() -> cashFlow(plan, plan.name, resolved(plan).plan));
+        labels.add("Full breakdown"); actions.add(() -> { LinearLayout body = column(); breakdown(plan, body); show(plan.name, body); });
+        labels.add("Project from another date"); actions.add(this::chooseDate);
+        labels.add("Older versions"); actions.add(() -> history(plan));
+        labels.add(plan.archived ? "Restore plan" : "Archive plan");
+        actions.add(() -> confirm(plan.archived ? "Restore this plan?" : "Archive this plan?", "History and actual expenses will be preserved.", () -> {
             ScenarioPlan changed = copy(plan); changed.archived = !plan.archived;
             model.write(() -> model.repository.savePlan(changed));
         }));
-        text(into, "Estimates only; actual expenses are recorded separately after you confirm them.", 13);
+        new com.example.financebuddy.ui.common.Kit(ui).sheet(plan.name, labels.toArray(new String[0]), actions.toArray(new Runnable[0]));
+    }
+    private void chooseDate() {
+        Form form = new Form();
+        EditText date = form.dateField("Project as of", asOf.toString());
+        form.show("Projection date", () -> { asOf = com.example.financebuddy.ui.common.Dates.parse(value(date)); redraw(); });
     }
     /** Tapping an item: its amount and what can be done with it. */
     private void itemMenu(ScenarioPlan p, ScenarioItem item) {
@@ -225,12 +229,11 @@ public final class ScenarioScreen {
                         .setAnchorView(activity.findViewById(com.example.financebuddy.R.id.navigation))   // above the tabs, not over them
                         .setAction("Undo", v -> model.write(() -> model.repository.restore(item.id), () -> {})).show());
     }
-    /** The older full report, now behind "All windows, categories & planned vs actual" on the page. */
-    private void fillDetail(ScenarioPlan p, LinearLayout body) {
+    /** ⋯ › Full breakdown: the plan's totals for every period and by category. */
+    private void breakdown(ScenarioPlan p, LinearLayout body) {
         try {
             projections(body, p);
             categorySummary(body, p);
-            actualSummary(body, p);
         } catch (RuntimeException error) { text(body, "Projection unavailable: " + error.getMessage(), 15); }
     }
     private void projections(LinearLayout body, ScenarioPlan p) {
@@ -248,22 +251,14 @@ public final class ScenarioScreen {
         labels.add("Next 12 months"); windows.add(Windows.next12Months(asOf));
         TableLayout table = table(body);
         row(table, "Window", "Days", "Planned");
-        ScenarioEngine.Projection monthProjection = null, yearProjection = null;
+        ScenarioEngine.Projection yearProjection = null;
         for (int n = 0; n < windows.size(); n++) {
             FinanceMath.DateRange w = windows.get(n);
             ScenarioEngine.Projection pr = ScenarioRepository.project(p, items, incomes, w);
-            if (w == month) monthProjection = pr;
             if (w == year) yearProjection = pr;
             row(table, labels.get(n) + "\n" + w.start + (w.start.equals(w.end) ? "" : " – " + w.end), String.valueOf(pr.applicableDays), money(pr.totals[PLANNED], p.currency));
         }
         row(table, "Average month\n(this year ÷ 12)", "", money(ScenarioEngine.perMonth(yearProjection.totals[PLANNED], 12), p.currency));
-        if (monthProjection.hasIncome) {
-            ScenarioEngine.Projection m = monthProjection, y = yearProjection;
-            row(table, "Income this month", "", money(m.income[PLANNED], p.currency));
-            row(table, "Income left this month", "", money(m.net(PLANNED), p.currency));
-            row(table, "Income left this year", "", money(y.net(PLANNED), p.currency));
-            text(body, "These are plans, not received income.", 13);
-        } else text(body, "Add income below to see what is left after spending.", 13);
         text(body, "Daily items repeat on every selected day (the monthly day limit applies to daily items only). Weekly items repeat every 7 days from their first day. Monthly items occur on the first selected day of each month. Once occurs on the first selected day. Custom repeats every N selected days.", 13);
     }
     private void categorySummary(LinearLayout body, ScenarioPlan p) {
@@ -274,7 +269,7 @@ public final class ScenarioScreen {
         for (Map.Entry<String, long[]> entry : sums.entrySet()) row(table, entry.getKey(), money(entry.getValue()[PLANNED], p.currency));
     }
     private void actualSummary(LinearLayout body, ScenarioPlan p) {
-        text(body, "Planned versus actual", 20);
+        text(body, "Every recorded expense", 20);
         Map<Long, ScenarioItem> items = new HashMap<>();
         for (ScenarioItem i : model.items) if (i.scenarioId == p.id) items.put(i.id, i);
         Map<Long, LedgerTransaction> ledger = new HashMap<>();
@@ -285,9 +280,7 @@ public final class ScenarioScreen {
         for (DailyScenarioItem i : model.dailyItems) if (dailySessions.containsKey(i.sessionId)) dailyItems.put(i.id, i);
         Set<Long> dailyPayments = new HashSet<>();
         for (ActualExpenseRecord r : model.dailyRecords) if (dailyItems.containsKey(r.dailyItemId) && r.transactionId != null) dailyPayments.add(r.transactionId);
-        FinanceMath.DateRange month = Windows.calendarMonth(asOf);
-        LocalDate start = month.start, end = month.end;
-        long monthActual = 0, estimated = 0, actual = 0;
+        long estimated = 0, actual = 0;
         Map<String, long[]> categories = new LinkedHashMap<>();
         TableLayout table = table(body); row(table, "Date / item", "Recorded plan", "Actual", "Below / over plan");
         for (ScenarioActual a : model.actuals) {
@@ -300,8 +293,6 @@ public final class ScenarioScreen {
             long[] category = categories.computeIfAbsent(a.category, key -> new long[4]);
             category[0] = Math.addExact(category[0], a.estimatedMinor); category[1] = Math.addExact(category[1], t.amountMinor);
             category[2]++; if (t.amountMinor > a.estimatedMinor) category[3]++;
-            LocalDate date = LocalDate.parse(t.date);
-            if (!date.isBefore(start) && !date.isAfter(end)) monthActual = Math.addExact(monthActual, t.amountMinor);
         }
         for (ActualExpenseRecord r : model.dailyRecords) {
             DailyScenarioItem i = dailyItems.get(r.dailyItemId);
@@ -312,20 +303,17 @@ public final class ScenarioScreen {
             long[] category = categories.computeIfAbsent(i.category, key -> new long[4]);
             category[0] = Math.addExact(category[0], i.plannedMinor); category[1] = Math.addExact(category[1], r.actualMinor);
             category[2]++; if (r.actualMinor > i.plannedMinor) category[3]++;
-            LocalDate date = LocalDate.parse(s.date);
-            if (!date.isBefore(start) && !date.isAfter(end)) monthActual = Math.addExact(monthActual, r.actualMinor);
         }
         text(body, "Matched occurrences · all dates: estimated " + money(estimated, p.currency) + ", actual " + money(actual, p.currency) + ", " + variance(Math.subtractExact(estimated, actual), p.currency), 15);
-        text(body, start + " – " + end + " · planned " + money(total(p, PLANNED_TYPE, start, end), p.currency) + " vs recorded " + money(monthActual, p.currency) + ". Unrecorded expenses are not assumed to be savings.", 15);
         for (Map.Entry<String, long[]> entry : categories.entrySet()) {
             long[] c = entry.getValue();
             text(body, entry.getKey() + ": " + c[3] + " of " + c[2] + " recorded occurrences over estimate; " + variance(Math.subtractExact(c[0], c[1]), p.currency) + (c[3] >= 2 ? " · repeatedly exceeds estimates" : ""), 14);
         }
-        text(body, "Daily outcomes are included; pending items are excluded. A payment linked to both an earlier scenario actual and a daily item is counted once. Below-plan variance includes skipped/cancelled items; use the daily summary for genuine savings. Correct daily-linked payments in their checklist.", 13);
+        text(body, "Daily outcomes are included; pending items are excluded. A payment linked to both an expense recorded earlier from the plan and a daily item is counted once. Below-plan variance includes skipped/cancelled items; use the daily summary for genuine savings. Correct daily-linked payments in their checklist.", 13);
     }
     private void planForm(ScenarioPlan old) {
         Form form = new Form();
-        EditText name = form.field("Scenario name", old == null ? "" : old.name, false);
+        EditText name = form.field("Plan name", old == null ? "" : old.name, false);
         EditText currency = form.field("Currency code", old == null ? defaultCurrency : old.currency, false);
         if (old != null) currency.setEnabled(false);
         EditText start = form.dateField("Projection start date", old == null ? LocalDate.now().withDayOfMonth(1).toString() : old.startDate);
@@ -335,7 +323,7 @@ public final class ScenarioScreen {
         EditText cap = form.field("Applicable days per month · 0 = all; otherwise first N selected dates", old == null ? "0" : String.valueOf(old.monthlyDays), true);
         EditText dates = form.field("Optional custom dates · comma-separated YYYY-MM-DD", old == null ? "" : old.customDates, false);
         EditText buffer = form.field("Money to always keep aside (safety buffer) · optional", old == null || old.bufferMinor == 0 ? "" : amount(old.bufferMinor, old.currency), true);
-        form.show(old == null ? "Create scenario" : "Edit scenario", () -> {
+        form.show(old == null ? "Create plan" : "Edit plan", () -> {
             ScenarioPlan p = old == null ? new ScenarioPlan() : copy(old);
             p.name = required(name); p.currency = value(currency).toUpperCase(Locale.ROOT); p.startDate = com.example.financebuddy.ui.common.Dates.parse(value(start)).toString();
             p.weekdays = 0; for (int n = 0; n < 7; n++) if (days[n].isChecked()) p.weekdays |= 1 << n;
@@ -411,210 +399,13 @@ public final class ScenarioScreen {
             confirm("Record actual expense?", i.name + " · " + i.category + "\n" + when + "\nActual " + money(actual, p.currency) + "\nPlanned " + money(estimate, p.currency) + "\nThis creates one expense in Activity.", () -> model.write(() -> model.repository.recordActual(i.id, selected, estimate, actual, when, memo, reference, revision)));
         });
     }
-    // ---- S7: propose a budget, a screen of its own (screen 14) ---------------------------------------
-    private void budgetForm(ScenarioPlan p) {
-        proposalId = -1;   // a fresh proposal next time the screen is drawn
-        ((com.example.financebuddy.MainActivity) activity).openProposal(p.id);
-    }
-    private long proposalId = -1;
-    private LocalDate proposalFrom, proposalTo;
-    private String proposalIncome = "", proposalSavings = "", proposalDebt = "";
-    private LinearLayout proposalRoot, proposalPreview;
-    /** Typed values live in fields above, so data redraws never wipe them; only the preview is recomputed. */
-    public void proposePage(LinearLayout into, long id) {
-        if (into == proposalRoot && id == proposalId) { drawProposal(); return; }
-        ScenarioPlan p = planById(id);
-        into.removeAllViews();
-        if (p == null) { text(into, "This scenario was removed.", 16); return; }
-        WhatIf.Plan plan;
-        try { plan = resolved(p).plan; } catch (RuntimeException e) { text(into, "This plan cannot be projected: " + e.getMessage(), 15); return; }
-        if (id != proposalId) {
-            LocalDate monthStart = Windows.calendarMonth(asOf).start;
-            proposalFrom = monthStart.isBefore(plan.start) ? plan.start : monthStart;
-            proposalTo = YearMonth.from(proposalFrom).atEndOfMonth();
-            ScenarioEngine.Projection pr = ScenarioRepository.proposal(plan, proposalFrom, proposalTo);
-            proposalIncome = pr.hasIncome ? amount(pr.income[1], p.currency) : "";
-            proposalSavings = ""; proposalDebt = "";
-        }
-        proposalRoot = into; proposalId = id;
-        TextView title = ui.text(into, "Propose budget from “" + p.name + "”", 24, 8, true, 0);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
-        ui.text(into, "Nothing is created until you tap Create budget, and no income or expense is ever recorded from estimates.", 14, 2, false, ui.muted());
-        LinearLayout dates = new LinearLayout(activity); into.addView(dates);
-        Button from = ui.plainButton(dates, "From " + proposalFrom, () -> { });
-        Button to = ui.plainButton(dates, "To " + proposalTo, () -> { });
-        from.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1)); to.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1)); ui.gap(to);
-        from.setOnClickListener(v -> pickDate(proposalFrom, d -> { proposalFrom = d; from.setText("From " + d); if (proposalTo.isBefore(d)) { proposalTo = YearMonth.from(d).atEndOfMonth(); to.setText("To " + proposalTo); } drawProposal(); }));
-        to.setOnClickListener(v -> pickDate(proposalTo, d -> { proposalTo = d; to.setText("To " + d); drawProposal(); }));
-        proposalField(into, "Planned income for these dates · " + p.currency, proposalIncome, v -> proposalIncome = v);
-        proposalField(into, "Savings reserve (optional)", proposalSavings, v -> proposalSavings = v);
-        proposalField(into, "Debt reserve (optional)", proposalDebt, v -> proposalDebt = v);
-        proposalPreview = new LinearLayout(activity); proposalPreview.setOrientation(LinearLayout.VERTICAL); into.addView(proposalPreview);
-        proposalPreview.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        drawProposal();
-    }
-    private void pickDate(LocalDate current, java.util.function.Consumer<LocalDate> onPick) {
-        new android.app.DatePickerDialog(activity, (v, y, m, d) -> onPick.accept(LocalDate.of(y, m + 1, d)), current.getYear(), current.getMonthValue() - 1, current.getDayOfMonth()).show();
-    }
-    private void proposalField(LinearLayout into, String hint, String value, java.util.function.Consumer<String> onChange) {
-        TextView caption = ui.text(into, hint, 13, 4, false, ui.muted());
-        EditText e = new EditText(activity); e.setId(View.generateViewId()); caption.setLabelFor(e.getId()); e.setText(value); com.example.financebuddy.ui.common.A11y.label(e, hint); e.setSaveEnabled(false); e.setMinimumHeight(dp(48));
-        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        e.addTextChangedListener(watcher(() -> { onChange.accept(value(e)); drawProposal(); }));
-        into.addView(e, new LinearLayout.LayoutParams(-1, -2));
-    }
-    private long optionalAmount(String text, String currency, String what) {
-        String t = text.trim().replace(",", "");
-        if (t.isEmpty()) return 0;
-        try { long v = FinanceMath.parseMoney(t, currency); if (v < 0) throw new NumberFormatException(); return v; }
-        catch (RuntimeException e) { throw new IllegalArgumentException("Check the " + what); }
-    }
-    private void drawProposal() {
-        if (proposalPreview == null) return;
-        proposalPreview.removeAllViews();
-        ScenarioPlan p = planById(proposalId);
-        if (p == null) return;
-        String cur = p.currency, type = PLANNED_TYPE;
-        com.example.financebuddy.domain.BudgetProposal proposal; ScenarioEngine.Projection pr; long income, savings, debt;
-        try {
-            if (proposalFrom.isAfter(proposalTo)) throw new IllegalArgumentException("The end date is before the start date");
-            WhatIf.Plan plan = resolved(p).plan;
-            if (proposalFrom.isBefore(plan.start)) throw new IllegalArgumentException("Start on or after the plan's start, " + plan.start);
-            income = optionalAmount(proposalIncome, cur, "planned income"); savings = optionalAmount(proposalSavings, cur, "savings reserve"); debt = optionalAmount(proposalDebt, cur, "debt reserve");
-            pr = ScenarioRepository.proposal(plan, proposalFrom, proposalTo);
-            proposal = com.example.financebuddy.domain.BudgetProposal.of(ScenarioEngine.toProposedBudget(pr, type), income, savings, debt);
-        } catch (RuntimeException e) { ui.text(proposalPreview, e.getMessage(), 15, 8, false, 0xffbb3535); return; }
-        ui.text(proposalPreview, pr.applicableDays + (pr.applicableDays == 1 ? " planned day" : " planned days"), 14, 8, false, 0);
-        TableLayout table = table(proposalPreview);
-        row(table, "Category", "Amount", "% income");
-        for (com.example.financebuddy.domain.BudgetProposal.Line l : proposal.lines) row(table, l.category, num(l.amount, cur), l.percent);
-        row(table, proposal.fits() ? "Unallocated" : "Short by", num(Math.abs(proposal.unallocated), cur), "");
-        for (String w : proposal.warnings) ui.text(proposalPreview, "⚠ " + w, 14, 4, false, 0);
-        if (proposal.lines.isEmpty()) { ui.text(proposalPreview, "Nothing is planned in these dates.", 15, 6, false, 0); return; }
-        if (!proposal.fits()) { ui.text(proposalPreview, "Planned income must cover the allocations and reserves (" + money(Math.addExact(proposal.spending, proposal.reserves), cur) + ").", 15, 6, false, 0xffbb3535); return; }
-        long revision = latestRevision(p.id);
-        LocalDate from = proposalFrom, to = proposalTo;
-        MaterialButtonHolder.create(ui, proposalPreview, "Create budget", () -> model.write(
-                () -> model.repository.createBudget(p.id, type, from.toString(), to.toString(), income, savings, debt, revision),
-                () -> { proposalId = -1; ((com.example.financebuddy.MainActivity) activity).budgetCreated(p.name); }));
-    }
-    /** A filled button (Material's default style), for the one action that saves. */
-    private static final class MaterialButtonHolder {
-        static void create(Ui ui, LinearLayout parent, String label, Runnable action) {
-            com.google.android.material.button.MaterialButton b = new com.google.android.material.button.MaterialButton(ui.activity);
-            b.setText(label); b.setAllCaps(false); b.setMinHeight(ui.dp(48)); b.setOnClickListener(v -> action.run());
-            parent.addView(b, new LinearLayout.LayoutParams(-1, -2));
-        }
-    }
-    // ---- Comparison (stage 3.4, spec §6) ----------------------------------------------------------------
-    private static final String[] COMPARE_WINDOWS = {"This week", "This month", "This year", "Next 12 months"};
-    // ---- S5: compare, a screen of its own (screen 12) -----------------------------------------------
-    private List<Long> compareIds = new ArrayList<>();
-    private String compareCurrency;
-    private int compareWindow = 1;
-    private long compareReferenceId;
-    private LinearLayout compareRoot;
-    private static final String[] COMPARE_TABS = {"Week", "Month", "Year", "12 months"};
-    private void compare() { ((com.example.financebuddy.MainActivity) activity).openCompare(); }
-    private void redrawCompare() { if (compareRoot != null && compareRoot.isAttachedToWindow()) comparePage(compareRoot); }
-    /** Two to four plans in one currency, over the same dates, with differences measured against one of them. */
-    public void comparePage(LinearLayout into) {
-        compareRoot = into; into.removeAllViews();
-        TextView title = ui.text(into, "Compare plans", 26, 8, true, 0);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
-        List<ScenarioPlan> open = new ArrayList<>(); for (ScenarioPlan p : model.plans) if (!p.archived) open.add(p);
-        Map<String, Integer> perCurrency = new TreeMap<>(); for (ScenarioPlan p : open) perCurrency.merge(p.currency, 1, Integer::sum);
-        if (open.size() < 2) { text(into, "Create at least two plans or save a what-if to compare them.", 15); return; }
-        if (compareCurrency == null || !perCurrency.containsKey(compareCurrency)) {
-            compareCurrency = perCurrency.keySet().iterator().next();
-            for (Map.Entry<String, Integer> e : perCurrency.entrySet()) if (e.getValue() >= 2) { compareCurrency = e.getKey(); break; }
-        }
-        if (perCurrency.size() > 1) {
-            List<String> codes = new ArrayList<>(perCurrency.keySet());
-            if (codes.size() > 4) codes = codes.subList(0, 4);
-            final List<String> shown = codes;
-            new com.example.financebuddy.ui.common.HomeWidgets(ui).segmented(into, shown.toArray(new String[0]), Math.max(0, shown.indexOf(compareCurrency)), i -> {
-                compareCurrency = shown.get(i); compareIds.clear(); redrawCompare();
-            });
-            ui.text(into, "Plans in other currencies are hidden: amounts are never converted or combined.", 13, 4, false, ui.muted());
-        }
-        List<ScenarioPlan> candidates = new ArrayList<>(); for (ScenarioPlan p : open) if (p.currency.equals(compareCurrency)) candidates.add(p);
-        if (candidates.size() < 2) { text(into, "Only one " + compareCurrency + " plan. Create another or save a what-if.", 15); return; }
-        Set<Long> ids = new HashSet<>(); for (ScenarioPlan p : candidates) ids.add(p.id);
-        compareIds.removeIf(id -> !ids.contains(id));
-        if (compareIds.size() < 2) {
-            compareIds.clear();
-            for (ScenarioPlan p : candidates) if (!ScenarioPlan.VARIANT.equals(p.kind) && compareIds.size() < 1) compareIds.add(p.id);
-            for (ScenarioPlan p : candidates) if (compareIds.size() < Math.min(3, candidates.size()) && !compareIds.contains(p.id)) compareIds.add(p.id);
-        }
-        ui.text(into, "Plans (choose 2–4)", 14, 8, false, ui.muted());
-        com.google.android.material.chip.ChipGroup chips = new com.google.android.material.chip.ChipGroup(activity); into.addView(chips);
-        for (ScenarioPlan p : candidates) {
-            com.google.android.material.chip.Chip chip = new com.google.android.material.chip.Chip(activity, null, com.google.android.material.R.attr.chipStyle);
-            ScenarioPlan base = planById(p.baseScenarioId);
-            chip.setText((ScenarioPlan.BASE.equals(p.kind) ? "★ " : "") + p.name + (ScenarioPlan.VARIANT.equals(p.kind) && base != null ? " (what-if)" : ""));
-            chip.setCheckable(true); chip.setChecked(compareIds.contains(p.id)); chip.setSaveEnabled(false);
-            chip.setOnClickListener(v -> {
-                boolean on = compareIds.contains(p.id);
-                if (on && compareIds.size() <= 2) { ui.info("Compare plans", "Keep at least two plans."); }
-                else if (!on && compareIds.size() >= 4) { ui.info("Compare plans", "Compare up to four plans at a time."); }
-                else if (on) compareIds.remove(p.id); else compareIds.add(p.id);
-                redrawCompare();
-            });
-            chips.addView(chip);
-        }
-        com.example.financebuddy.ui.common.HomeWidgets w = new com.example.financebuddy.ui.common.HomeWidgets(ui);
-        w.segmented(into, COMPARE_TABS, compareWindow, i -> { compareWindow = i; redrawCompare(); });
-        List<String> names = new ArrayList<>(); List<WhatIf.Plan> plans = new ArrayList<>(); List<Long> shownIds = new ArrayList<>();
-        for (Long id : compareIds) {
-            ScenarioPlan p = planById(id); if (p == null) continue;
-            try { plans.add(resolved(p).plan); names.add(p.name); shownIds.add(id); } catch (RuntimeException e) { text(into, p.name + " cannot be projected: " + e.getMessage(), 14); }
-        }
-        if (plans.size() < 2) return;
-        int reference = Math.max(0, shownIds.indexOf(compareReferenceId));
-        if (!shownIds.contains(compareReferenceId)) {
-            for (int n = 0; n < shownIds.size(); n++) { ScenarioPlan p = planById(shownIds.get(n)); if (p != null && !ScenarioPlan.VARIANT.equals(p.kind)) { reference = n; break; } }
-            compareReferenceId = shownIds.get(reference);
-        }
-        LinearLayout refRow = new LinearLayout(activity); refRow.setGravity(android.view.Gravity.CENTER_VERTICAL); into.addView(refRow);
-        ui.text(refRow, "Differences against", 14, 4, false, ui.muted());
-        Spinner ref = ui.spinner(refRow, names, names.get(reference));
-        ref.setContentDescription("Differences against");
-        ref.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int i, long id) { if (shownIds.get(i) != compareReferenceId) { compareReferenceId = shownIds.get(i); redrawCompare(); } }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
-        });
-        FinanceMath.DateRange window = compareWindow == 0 ? Windows.isoWeek(asOf) : compareWindow == 1 ? Windows.calendarMonth(asOf)
-                : compareWindow == 2 ? Windows.calendarYear(asOf) : Windows.next12Months(asOf);
-        PlanComparison c;
-        try { c = PlanComparison.of(names, plans, window, PLANNED, reference, new PlanComparison.Cash(liquid(compareCurrency), LocalDate.now(), debtsDue(compareCurrency, LocalDate.now()))); }
-        catch (RuntimeException error) { text(into, "Cannot compare: " + error.getMessage(), 15); return; }
-        ui.text(into, window.start + " – " + window.end + " · amounts in " + c.currency, 14, 8, false, 0);
-        TableLayout table = table(into);
-        String[] header = new String[names.size() + 1]; header[0] = "";
-        for (int n = 0; n < names.size(); n++) header[n + 1] = names.get(n) + (n == reference ? " ◆" : "");
-        row(table, header);
-        for (PlanComparison.Row r : c.rows) {
-            String[] cells = new String[names.size() + 1]; cells[0] = r.label;
-            boolean lowRow = r.label.equals("Lowest balance") && !c.lowestDates.isEmpty();
-            for (int n = 0; n < names.size(); n++)
-                cells[n + 1] = lowRow ? num(r.values[n], c.currency) + "\non " + c.lowestDates.get(n)
-                        : r.kind == PlanComparison.Kind.COUNT ? String.valueOf(r.values[n])
-                        : r.kind == PlanComparison.Kind.DELTA ? (n == reference ? "—" : twoLines(PlanComparison.deltaWords(r.values[n], num(Math.abs(r.values[n]), c.currency))))
-                        : num(r.values[n], c.currency);
-            row(table, cells);
-        }
-        text(into, "◆ is the plan every difference is measured against. Every column uses the same dates. Lowest balance starts from today's cash, mobile money and current-account balances, including scheduled debt installments.", 13);
-        button(into, "Export comparison (CSV)", () -> ((com.example.financebuddy.MainActivity) activity).exportCsv("FinanceBuddy-comparison-" + c.currency + "-" + window.start + ".csv", c.toCsv()));
-    }
-
     // ---- S6: history, a screen of its own (screen 13) ------------------------------------------------
     private void history(ScenarioPlan p) { ((com.example.financebuddy.MainActivity) activity).openHistory(p.id); }
     /** Every saved version, newest first: its planned month, what changed, and restore as something new. */
     public void historyPage(LinearLayout into, long id) {
         into.removeAllViews();
         ScenarioPlan p = planById(id);
-        if (p == null) { text(into, "This scenario was removed.", 16); return; }
+        if (p == null) { text(into, "This plan was removed.", 16); return; }
         TextView title = ui.text(into, "History · " + p.name, 24, 8, true, 0);
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
         FinanceMath.DateRange month = Windows.calendarMonth(asOf);
@@ -654,10 +445,10 @@ public final class ScenarioScreen {
             final int number = n + 1;
             ui.outlinedButton(actions, "View", () -> info("Version " + number, describe(v, p.currency)));
             if (!latest) {
-                View restore = ui.outlinedButton(actions, variant ? "Restore as new what-if" : "Restore as new plan", () -> {
+                View restore = ui.outlinedButton(actions, "Restore as new plan", () -> {
                     Form form = new Form();
                     EditText name = form.field("Name for the restored copy", p.name + " (version " + number + ")", false);
-                    form.show(variant ? "Restore as a new what-if" : "Restore as a new plan", () -> {
+                    form.show("Restore as a new plan", () -> {
                         String chosen = required(name); long[] created = new long[1];
                         model.write(() -> created[0] = model.repository.restoreAsNew(r.id, chosen),
                                 () -> ((com.example.financebuddy.MainActivity) activity).openScenario(created[0]));
@@ -687,7 +478,6 @@ public final class ScenarioScreen {
         }
         return out.toString();
     }
-    // ---- What-if sheet (stage 3.3, interim UI until the Phase 4 redesign) ------------------------------
     private ScenarioPlan planById(Long id) { if (id != null) for (ScenarioPlan p : model.plans) if (p.id == id) return p; return null; }
     /** Resolves from the rows the screen already holds (no database access on the main thread). */
     private WhatIf.Result resolved(ScenarioPlan p) {
@@ -698,23 +488,7 @@ public final class ScenarioScreen {
         }
         return WhatIf.apply(ScenarioRepository.planOf(p, model.items(p.id), model.incomes(p.id)), Collections.emptyList());
     }
-    private int sessionWindow;   // 0 this month, 1 this year, 2 next 12 months
-    // ---- S4: the what-if bottom sheet ---------------------------------------------------------------
-    private com.example.financebuddy.ui.planner.WhatIfDraft draft;
-    private com.google.android.material.bottomsheet.BottomSheetDialog sheet;
-    private LinearLayout changesBox, impactBox;
-    private ScenarioPlan sheetBase, sheetVariant;
-    private WhatIf.Plan sheetPlan;
-    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
-    private int impactVersion;
-    private final Runnable impactNow = this::computeImpact;
-
-    /**
-     * Opens the what-if sheet over the page. New what-ifs get live editors (each item's amount, stop an
-     * item, days per month); a saved variant shows its changes. Nothing is written until Save or Apply.
-     */
-    /** 4.5: cuts down to the least the user has really paid (from the checklist), for one month; "Try it" opens the what-if sheet filled in. */
+    /** 4.5: cuts down to the least the user has really paid (from the checklist), for one month. */
     private void savingsIdeas(LinearLayout into, ScenarioPlan plan, boolean editable) {
         if (ScenarioPlan.VARIANT.equals(plan.kind)) return;
         try {
@@ -732,163 +506,10 @@ public final class ScenarioScreen {
             for (com.example.financebuddy.domain.SavingsOpportunities.Idea idea : ideas) {
                 ui.text(box, com.example.financebuddy.ui.planner.PlannerText.savingsIdea(idea.name, num(idea.cut(), plan.currency), idea.times, num(idea.saving, plan.currency)), 15, 6, false, 0);
                 ui.text(box, num(idea.from, plan.currency) + " → " + num(idea.to, plan.currency) + " each time (the least you have paid)", 13, 0, false, ui.muted());
-                if (editable) ui.outlinedButton(box, "Try it", () -> whatIf(plan, null, idea.key, idea.to)).setContentDescription("Try " + idea.name + " at " + money(idea.to, plan.currency));
             }
             if (ideas.size() > 1) ui.text(box, "Together: " + num(com.example.financebuddy.domain.SavingsOpportunities.total(ideas), plan.currency) + " in " + monthName, 15, 6, true, 0);
-            ui.text(box, "Ideas only: nothing changes until you save or apply it in the what-if sheet.", 12, 4, false, ui.muted());
+            ui.text(box, editable ? "Ideas only. To use one, tap that item below and change its amount." : "Ideas only.", 12, 4, false, ui.muted());
         } catch (RuntimeException e) { /* the projection above already shows why */ }
-    }
-    private void whatIf(ScenarioPlan base, ScenarioPlan variant) { whatIf(base, variant, null, 0); }
-    /** {@code prefillKey}: an item whose amount starts at {@code prefillAmount} (from a savings idea). */
-    private void whatIf(ScenarioPlan base, ScenarioPlan variant, String prefillKey, long prefillAmount) {
-        if (sheet != null) sheet.dismiss();
-        WhatIf.Plan basePlan;
-        try { basePlan = resolved(base).plan; } catch (RuntimeException e) { info("What-if unavailable", e.getMessage()); return; }
-        sheetBase = base; sheetVariant = variant; sheetPlan = basePlan; sessionWindow = 0;
-        draft = new com.example.financebuddy.ui.planner.WhatIfDraft(basePlan);
-        if (variant != null) draft.listed.addAll(model.deltas(variant.id));
-        String cur = base.currency;
-        LinearLayout body = column();
-        androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(activity);
-        scroll.addView(body);
-        TextView title = ui.text(body, variant == null ? "What if… · " + base.name : variant.name, 22, 4, true, 0);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
-        text(body, variant == null ? "Changes are not saved to " + base.name + " until you choose." : "Saved what-if · based on " + base.name + " as it is now.", 14);
-        if (variant == null) {
-            if (!basePlan.items.isEmpty()) ui.text(body, "Amount each time · tick Stop to drop an item", 14, 8, true, 0);
-            for (WhatIf.Item item : basePlan.items) {
-                LinearLayout row = new LinearLayout(activity); row.setGravity(android.view.Gravity.CENTER_VERTICAL); body.addView(row); ui.gap(row);
-                TextView name = ui.text(row, item.name, 15, 2, false, 0);
-                name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-                EditText amount = new EditText(activity);
-                amount.setHint(num(item.realistic, cur)); amount.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-                com.example.financebuddy.ui.common.A11y.label(amount, item.name + " amount, now " + money(item.realistic, cur)); amount.setMinimumHeight(dp(48)); amount.setSaveEnabled(false);
-                row.addView(amount, new LinearLayout.LayoutParams(dp(120), -2)); ui.gap(amount);
-                CheckBox stop = new CheckBox(activity); stop.setMinimumHeight(dp(48)); stop.setText("Stop"); stop.setContentDescription("Stop " + item.name); stop.setSaveEnabled(false);
-                row.addView(stop); ui.gap(stop);
-                amount.addTextChangedListener(watcher(() -> {
-                    try { String t = value(amount).replace(",", ""); draft.setRealistic(item.key, t.isEmpty() ? null : FinanceMath.parseMoney(t, cur)); amount.setError(null); }
-                    catch (RuntimeException e) { draft.setRealistic(item.key, null); amount.setError("Check this amount"); }
-                    scheduleImpact();
-                }));
-                stop.setOnCheckedChangeListener((v, on) -> { draft.setRemoved(item.key, on); amount.setEnabled(!on); scheduleImpact(); });
-                if (item.key.equals(prefillKey)) amount.setText(com.example.financebuddy.ui.common.Money.plain(prefillAmount, cur));
-            }
-            LinearLayout days = new LinearLayout(activity); days.setGravity(android.view.Gravity.CENTER_VERTICAL); body.addView(days); ui.gap(days);
-            TextView dl = ui.text(days, "Days per month", 15, 2, false, 0); dl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            EditText cap = new EditText(activity); cap.setHint(basePlan.monthlyDays == 0 ? "all" : String.valueOf(basePlan.monthlyDays));
-            cap.setInputType(InputType.TYPE_CLASS_NUMBER); cap.setMinimumHeight(dp(48)); cap.setSaveEnabled(false);
-            com.example.financebuddy.ui.common.A11y.label(cap, "Days per month, now " + (basePlan.monthlyDays == 0 ? "all chosen days" : basePlan.monthlyDays));
-            days.addView(cap, new LinearLayout.LayoutParams(dp(120), -2));
-            cap.addTextChangedListener(watcher(() -> {
-                try { draft.setMonthlyDays(value(cap).isEmpty() ? null : Integer.parseInt(value(cap))); cap.setError(null); }
-                catch (RuntimeException e) { draft.setMonthlyDays(null); cap.setError("Whole days, 0 = all"); }
-                scheduleImpact();
-            }));
-        }
-        ui.text(body, variant == null ? "Other changes" : "Changes", 15, 8, true, 0);
-        changesBox = new LinearLayout(activity); changesBox.setOrientation(LinearLayout.VERTICAL); body.addView(changesBox);
-        drawChanges();
-        if (variant == null) ui.outlinedButton(body, "+ Add a change (loan, one-off, income…)", () -> addChange(base, variant, current()));
-        new com.example.financebuddy.ui.common.HomeWidgets(ui).segmented(body, new String[]{"Month", "Year", "12 months"}, sessionWindow, i -> {
-            sessionWindow = i; computeImpact();
-        });
-        impactBox = new LinearLayout(activity); impactBox.setOrientation(LinearLayout.VERTICAL); body.addView(impactBox);
-        impactBox.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        LinearLayout actions = new LinearLayout(activity); actions.setOrientation(LinearLayout.VERTICAL); body.addView(actions);
-        if (variant == null) {
-            button(actions, "Save as a what-if…", () -> {
-                List<WhatIf.Delta> changes = draft.deltas();
-                if (changes.isEmpty()) { info("No changes yet", "Change an amount or add a change first."); return; }
-                Form form = new Form(); EditText name = form.field("Name, e.g. Rent 200k", "", false);
-                form.show("Save what-if", () -> { String n = required(name); long revision = latestRevision(base.id);
-                    model.write(() -> model.repository.saveAsVariant(base.id, n, changes, revision)); sheet.dismiss(); });
-            });
-            button(actions, "Apply to " + base.name + "…", () -> {
-                List<WhatIf.Delta> changes = draft.deltas();
-                if (changes.isEmpty()) { info("No changes yet", "Change an amount or add a change first."); return; }
-                confirm("Change " + base.name + "?", "The changes become a new version of the plan. The current version stays in its history.",
-                        () -> { long revision = latestRevision(base.id); model.write(() -> model.repository.applyToBase(base.id, changes, revision)); sheet.dismiss(); });
-            });
-            button(actions, "Cash flow with these changes", () -> cashFlow(base, "What if… · " + base.name, current()));
-            button(actions, "Discard", () -> sheet.dismiss());
-        } else {
-            button(actions, "Cash flow · Can I afford it?", () -> cashFlow(base, variant.name, current()));
-            button(actions, "Try further changes (unsaved)", () -> whatIf(base, null));
-            button(actions, "Close", () -> sheet.dismiss());
-        }
-        sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(activity);
-        sheet.setContentView(scroll);
-        sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
-        sheet.getBehavior().setSkipCollapsed(true);
-        sheet.setOnDismissListener(d -> { main.removeCallbacks(impactNow); impactVersion++; });
-        sheet.show();
-        computeImpact();
-    }
-    /** The plan with every change so far (for pickers and cash flow); the base plan if a change no longer fits. */
-    private WhatIf.Plan current() {
-        try { return WhatIf.apply(sheetPlan, draft.deltas()).plan; } catch (RuntimeException e) { return sheetPlan; }
-    }
-    private void drawChanges() {
-        changesBox.removeAllViews();
-        if (draft.listed.isEmpty()) { ui.text(changesBox, "None yet.", 14, 2, false, ui.muted()); return; }
-        for (int n = 0; n < draft.listed.size(); n++) {
-            WhatIf.Delta change = draft.listed.get(n);
-            LinearLayout row = new LinearLayout(activity); row.setGravity(android.view.Gravity.CENTER_VERTICAL); changesBox.addView(row);
-            TextView t = ui.text(row, (n + 1) + ". " + describe(change, sheetPlan, sheetBase.currency), 14, 2, false, 0);
-            t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            if (sheetVariant == null) ui.outlinedButton(row, "✕", () -> { draft.listed.remove(change); drawChanges(); scheduleImpact(); })
-                    .setContentDescription("Remove change " + (n + 1));
-        }
-    }
-    /** Waits until typing pauses (150 ms) so the engine runs once per pause, not per key. */
-    private void scheduleImpact() { main.removeCallbacks(impactNow); main.postDelayed(impactNow, 150); }
-    /** Projects base and what-if off the main thread (a year of daily items can take a moment); only the newest result is drawn. */
-    private void computeImpact() {
-        main.removeCallbacks(impactNow);
-        int version = ++impactVersion;
-        List<WhatIf.Delta> changes = draft.deltas();
-        WhatIf.Plan base = sheetPlan;
-        FinanceMath.DateRange window = sessionWindow == 0 ? Windows.calendarMonth(asOf) : sessionWindow == 1 ? Windows.calendarYear(asOf) : Windows.next12Months(asOf);
-        worker.execute(() -> {
-            Object outcome;
-            try {
-                WhatIf.Result result = WhatIf.apply(base, changes);
-                outcome = new Object[]{ScenarioEngine.compare(WhatIf.project(base, window), WhatIf.project(result.plan, window)), result.notApplied.size()};
-            } catch (RuntimeException e) { outcome = e; }
-            Object done = outcome;
-            main.post(() -> { if (version == impactVersion && sheet != null && sheet.isShowing()) drawImpact(done, window); });
-        });
-    }
-    private void drawImpact(Object outcome, FinanceMath.DateRange window) {
-        impactBox.removeAllViews();
-        String cur = sheetBase.currency;
-        if (outcome instanceof RuntimeException) { ui.text(impactBox, "Check this change: " + ((RuntimeException) outcome).getMessage(), 14, 6, false, 0xffbb3535); return; }
-        ScenarioEngine.Comparison c = (ScenarioEngine.Comparison) ((Object[]) outcome)[0];
-        int skipped = (Integer) ((Object[]) outcome)[1];
-        ui.text(impactBox, "Impact · " + window.start + " – " + window.end, 15, 8, true, 0);
-        line("Spending", c.base.totals[1], c.other.totals[1], c.delta[1], true, cur);
-        if (c.base.hasIncome || c.other.hasIncome) {
-            line("Income left", c.base.net(1), c.other.net(1), c.netDelta[1], false, cur);
-        }
-        StringBuilder byCategory = new StringBuilder();
-        for (Map.Entry<String, long[]> e : c.categoryDelta.entrySet()) {
-            long d = e.getValue()[1];
-            if (d != 0) byCategory.append(byCategory.length() == 0 ? "By category: " : " · ").append(e.getKey()).append(" ").append(d > 0 ? "+" : "−").append(num(Math.abs(d), cur));
-        }
-        if (byCategory.length() > 0) ui.text(impactBox, byCategory.toString(), 14, 4, false, 0);
-        if (skipped > 0) ui.text(impactBox, skipped + (skipped == 1 ? " change no longer applies" : " changes no longer apply") + " (its item was removed from the plan).", 13, 4, false, ui.muted());
-    }
-    /** "Spending 330,000 → 286,000 · −44,000 ▼ lower (better)": arrow and words, never colour alone. */
-    private void line(String label, long before, long after, long delta, boolean spending, String cur) {
-        String change = delta == 0 ? "no change" : (delta > 0 ? "+" : "−") + num(Math.abs(delta), cur) + (delta > 0 ? " ▲ higher" : " ▼ lower") + ((delta > 0) == spending ? " (worse)" : " (better)");
-        ui.text(impactBox, label + "  " + num(before, cur) + " → " + num(after, cur) + "\n" + change, 15, 4, false, 0);
-    }
-    /** "+84,000 ▲" style; for spending up is worse, for income and money left up is better. */
-    private String signed(long delta, String currency, boolean spending) {
-        if (delta == 0) return "no change";
-        String arrow = delta > 0 ? " ▲" : " ▼";
-        return (delta > 0 ? "+" : "−") + num(Math.abs(delta), currency) + arrow + ((delta > 0) == spending ? "\nworse" : "\nbetter");
     }
     private String describe(WhatIf.Delta d, WhatIf.Plan base, String currency) {
         String item = d.target; for (WhatIf.Item i : base.items) if (i.key.equals(d.target)) item = i.name;
@@ -906,89 +527,6 @@ public final class ScenarioScreen {
             case ONE_OFF: return "Buy " + v.get("label") + " on " + v.get("date") + " · " + money(Long.parseLong(v.get("amount")) + Long.parseLong(v.get("fee")), currency);
             default: return d.target.isEmpty() ? "Change working days" : "Change how often " + item + " happens";
         }
-    }
-    private static final String[] CHANGE_TYPES = {"Change an expense amount", "Raise or cut a category by %", "Add an expense (e.g. rent)", "Stop an expense",
-            "Change an income", "Add an income", "Take a loan", "One-off purchase", "Change working days"};
-    private void addChange(ScenarioPlan base, ScenarioPlan variant, WhatIf.Plan current) {
-        String c = base.currency;
-        String[] items = new String[current.items.size()]; for (int n = 0; n < items.length; n++) items[n] = current.items.get(n).name;
-        String[] incomes = new String[current.incomes.size()]; for (int n = 0; n < incomes.length; n++) incomes[n] = current.incomes.get(n).name;
-        Runnable done = () -> { drawChanges(); computeImpact(); };
-        new MaterialAlertDialogBuilder(activity).setTitle("Add a change").setItems(CHANGE_TYPES, (d, which) -> {
-            Form f = new Form();
-            switch (which) {
-                case 0: case 3: {
-                    if (items.length == 0) { info("No expenses", "Add expense items to the plan first."); return; }
-                    Spinner item = f.choice("Expense", items, items[0]);
-                    if (which == 3) { f.show("Stop an expense", () -> { draft.listed.add(WhatIf.Delta.removeItem(current.items.get(item.getSelectedItemPosition()).key)); done.run(); }); return; }
-                    EditText amount = f.field("New amount each time", "", true);
-                    f.show("Change an expense", () -> { draft.listed.add(WhatIf.Delta.setItemAmount(current.items.get(item.getSelectedItemPosition()).key, "ALL", parse(amount, c))); done.run(); });
-                    return;
-                }
-                case 1: {
-                    Set<String> categories = new LinkedHashSet<>(); for (WhatIf.Item i : current.items) categories.add(i.category);
-                    if (categories.isEmpty()) { info("No categories", "Add expense items to the plan first."); return; }
-                    String[] names = categories.toArray(new String[0]);
-                    Spinner category = f.choice("Category", names, names[0]);
-                    EditText percent = f.field("Change in %, e.g. -20 to cut by a fifth, 10 to raise", "-20", false);
-                    f.show("Raise or cut a category", () -> { int bp = 10_000 + new BigDecimal(value(percent)).movePointRight(2).intValueExact();
-                        if (bp < 0) throw new IllegalArgumentException("A cut cannot be more than 100%");
-                        draft.listed.add(WhatIf.Delta.scaleCategory(category.getSelectedItem().toString(), bp)); done.run(); });
-                    return;
-                }
-                case 2: {
-                    EditText name = f.field("Name", "Rent", false);
-                    CategorySpinner category = f.add("Category", CategorySpinner.named((com.example.financebuddy.MainActivity) activity, "Choose a category", "Rent & housing"));
-                    Spinner frequency = f.choice("How often", new String[]{"MONTHLY", "DAILY", "WEEKLY", "ONCE"}, "MONTHLY");
-                    EditText amount = f.field("Amount each time", "", true);
-                    f.show("Add an expense", () -> { long r = parse(amount, c);
-                        draft.listed.add(WhatIf.Delta.addItem(UUID.randomUUID().toString(), required(name), category.requiredName(), frequency.getSelectedItem().toString(), r, r, r)); done.run(); });
-                    return;
-                }
-                case 4: {
-                    if (incomes.length == 0) { info("No income", "Add income to the plan first, or choose Add an income."); return; }
-                    Spinner line = f.choice("Income", incomes, incomes[0]);
-                    EditText typical = f.field("New amount", "", true);
-                    f.show("Change an income", () -> { long t = parse(typical, c);
-                        draft.listed.add(WhatIf.Delta.setIncome(current.incomes.get(line.getSelectedItemPosition()).key, t, t, t)); done.run(); });
-                    return;
-                }
-                case 5: {
-                    EditText name = f.field("Name", "Side business", false);
-                    Spinner frequency = f.choice("How often", INCOME_FREQUENCIES, ScenarioIncome.MONTHLY);
-                    EditText day = f.field("Pay day for monthly income · 1–31", "1", true);
-                    EditText typical = f.field("Amount", "", true);
-                    f.show("Add an income", () -> { long t = parse(typical, c);
-                        draft.listed.add(WhatIf.Delta.addIncome(UUID.randomUUID().toString(), required(name), frequency.getSelectedItem().toString(), Integer.parseInt(value(day)),
-                                t, t, t)); done.run(); });
-                    return;
-                }
-                case 6: {
-                    EditText label = f.field("Lender", "SACCO", false);
-                    Spinner type = f.choice("Loan type", new String[]{"REDUCING", "FLAT", "FIXED_FEE"}, "FLAT");
-                    EditText amount = f.field("Amount borrowed", "", true), rate = f.field("Rate % (a year for REDUCING; per installment for FLAT)", "3", false);
-                    EditText count = f.field("Number of monthly installments", "6", true), first = f.dateField("First installment due", asOf.plusMonths(1).toString());
-                    EditText fee = f.field("Fee (fixed-fee loans)", "", true);
-                    f.show("Take a loan", () -> { String m = type.getSelectedItem().toString();
-                        draft.listed.add(WhatIf.Delta.addLoan(required(label), m, parse(amount, c), value(rate).isEmpty() || "FIXED_FEE".equals(m) ? 0 : new BigDecimal(value(rate)).movePointRight(2).intValueExact(),
-                                "FIXED_FEE".equals(m) ? 1 : Integer.parseInt(value(count)), "MONTHLY", com.example.financebuddy.ui.common.Dates.parse(value(first)), value(fee).isEmpty() ? 0 : parse(fee, c), 0, true)); done.run(); });
-                    return;
-                }
-                case 7: {
-                    EditText label = f.field("What", "", false), date = f.dateField("Date", asOf.toString());
-                    EditText amount = f.field("Price", "", true), fee = f.field("Fee, e.g. mobile money (optional)", "", true);
-                    f.show("One-off purchase", () -> { draft.listed.add(WhatIf.Delta.oneOff(required(label), com.example.financebuddy.ui.common.Dates.parse(value(date)), parse(amount, c), value(fee).isEmpty() ? 0 : parse(fee, c))); done.run(); });
-                    return;
-                }
-                default: {
-                    String[] names = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
-                    CheckBox[] days = new CheckBox[7];
-                    for (int n = 0; n < 7; n++) { days[n] = new CheckBox(activity); days[n].setText(names[n]); days[n].setChecked((current.weekdays & (1 << n)) != 0); f.body.addView(days[n]); }
-                    f.show("Change working days", () -> { int mask = 0; for (int n = 0; n < 7; n++) if (days[n].isChecked()) mask |= 1 << n;
-                        draft.listed.add(WhatIf.Delta.changePlanDays(mask, current.monthlyDays)); done.run(); });
-                }
-            }
-        }).show();
     }
     // ---- Cash flow and "Can I afford it?" (stage 3.5, spec §8) -------------------------------------------
     private FinanceViewModel.State finance() { return ((com.example.financebuddy.MainActivity) activity).financeData(); }
@@ -1123,61 +661,13 @@ public final class ScenarioScreen {
             TableLayout table = table(body);
             row(table, "Category · " + c, "Planned", "Spent", "Difference", "Days over");
             for (ForecastVsActual.Line l : f.lines)
-                row(table, l.category, num(l.planned, c), num(l.actual, c), twoLines(PlanComparison.deltaWords(l.difference(), num(Math.abs(l.difference()), c))),
+                row(table, l.category, num(l.planned, c), num(l.actual, c), twoLines(com.example.financebuddy.ui.planner.PlannerText.deltaWords(l.difference(), num(Math.abs(l.difference()), c))),
                         l.plannedDays == 0 ? "not planned" : l.daysOver + " of " + l.plannedDays);
         }
         text(body, "Only payments recorded through this plan count here. Expenses you add elsewhere are not matched to the plan.", 13);
+        if (!ScenarioPlan.VARIANT.equals(plan.kind)) button(body, "What I really spend", () -> daily.summary(plan.id, plan.currency));
+        actualSummary(body, plan);
         actualDialog = show("Planned vs actual · " + plan.name, body);
-    }
-    private static final String[] INCOME_FREQUENCIES = {ScenarioIncome.MONTHLY, ScenarioIncome.WEEKLY, ScenarioIncome.DAILY};
-    private void incomeSection(LinearLayout body, ScenarioPlan p) {
-        text(body, "Income", 20);
-        List<ScenarioIncome> lines = model.incomes(p.id);
-        if (lines.isEmpty()) text(body, "No income yet. Add what you expect to receive.", 14);
-        for (ScenarioIncome line : lines) {
-            String when = ScenarioIncome.MONTHLY.equals(line.frequency) ? "monthly on day " + line.byMonthDay
-                    : ScenarioIncome.WEEKLY.equals(line.frequency) ? "weekly" : "each planned day";
-            text(body, line.name + " · " + when + "\n" + money(line.typicalMinor, p.currency), 15);
-            if (!p.archived) {
-                LinearLayout row = new LinearLayout(activity); body.addView(row);
-                button(row, "Edit income", () -> incomeForm(p, line));
-                button(row, "Remove income", () -> confirm("Remove " + line.name + "?", "Only this plan changes. Your recorded income is not affected.",
-                        () -> model.write(() -> model.repository.removeIncome(line.id))));
-            }
-        }
-        if (p.archived) return;
-        button(body, "+ Add income", () -> incomeForm(p, null));
-        List<IncomeSource> sources = new ArrayList<>();
-        for (IncomeSource source : model.incomeSources) if (source.currency.equals(p.currency) && "ACTIVE".equals(source.status)) sources.add(source);
-        if (!sources.isEmpty()) button(body, "Copy from your income sources", () -> {
-            String[] names = new String[sources.size()];
-            for (int n = 0; n < names.length; n++) names[n] = sources.get(n).name;
-            new MaterialAlertDialogBuilder(activity).setTitle("Copy which income?").setItems(names, (d, which) -> {
-                try { incomeForm(p, model.repository.proposeFromSource(p.id, sources.get(which).id)); }
-                catch (RuntimeException error) { info("Cannot copy", error.getMessage()); }
-            }).show();
-        });
-    }
-    /** {@code old} may be an unsaved proposal (id 0) copied from a real income source. */
-    private void incomeForm(ScenarioPlan p, ScenarioIncome old) {
-        Form form = new Form();
-        EditText name = form.field("Income name, e.g. Salary or Boda earnings", old == null ? "" : old.name, false);
-        Spinner frequency = form.choice("How often", INCOME_FREQUENCIES, old == null ? ScenarioIncome.MONTHLY : old.frequency);
-        EditText day = form.field("Pay day for monthly income · 1–31 (31 = last day)", old == null ? "1" : String.valueOf(old.byMonthDay), true);
-        EditText typical = form.field("Amount you expect · " + p.currency, old == null ? "" : amount(old.typicalMinor, p.currency), true);
-        text(form.body, "Weekly income repeats every 7 days from the plan start. Daily income is paid on each planned day. This changes only the plan, never your recorded income.", 13);
-        form.show(old == null || old.id == 0 ? "Add income" : "Edit income", () -> {
-            ScenarioIncome line = new ScenarioIncome();
-            if (old != null) { line.id = old.id; line.incomeKey = old.incomeKey; line.incomeSourceId = old.incomeSourceId; line.position = old.position; line.createdAt = old.createdAt; }
-            line.scenarioId = p.id; line.name = required(name); line.frequency = frequency.getSelectedItem().toString();
-            line.byMonthDay = Integer.parseInt(value(day).isEmpty() ? "1" : value(day));
-            line.minMinor = line.typicalMinor = line.maxMinor = parse(typical, p.currency);
-            ScenarioRepository.validateIncome(line);
-            model.write(() -> model.repository.saveIncome(line));
-        });
-    }
-    private long total(ScenarioPlan p, String type, LocalDate from, LocalDate to) {
-        return ScenarioRepository.project(p, model.items(p.id), new FinanceMath.DateRange(from, to)).total(type);
     }
     private ScenarioPlan copy(ScenarioPlan p) {
         ScenarioPlan copy = new ScenarioPlan(); copy.id = p.id; copy.name = p.name; copy.currency = p.currency;

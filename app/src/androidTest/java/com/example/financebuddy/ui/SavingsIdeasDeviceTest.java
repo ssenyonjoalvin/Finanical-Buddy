@@ -17,15 +17,15 @@ import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.*;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.*;
-import static org.hamcrest.Matchers.containsString;
+
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeFalse;
 
-/** 4.5: a savings idea from the least really paid on the checklist, tried in the what-if sheet without changing the plan. */
+/** 4.5: a savings idea from the least really paid on the checklist, with how to use it; showing it changes nothing. */
 @RunWith(AndroidJUnit4.class)
 public class SavingsIdeasDeviceTest {
-    @Test public void tryItOpensTheWhatIfSheetWithTheCutAndSavesNothing() {
+    @Test public void anIdeaShowsTheCutAndHowToUseItAndSavesNothing() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         FinanceRepository finance = FinanceRepository.useInMemoryDatabaseForTesting(context);
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
@@ -42,8 +42,8 @@ public class SavingsIdeasDeviceTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(a -> a.openScenario(plan.id));
             onView(withText(startsWith("Cut Taxi by 2,000 · " + days + " times"))).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withContentDescription(startsWith("Try Taxi at"))).perform(scrollTo(), click());
-            onView(withText(containsString("lower (better)"))).check(matches(isDisplayed()));
+            onView(withText(startsWith("Ideas only. To use one, tap that item"))).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withText("Try it")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
         }
         assertEquals(revision, plans.dao.latestRevision(plan.id));   // only an idea: the plan is unchanged
     }

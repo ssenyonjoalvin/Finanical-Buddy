@@ -66,10 +66,10 @@ public class GoalOrderDeviceTest {
             onView(Nav.tab(R.id.nav_goals)).perform(click());
             onView(allOf(withText("Laptop"), hasSibling(withText("TOP PRIORITY")))).check(matches(isDisplayed()));
             onView(withContentDescription("Change order: Next goals")).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click());
-            onView(allOf(isClickable(), hasDescendant(withText("Bike")))).perform(accessibilityAction("Move to top"));
+            onView(allOf(isClickable(), hasDescendant(withText("Bike")))).perform(androidx.test.espresso.action.ViewActions.scrollTo(), accessibilityAction("Move to top"));
             eventually(() -> assertEquals("Bike", repository.dao.getGoals().get(0).name));
             assertEquals(1, repository.dao.getGoal(bike).priority);
-            eventually(() -> onView(allOf(withText("Bike"), hasSibling(withText("TOP PRIORITY")))).check(matches(isDisplayed())));
+            eventually(() -> onView(allOf(withText("Bike"), hasSibling(withText("TOP PRIORITY")))).perform(androidx.test.espresso.action.ViewActions.scrollTo()).check(matches(isDisplayed())));
         }
     }
 

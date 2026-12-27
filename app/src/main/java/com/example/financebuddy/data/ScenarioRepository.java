@@ -25,7 +25,7 @@ public final class ScenarioRepository {
         return s;
     }
     public static void validatePlan(ScenarioPlan p) {
-        if (p.name.trim().isEmpty()) throw new IllegalArgumentException("Scenario name is required");
+        if (p.name.trim().isEmpty()) throw new IllegalArgumentException("Plan name is required");
         FinanceMath.precision(p.currency);
         if (p.incomeMinor < 0) throw new IllegalArgumentException("Income must not be negative");
         if (p.bufferMinor < 0) throw new IllegalArgumentException("Money to keep aside must not be negative");
@@ -81,7 +81,7 @@ public final class ScenarioRepository {
         db.runInTransaction(() -> {
             if (p.id != 0) {
                 ScenarioPlan old = requiredPlan(p.id);
-                if (!old.currency.equals(p.currency)) throw new IllegalArgumentException("Create a new scenario to change currency and preserve history");
+                if (!old.currency.equals(p.currency)) throw new IllegalArgumentException("Create a new plan to change currency and preserve history");
             }
             p.updatedAt = System.currentTimeMillis();
             p.hasIncome = false; p.incomeMinor = 0;   // before v6 only; income now lives in ScenarioIncome lines
@@ -98,7 +98,7 @@ public final class ScenarioRepository {
         return create(p, items, income == null ? Collections.<ScenarioIncome>emptyList() : Collections.singletonList(income));
     }
     public long create(ScenarioPlan p, List<ScenarioItem> items, List<ScenarioIncome> incomes) {
-        if (p.id != 0) throw new IllegalArgumentException("Use savePlan to change an existing scenario");
+        if (p.id != 0) throw new IllegalArgumentException("Use savePlan to change an existing plan");
         validatePlan(p);
         for (ScenarioItem i : items) validateItem(i);
         for (ScenarioIncome income : incomes) { income.name = income.name.trim(); validateIncome(income); }
@@ -265,7 +265,7 @@ public final class ScenarioRepository {
             ScenarioItem i = dao.item(itemId);
             if (i == null || i.removed) throw new IllegalArgumentException("Expense item no longer exists");
             ScenarioPlan p = editablePlan(i.scenarioId);
-            if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; reopen the actual expense form before confirming");
+            if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Plan changed; reopen the actual expense form before confirming");
             if (estimate(i, type) != expected) throw new IllegalArgumentException("Estimate changed; reopen the actual expense form");
             LedgerTransaction t = new LedgerTransaction();
             t.amountMinor = amount; t.currency = p.currency; t.date = date; t.description = i.name;
@@ -294,7 +294,7 @@ public final class ScenarioRepository {
         final long[] id = new long[1];
         db.runInTransaction(() -> {
             ScenarioPlan p = editablePlan(planId);
-            if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Scenario changed; review the proposed budget again");
+            if (dao.latestRevision(p.id) != expectedRevision) throw new IllegalArgumentException("Plan changed; review the proposed budget again");
             LocalDate start = LocalDate.parse(from), end = LocalDate.parse(to);
             WhatIf.Plan plan = resolve(planId).plan;
             if (start.isBefore(plan.start) || start.isAfter(end)) throw new IllegalArgumentException("Check budget dates");
@@ -306,7 +306,7 @@ public final class ScenarioRepository {
             if (proposal.lines.isEmpty()) throw new IllegalArgumentException("Nothing to allocate in these dates");
             Budget budget = new Budget(); budget.name = p.name + " · " + type;
             budget.sourceScenarioId = p.id; budget.sourceRevisionId = expectedRevision; budget.sourceCase = type;   // for forecast vs actual
-            budget.description = "Scenario spending plan; estimates only. No transactions created.";
+            budget.description = "Planned spending; estimates only. No transactions created.";
             budget.currency = p.currency; budget.startDate = from; budget.endDate = to;
             budget.period = "CUSTOM"; budget.incomeMinor = income;
             long budgetId = db.dao().insertBudget(budget);
@@ -349,7 +349,7 @@ public final class ScenarioRepository {
             Map<String, String> values = new LinkedHashMap<>();
             for (Iterator<String> keys = json.keys(); keys.hasNext(); ) { String k = keys.next(); values.put(k, json.getString(k)); }
             return new WhatIf.Delta(WhatIf.Type.valueOf(row.type), row.targetKey, values);
-        } catch (JSONException | IllegalArgumentException e) { throw new IllegalArgumentException("A saved what-if change could not be read", e); }
+        } catch (JSONException | IllegalArgumentException e) { throw new IllegalArgumentException("A saved trial plan change could not be read", e); }
     }
 
     /**
@@ -357,13 +357,13 @@ public final class ScenarioRepository {
      * is now. The base becomes a BASE plan and is otherwise not touched. Returns the variant's id.
      */
     public long saveAsVariant(long baseId, String name, List<WhatIf.Delta> changes, long expectedRevision) {
-        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Name the what-if");
+        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("Name the trial plan");
         if (changes.isEmpty()) throw new IllegalArgumentException("Add at least one change");
         final long[] id = new long[1];
         db.runInTransaction(() -> {
             ScenarioPlan base = editablePlan(baseId);
-            if (ScenarioPlan.VARIANT.equals(base.kind)) throw new IllegalArgumentException("Start what-ifs from the base plan");
-            if (dao.latestRevision(baseId) != expectedRevision) throw new IllegalArgumentException("The plan changed; review the what-if again");
+            if (ScenarioPlan.VARIANT.equals(base.kind)) throw new IllegalArgumentException("Start trial plans from the base plan");
+            if (dao.latestRevision(baseId) != expectedRevision) throw new IllegalArgumentException("The plan changed; review the trial plan again");
             WhatIf.apply(resolve(baseId).plan, changes);   // every change must be valid before anything is written
             if (!ScenarioPlan.BASE.equals(base.kind)) { base.kind = ScenarioPlan.BASE; dao.updatePlan(base); }
             ScenarioPlan variant = new ScenarioPlan();
@@ -391,11 +391,11 @@ public final class ScenarioRepository {
     public void applyToBase(long baseId, List<WhatIf.Delta> changes, long expectedRevision) {
         for (WhatIf.Delta change : changes)
             if (change.type == WhatIf.Type.ADD_LOAN || change.type == WhatIf.Type.ONE_OFF)
-                throw new IllegalArgumentException("Loans and one-off purchases are not plan items. Save this what-if as a variant instead.");
+                throw new IllegalArgumentException("Loans and one-off purchases are not plan items. Save this as a trial plan instead.");
         db.runInTransaction(() -> {
             ScenarioPlan base = editablePlan(baseId);
             if (ScenarioPlan.VARIANT.equals(base.kind)) throw new IllegalArgumentException("Apply changes to the base plan");
-            if (dao.latestRevision(baseId) != expectedRevision) throw new IllegalArgumentException("The plan changed; review the what-if again");
+            if (dao.latestRevision(baseId) != expectedRevision) throw new IllegalArgumentException("The plan changed; review the trial plan again");
             WhatIf.Plan result = WhatIf.apply(resolve(baseId).plan, changes).plan;
             Map<String, ScenarioItem> existing = new LinkedHashMap<>();
             for (ScenarioItem i : dao.activeItems(baseId)) existing.put(i.itemKey, i);
@@ -431,18 +431,18 @@ public final class ScenarioRepository {
 
     private ScenarioPlan requiredPlan(long id) {
         ScenarioPlan p = dao.plan(id);
-        if (p == null) throw new IllegalArgumentException("Scenario no longer exists");
+        if (p == null) throw new IllegalArgumentException("Plan no longer exists");
         return p;
     }
     private ScenarioPlan editablePlan(long id) {
         ScenarioPlan p = requiredPlan(id);
-        if (p.archived) throw new IllegalArgumentException("Restore this scenario before making changes");
+        if (p.archived) throw new IllegalArgumentException("Restore this plan before making changes");
         return p;
     }
     /** Items and income belong to base and standalone plans; a variant holds only its what-if changes. */
     private ScenarioPlan editableItemsOf(long id) {
         ScenarioPlan p = editablePlan(id);
-        if (ScenarioPlan.VARIANT.equals(p.kind)) throw new IllegalArgumentException("This is a what-if: change it through its changes, or edit the base plan");
+        if (ScenarioPlan.VARIANT.equals(p.kind)) throw new IllegalArgumentException("This is a trial plan: change it through its changes, or edit the base plan");
         return p;
     }
     private void snapshot(long id) {
@@ -505,7 +505,7 @@ public final class ScenarioRepository {
         if (revision == null) throw new IllegalArgumentException("Saved version no longer exists");
         Version v = version(revision.snapshot);
         if (ScenarioPlan.VARIANT.equals(v.plan.kind)) {
-            if (v.plan.baseScenarioId == null || dao.plan(v.plan.baseScenarioId) == null) throw new IllegalArgumentException("The base plan of this what-if no longer exists");
+            if (v.plan.baseScenarioId == null || dao.plan(v.plan.baseScenarioId) == null) throw new IllegalArgumentException("The base plan of this trial plan no longer exists");
             long base = v.plan.baseScenarioId;
             return saveAsVariant(base, name, v.deltas, dao.latestRevision(base));
         }

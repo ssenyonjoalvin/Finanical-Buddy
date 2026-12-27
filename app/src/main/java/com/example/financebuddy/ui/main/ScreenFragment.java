@@ -24,9 +24,12 @@ public class ScreenFragment extends Fragment {
         // The + button hides while scrolling down so it never covers the rows being read; it returns on the way up.
         view.findViewById(R.id.scroll).setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
             Shell app = ((MainActivity) requireActivity()).shell();
+            if (app.showsFilter()) return;   // the filter stays within reach
             if (y > oldY + 4) app.binding.addButton.hide(); else if (y < oldY - 4 || y == 0) app.syncAddButton();
         });
         if (requireArguments().getInt("screen") == 21) ((MainActivity) requireActivity()).shell().spendingLogScreen.handleBack(getViewLifecycleOwner());
+        if (requireArguments().getInt("screen") == 18) ((MainActivity) requireActivity()).shell().moneyScreen.handleBack(getViewLifecycleOwner());
+        if (requireArguments().getInt("screen") == 3) ((MainActivity) requireActivity()).shell().goalsScreen.handleBack(getViewLifecycleOwner());
         return view;
     }
     @Override public void onStart() {

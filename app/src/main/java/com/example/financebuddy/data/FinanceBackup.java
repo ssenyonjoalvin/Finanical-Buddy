@@ -184,17 +184,17 @@ final class FinanceBackup {
             for (ScenarioDelta delta : scenarioDeltas) {
                 ScenarioPlan owner = scenarioMap.get(delta.scenarioId);
                 if (owner == null || !ScenarioPlan.VARIANT.equals(owner.kind) || delta.type.isEmpty() || !deltaPositions.add(delta.scenarioId + "|" + delta.position))
-                    throw new IllegalArgumentException("Invalid what-if change");
+                    throw new IllegalArgumentException("Invalid trial plan change");
                 new JSONObject(delta.payloadJson);
             }
             Map<Long, ScenarioItem> itemMap = new HashMap<>();
             for (ScenarioItem item : scenarioItems) {
                 ScenarioRepository.validateItem(item);
-                if (!scenarioMap.containsKey(item.scenarioId)) throw new IllegalArgumentException("Scenario item has no parent");
+                if (!scenarioMap.containsKey(item.scenarioId)) throw new IllegalArgumentException("Plan item has no parent");
                 itemMap.put(item.id, item);
             }
             for (ScenarioRevision revision : scenarioRevisions) {
-                if (!scenarioMap.containsKey(revision.scenarioId)) throw new IllegalArgumentException("Scenario history has no parent");
+                if (!scenarioMap.containsKey(revision.scenarioId)) throw new IllegalArgumentException("Plan history has no parent");
                 JSONObject snapshot = new JSONObject(revision.snapshot);
                 snapshot.getJSONObject("plan"); snapshot.getJSONArray("items");
             }
@@ -206,15 +206,15 @@ final class FinanceBackup {
                 LedgerTransaction transaction = ledgerMap.get(actual.transactionId);
                 if (item == null || transaction == null || !linkedTransactions.add(actual.transactionId)
                         || !scenarioMap.get(item.scenarioId).currency.equals(transaction.currency))
-                    throw new IllegalArgumentException("Invalid scenario actual expense link");
+                    throw new IllegalArgumentException("Invalid plan actual expense link");
                 requireChoice(actual.estimateType, "BEST", "REALISTIC", "WORST");
             }
             Map<Long, DailyScenarioSession> sessionMap = new HashMap<>();
             Set<String> sessionDays = new HashSet<>();
             for (DailyScenarioSession session : dailySessions) {
                 if (session.scenarioId != null && (!scenarioMap.containsKey(session.scenarioId)
-                        || !session.currency.equals(scenarioMap.get(session.scenarioId).currency))) throw new IllegalArgumentException("Invalid daily scenario reference");
-                if (session.scenarioId != null && !sessionDays.add(session.scenarioId + ":" + session.date)) throw new IllegalArgumentException("Duplicate daily scenario/date");
+                        || !session.currency.equals(scenarioMap.get(session.scenarioId).currency))) throw new IllegalArgumentException("Invalid daily plan reference");
+                if (session.scenarioId != null && !sessionDays.add(session.scenarioId + ":" + session.date)) throw new IllegalArgumentException("Duplicate daily plan/date");
                 requireChoice(session.status, "OPEN", "CLOSED"); requireChoice(session.estimateType, "BEST", "REALISTIC", "WORST");
                 if (session.version < 0 || session.scenarioName.trim().isEmpty()) throw new IllegalArgumentException("Invalid daily session");
                 JSONObject snapshot = new JSONObject(session.sourceSnapshot); snapshot.getJSONObject("plan"); snapshot.getJSONArray("items");
@@ -240,7 +240,7 @@ final class FinanceBackup {
                     LedgerTransaction transaction = ledgerMap.get(record.transactionId); DailyScenarioSession session = sessionMap.get(item.sessionId);
                     if (transaction == null || !dailyPayments.add(transaction.id) || transaction.amountMinor != record.actualMinor
                             || !transaction.currency.equals(session.currency) || !transaction.date.equals(session.date) || !transaction.status.equals("POSTED")) throw new IllegalArgumentException("Invalid daily payment link");
-                    for (ScenarioActual legacy : scenarioActuals) if (legacy.transactionId == transaction.id && !Objects.equals(item.sourceItemId, legacy.itemId)) throw new IllegalArgumentException("Daily payment belongs to another scenario item");
+                    for (ScenarioActual legacy : scenarioActuals) if (legacy.transactionId == transaction.id && !Objects.equals(item.sourceItemId, legacy.itemId)) throw new IllegalArgumentException("Daily payment belongs to another plan item");
                 }
             }
             if (recordedDailyItems.size() != dailyItems.size()) throw new IllegalArgumentException("Daily item is missing its outcome");

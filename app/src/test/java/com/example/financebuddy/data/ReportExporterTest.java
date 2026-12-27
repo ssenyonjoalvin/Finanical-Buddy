@@ -13,8 +13,6 @@ public class ReportExporterTest {
 
     private static FinanceViewModel.State data() {
         FinanceViewModel.State s = new FinanceViewModel.State();
-        Budget b = new Budget(); b.id = 1; b.name = "December"; b.currency = "UGX"; b.startDate = "2026-12-01"; b.endDate = "2026-12-31";
-        b.incomeMinor = 800_000; b.savingsAllocationMinor = 100_000; b.debtAllocationMinor = 50_000; s.budgets = List.of(b);
         BudgetCategory food = new BudgetCategory(); food.id = 7; food.budgetId = 1; food.name = "Food"; s.categories = List.of(food);
         s.income = List.of(income("Salary", 800_000, "UGX", "2026-12-25", 1L), income("Old pay", 500_000, "UGX", "2026-11-25", null), income("Dollars", 10_000, "USD", "2026-12-02", null));
         s.transactions = List.of(expense("Lunch, office", 12_000, "2026-12-03", 1L, 7L), expense("=SUM(A1)", 3_000, "2026-12-04", null, null), expense("January", 9_000, "2027-01-01", 1L, null));
@@ -35,14 +33,15 @@ public class ReportExporterTest {
         List<String> lines = Arrays.asList(ReportExporter.csv(data(), DECEMBER).split("\n"));
         assertEquals("FinanceBuddy financial report", lines.get(0));
         assertEquals("\"Period\",\"2026-12-01 to 2026-12-31\",\"Currency\",\"UGX\"", lines.get(1));
-        assertTrue(lines.contains("\"INCOME\",\"2026-12-25\",\"Salary\",\"800000\",\"UGX\",\"December\""));
-        assertTrue(lines.contains("\"EXPENSE\",\"2026-12-03\",\"Lunch, office\",\"12000\",\"UGX\",\"December\",\"Food\",\"Mobile money\""));
-        assertTrue("formula text is neutralised", lines.contains("\"EXPENSE\",\"2026-12-04\",\"'=SUM(A1)\",\"3000\",\"UGX\",\"No budget\",\"Uncategorized\",\"Mobile money\""));
+        assertTrue(lines.contains("\"INCOME\",\"2026-12-25\",\"Salary\",\"800000\",\"UGX\",\"\""));
+        assertTrue(lines.contains("\"EXPENSE\",\"2026-12-03\",\"Lunch, office\",\"12000\",\"UGX\",\"\",\"Food\",\"Mobile money\""));
+        assertTrue("formula text is neutralised", lines.contains("\"EXPENSE\",\"2026-12-04\",\"'=SUM(A1)\",\"3000\",\"UGX\",\"\",\"Uncategorized\",\"Mobile money\""));
         assertTrue(lines.contains("\"SAVINGS_TRANSFER\",\"2026-12-05\",\"\",\"50000\",\"UGX\",\"Laptop\""));
         assertTrue(lines.contains("\"DEBT_PAYMENT\",\"2026-12-10\",\"Dec\",\"200000\",\"UGX\",\"SACCO\""));
         String all = String.join("\n", lines);
         assertFalse("November is outside the range", all.contains("Old pay"));
         assertFalse("January is outside the range", all.contains("\"January\""));
+        assertFalse("budgets are not part of the app", all.toLowerCase().contains("budget"));
         assertFalse("other currencies are left out", all.contains("Dollars"));
     }
 
@@ -53,7 +52,6 @@ public class ReportExporterTest {
         assertTrue(lines.contains("\"SUMMARY\",\"Net savings transfers\",\"50000\""));
         assertTrue(lines.contains("\"SUMMARY\",\"Debt payments\",\"200000\""));
         assertTrue("800,000 − 15,000 − 50,000 − 200,000", lines.contains("\"SUMMARY\",\"Available cash\",\"535000\""));
-        assertTrue("actual spending counts only dates inside the budget", lines.contains("\"December\",\"800000\",\"800000\",\"12000\",\"100000\",\"50000\""));
         assertTrue(lines.contains("\"Laptop\",\"2000000\",\"150000\",\"2027-06-30\""));
         assertTrue(lines.contains("\"SACCO\",\"1000000\",\"800000\",\"2027-03-31\""));
     }

@@ -64,11 +64,11 @@ public class MainActivity extends AppCompatActivity {
         app.scenarioModel = new ViewModelProvider(this).get(ScenarioViewModel.class);
         if (app.model.state.getValue() != null) app.data = app.model.state.getValue();
         app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
-        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.homeChart=saved.getInt("homeChart",1);app.homeDetails=saved.getBoolean("homeDetails");app.goalsReorder=saved.getBoolean("goalsReorder");app.goalsSegment=saved.getInt("goalsSegment",0);app.scenarioId=saved.getLong("scenarioId",0);app.payoffStrategy=saved.getInt("payoffStrategy",0);app.payoffExtra=saved.getString("payoffExtra","");}
+        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.moneyTab=saved.getInt("moneyTab",0);app.activityFilter=saved.getInt("activityFilter",0);app.homeChart=saved.getInt("homeChart",1);app.homeDetails=saved.getBoolean("homeDetails");app.goalsReorder=saved.getBoolean("goalsReorder");app.goalsSegment=saved.getInt("goalsSegment",0);app.scenarioId=saved.getLong("scenarioId",0);app.payoffStrategy=saved.getInt("payoffStrategy",0);app.payoffExtra=saved.getString("payoffExtra","");}
         app.scenarioScreen = new ScenarioScreen(this, null, app.scenarioModel, app.currency);   // its column is set when the planner is shown
         if (saved != null && saved.getString("spendingLog") != null) app.spendingLogScreen.restore(saved.getString("spendingLog"));
         if (saved != null) app.scenarioScreen.pageWindow = saved.getInt("scenarioWindow", 2);
-        app.newScenario = new com.example.financebuddy.ui.planner.NewScenarioScreen(this, app.scenarioModel, () -> app.data.transactions, () -> app.common.currencies(), app.currency,
+        app.newScenario = new com.example.financebuddy.ui.planner.NewScenarioScreen(this, app.scenarioModel, () -> app.common.currencies(), app.currency,
                 id -> { app.nav.popBackStack(); openScenario(id); });
         if (saved != null && saved.getString("scenarioDraft") != null) app.newScenario.draft = com.example.financebuddy.ui.planner.NewScenarioScreen.Draft.fromJson(saved.getString("scenarioDraft"), app.currency);
         app.binding = ActivityMainBinding.inflate(getLayoutInflater());
@@ -88,29 +88,26 @@ public class MainActivity extends AppCompatActivity {
                 last = destination.getId();
             }
         });
-        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(Shell.addsExpense(app.screen))com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
+        app.binding.addButton.setOnClickListener(v -> { if(app.showsFilter())app.activityScreen.filterSheet();else if(Shell.addsExpense(app.screen))com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
         app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 0 || app.screen == 9 || app.screen == 21) scheduleRender(); else if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10 || app.screen >= 12) render(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
-    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("spendingLog",app.spendingLogScreen.save());saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("homeChart",app.homeChart);saved.putBoolean("homeDetails",app.homeDetails);saved.putBoolean("goalsReorder",app.goalsReorder);saved.putInt("goalsSegment",app.goalsSegment);saved.putLong("scenarioId",app.scenarioId);saved.putInt("payoffStrategy",app.payoffStrategy);saved.putString("payoffExtra",app.payoffExtra);saved.putInt("scenarioWindow",app.scenarioScreen.pageWindow);saved.putString("scenarioDraft",app.newScenario.draft.toJson());}
+    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("spendingLog",app.spendingLogScreen.save());saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("moneyTab",app.moneyTab);saved.putInt("activityFilter",app.activityFilter);saved.putInt("homeChart",app.homeChart);saved.putBoolean("homeDetails",app.homeDetails);saved.putBoolean("goalsReorder",app.goalsReorder);saved.putInt("goalsSegment",app.goalsSegment);saved.putLong("scenarioId",app.scenarioId);saved.putInt("payoffStrategy",app.payoffStrategy);saved.putString("payoffExtra",app.payoffExtra);saved.putInt("scenarioWindow",app.scenarioScreen.pageWindow);saved.putString("scenarioDraft",app.newScenario.draft.toJson());}
 
     /** The state shared with the screens and FormDialog. */
     public Shell shell() { return app; }
     /** Switches the bottom bar to a top-level tab, as if the user tapped it. */
     public void selectTab(int destination) { app.binding.navigation.setSelectedItemId(destination); }
+    /** Money › History, whichever Money page was open last. */
+    public void openMoneyHistory() { openMoney(1); }
+    public void openMoney(int tab) { app.moneyTab = tab; selectTab(R.id.nav_money); app.nav.popBackStack(R.id.nav_money, false); }
     /** S3: one scenario on its own screen. */
     public void openScenario(long id) { app.scenarioId = id; open(R.id.nav_scenario); }
-    /** S5: compare plans side by side. */
-    public void openCompare() { open(R.id.nav_compare); }
     /** S6: saved versions of one plan. */
     public void openHistory(long id) { app.scenarioId = id; open(R.id.nav_history); }
-    /** S7: propose a budget from a plan. */
-    public void openProposal(long id) { app.scenarioId = id; open(R.id.nav_propose); }
-    /** After S7 creates a budget: back to the plan's page, saying where the budget is. */
-    public void budgetCreated(String plan) { app.nav.popBackStack(); app.common.toast("Budget created from " + plan + ". Find it under Plan › Budgets."); }
     /** 4.5: the debt payoff plan, month by month. */
     public void openPayoff() { open(R.id.nav_payoff); }
     /** Phase 5: the statement import page. */
@@ -154,15 +151,8 @@ public class MainActivity extends AppCompatActivity {
     }
     @Override protected void onDestroy() { main.removeCallbacks(renderNow); super.onDestroy(); }
 
-    /**
-     * Plan tools (from Settings): Budgets | What-if, optional planning aids. app.screen becomes 1 or 7 so the + button
-     * acts on the half that is showing. The planner draws into its own column, because it clears it on every redraw.
-     */
-    private void planTools(LinearLayout content) {
-        if (app.planSegment > 1) app.planSegment = 0;   // the old Daily half is now the Routine tab
-        app.screen = app.planSegment == 0 ? 1 : 7;
-        app.homeWidgets.segmented(content, new String[]{"Budgets", "What-if"}, app.planSegment, i -> { app.planSegment = i; render(); app.syncAddButton(); });   // Budgets has no +, What-if does
-        if (app.planSegment == 0) { app.budgetsScreen.budgets(); return; }
+    /** Settings › Plans. The planner draws into its own column, because it clears it on every redraw. */
+    private void plans(LinearLayout content) {
         LinearLayout planner = new LinearLayout(this); planner.setOrientation(LinearLayout.VERTICAL);
         content.addView(planner);
         app.scenarioScreen.setRoot(planner); app.scenarioScreen.render();
@@ -179,16 +169,13 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 0) { app.overviewScreen.load(); return; }   // computed off the main thread; keeps the old numbers until then
         if (app.screen == 11) { app.newScenario.show(content); return; }
         if (app.screen == 19) { app.allocateScreen.show(content); return; }   // likewise: amounts being typed survive data changes   // a form: never cleared by data changes while typing
-        if (app.screen == 14) { app.scenarioScreen.proposePage(content, app.scenarioId); return; }   // likewise; only its preview redraws
         content.removeAllViews();
-        try{switch (app.screen) { case 1: planTools(content); break; case 2: app.activityScreen.transactions(); break; case 3: app.goalsScreen.goals(); break; case 18: app.moneyScreen.money(); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: planTools(content); break; case 9: app.dayChecklist.routine(); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break; case 8: app.walletsScreen.wallets(); break; case 20: app.categoriesScreen.categories(); break; case 21: app.spendingLogScreen.log(); break; default: app.overviewScreen.load(); }
+        try{switch (app.screen) { case 2: app.activityScreen.historyTitle("Activity"); app.activityScreen.history(); break; case 3: app.goalsScreen.goals(); break; case 18: app.moneyScreen.money(); break;
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: plans(content); break; case 9: app.dayChecklist.routine(); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break;  case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break;  case 20: app.categoriesScreen.categories(); break; case 21: app.spendingLogScreen.log(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */
     public FinanceViewModel.State financeData(){return app.data;}
-    /** Saves text through Android's document picker (used by the Scenario Planner's comparison export). */
-    public void exportCsv(String fileName,String contents){app.model.pendingText=contents;app.model.pendingReport=null;Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("text/csv");intent.putExtra(Intent.EXTRA_TITLE,fileName);startActivityForResult(intent,701);}
     /** Reads a chosen statement off the main thread (at most 5 MB, UTF-8), then hands it to the import page. */
     private void readStatement(android.net.Uri uri){
         String name="statement.csv";

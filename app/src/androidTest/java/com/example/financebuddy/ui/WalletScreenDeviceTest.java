@@ -57,20 +57,49 @@ public class WalletScreenDeviceTest {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
             onView(Nav.tab(R.id.nav_money)).perform(click());
-            onView(withContentDescription("Wallets & transfers: Wallets")).perform(scrollTo(), click());
+            total(520_000);
             shown(ugx(500_000));
             shown(ugx(20_000));
-            shown("Free to use · UGX");
-            shown(ugx(520_000));
 
-            onView(withText("Move money")).perform(scrollTo(), click());   // defaults: from MTN MoMo to Pocket
+            onView(withContentDescription("Move money between wallets")).perform(scrollTo(), click());   // defaults: from MTN MoMo to Pocket
             onView(withHint("Amount")).perform(replaceText("100000"));
             onView(withHint("Fee (empty or 0 if none)")).perform(replaceText("2500"));
             onView(withText("Save")).perform(click());
             eventually(() -> onView(withText("MTN MoMo → Pocket")).perform(scrollTo()));   // saved on the app's background executor
             shown(ugx(397_500));                                     // 500,000 − 100,000 − 2,500 fee
             shown(ugx(120_000));                                     // 20,000 + 100,000
-            shown(ugx(517_500));                                     // free to use: only the fee left the household
+            total(517_500);                                          // only the fee left the household
+        }
+    }
+
+    /** The green card reads its amounts out, so its total is not confused with a wallet's. */
+    private static void total(long amount) {
+        eventually(() -> onView(withContentDescription(org.hamcrest.Matchers.startsWith("All your money " + ugx(amount) + ","))).check(matches(isAssignableFrom(android.view.View.class))));
+    }
+
+    /** Everything about wallets is on Money: other currencies, archived ones on request, the newest transfers first and the rest on request. */
+    @Test public void moneyShowsEveryWalletAndTransfer() throws InterruptedException {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        Account usd = new Account(); usd.name = "Dollar account"; usd.type = Account.BANK; usd.currency = "USD"; usd.openingDate = "2026-12-01";
+        repository.saveAccount(usd);
+        Account old = new Account(); old.name = "Old bank"; old.type = Account.BANK; old.currency = "UGX"; old.openingDate = "2026-12-01"; old.openingBalanceMinor = 5_000;
+        long closed = repository.saveAccount(old);
+        repository.recordTransfer(closed, cash, 5_000, 0, "2026-12-01", "", "t0");
+        repository.archiveOrDeleteAccount(closed);
+        for (int n = 1; n <= 5; n++) repository.recordTransfer(momo, cash, 1_000 * n, 0, "2026-12-0" + (n + 1), "", "t" + n);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            NavigationSmokeTest.windowFocused(scenario);
+            onView(Nav.tab(R.id.nav_money)).perform(click());
+            eventually(() -> onView(withText("Dollar account")).perform(scrollTo()).check(matches(isDisplayed())));
+            onView(withText("Old bank")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
+            onView(withText("Show archived (1)")).perform(scrollTo(), click());
+            eventually(() -> onView(withText("Old bank")).perform(scrollTo()).check(matches(isDisplayed())));
+
+            onView(withText("Old bank → Pocket")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());   // the sixth newest
+            onView(withText("Show all (6)")).perform(scrollTo(), click());
+            eventually(() -> onView(withText("Old bank → Pocket")).perform(scrollTo()).check(matches(isDisplayed())));
+            onView(withContentDescription("Fees: Transfers")).perform(scrollTo(), click());
+            eventually(() -> onView(withText("Mobile money fees")).check(matches(isDisplayed())));
         }
     }
 }

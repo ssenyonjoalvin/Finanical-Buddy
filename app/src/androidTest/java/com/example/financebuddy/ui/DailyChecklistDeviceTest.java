@@ -88,19 +88,17 @@ public class DailyChecklistDeviceTest {
         }
     }
 
-    @Test public void homeShowsThePlanMadeForTodayAndATickComesOffTheBudget() throws Exception {
+    @Test public void homeShowsThePlanMadeForTodayAndATickComesOffThePlan() throws Exception {
         LocalDate today = LocalDate.now();
         plan("My kind of day", bit(today), "To work", "Transport", "4000", "Back home", "Transport", "4000");
         plan("Other days", 127 & ~bit(today), "Party", "Fun", "9000");
-        Budget b = new Budget(); b.name = "This month"; b.currency = "UGX"; b.incomeMinor = 100000; b.startDate = today.minusDays(3).toString(); b.endDate = today.plusDays(3).toString(); b.id = finance.saveBudget(b);
-        BudgetCategory c = new BudgetCategory(); c.budgetId = b.id; c.name = "Transport"; c.limitMinor = 20000; finance.saveCategory(c);
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
             shown(withText("Today · My kind of day"));
             onView(tick("Party")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
             shown(withText("0 spent of UGX 8,000"));
             onView(tick("To work")).perform(scrollTo(), click());
             shown(withText("4,000 spent of UGX 8,000")); posted(1);
-            shown(allOf(withContentDescription("To work, Transport · 16,000 left, UGX 4,000")));
+            shown(withText("4,000 left in the plan"));
             onView(tick("Back home")).perform(scrollTo(), click());                      // the same amount again
             shown(withText("8,000 spent of UGX 8,000")); posted(2);
             onView(tick("To work")).check(matches(isChecked())).perform(scrollTo(), click());   // untick
@@ -115,7 +113,7 @@ public class DailyChecklistDeviceTest {
             onView(withContentDescription("Lunch, Food, UGX 4,000")).perform(scrollTo(), click());
             onView(allOf(isAssignableFrom(android.widget.EditText.class), withText("4000"))).perform(replaceText("5500"));
             onView(withText("Save")).perform(click());
-            shown(withText("5,500 spent of UGX 4,000")); posted(1);
+            shown(withText("5,500 spent of UGX 4,000")); shown(withText("1,500 over the plan")); posted(1);
             onView(withContentDescription(startsWith("Lunch, Food · planned"))).perform(scrollTo(), click());
             onView(withText("Skip this day")).perform(click());
             shown(withText("Skipped")); posted(0);

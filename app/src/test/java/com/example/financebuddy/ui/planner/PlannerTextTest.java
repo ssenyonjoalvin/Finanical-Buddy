@@ -73,4 +73,9 @@ public class PlannerTextTest {
         assertEquals("Cut Lunch by 2,000 · 23 times → save 46,000", PlannerText.savingsIdea("Lunch", "2,000", 23, "46,000"));
         assertEquals("Cut Rent by 50,000 → save 50,000", PlannerText.savingsIdea("Rent", "50,000", 1, "50,000"));
     }
+    @Test public void deltasAreSpelledOut() {
+        assertEquals("+84,000 higher ▲", PlannerText.deltaWords(84_000, "84,000"));
+        assertEquals("−66,000 lower ▼", PlannerText.deltaWords(-66_000, "66,000"));
+        assertEquals("same", PlannerText.deltaWords(0, "0"));
+    }
 }

@@ -101,7 +101,7 @@ public final class WhatIf {
         }
         String get(String key) {
             String v = values.get(key);
-            if (v == null) throw new IllegalArgumentException("What-if change " + type + " is missing " + key);
+            if (v == null) throw new IllegalArgumentException("Trial plan change " + type + " is missing " + key);
             return v;
         }
         long amount(String key) { return Long.parseLong(get(key)); }

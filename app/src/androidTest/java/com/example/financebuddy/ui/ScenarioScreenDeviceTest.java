@@ -66,9 +66,9 @@ public class ScenarioScreenDeviceTest {
     @Test public void detailShowsSpecWorkedExampleForJanuary2027() {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            Nav.whatIf();   // Settings › Plan tools › What-if
+            Nav.plans();   // Settings › Plans
             onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());   // S1 card
-            onView(withText("Project from another date")).perform(scrollTo(), click());
+            menu("Project from another date");
             onView(allOf(isAssignableFrom(EditText.class), withText(com.example.financebuddy.ui.common.Dates.field(LocalDate.now())))).perform(replaceText("2027-01-15"));
             onView(withText("Review / save")).perform(click());
 
@@ -77,7 +77,7 @@ public class ScenarioScreenDeviceTest {
             shown(ugx(294_000));                                    // one planned figure, no best or worst guesses
             onView(withText(ugx(588_000))).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
             shown("Projected as of 2027-01-15, not today.");
-            onView(withText("All windows, categories & planned vs actual")).perform(scrollTo(), click());
+            menu("Full breakdown");
             shown("Projections · as of 2027-01-15");
             String january = "This month\n2027-01-01 – 2027-01-31", year = "This year\n2027-01-01 – 2027-12-31";
             inRow(january, "21");
@@ -91,8 +91,32 @@ public class ScenarioScreenDeviceTest {
         }
     }
 
+    /** The plan page's ⋯, then one of its lines. */
+    private static void menu(String line) {
+        onView(withContentDescription("Plan options")).perform(scrollTo(), click());
+        shown(line);
+        onView(withText(line)).perform(click());
+    }
+
+    /** Only Planned vs actual stays on the page; income is gone; the rest is behind ⋯. */
+    @Test public void thePageKeepsOnlyPlannedVsActual() {
+        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openPage();
+            onView(withText("Planned vs actual")).perform(scrollTo()).check(matches(isDisplayed()));
+            for (String gone : new String[]{"Make a budget from it", "More", "Income", "+ Add income", "What I really spend", "Try changes", "Can I afford it?", "Older versions"})
+                onView(withText(gone)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
+            onView(withText("Planned vs actual")).perform(scrollTo(), click());
+            shown("Every recorded expense");
+            onView(withText("What I really spend")).perform(scrollTo()).check(matches(isDisplayed()));
+            androidx.test.espresso.Espresso.pressBack();
+            onView(withContentDescription("Plan options")).perform(scrollTo(), click());
+            for (String line : new String[]{"Edit plan & days", "Can I afford it?", "Full breakdown", "Project from another date", "Older versions", "Archive plan"}) shown(line);
+        }
+    }
+
     private void openPage() {
-        Nav.whatIf();
+        Nav.plans();
         onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());
         shown("Expense items (6)");
     }
@@ -168,22 +192,27 @@ public class ScenarioScreenDeviceTest {
     @Test public void newScenarioScreenSavesRowsAndSurvivesRotation() throws Exception {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Nav.whatIf();
+            Nav.plans();
             onView(withText("+ New")).perform(click());
-            onView(withHint("Name, e.g. Work day")).perform(replaceText("Weekend"));
+            onView(withHint("Plan name")).perform(replaceText("Weekend"));
             Nav.pick(withContentDescription("Category"), "Transport");
             onView(withHint("Name (optional)")).perform(scrollTo(), replaceText("Boda"));
             onView(withHint("Amount")).perform(scrollTo(), replaceText("7000"));
-            onView(withText(org.hamcrest.Matchers.startsWith("A planned day UGX"))).check(matches(isAssignableFrom(TextView.class)));
+            onView(withContentDescription(org.hamcrest.Matchers.startsWith("Planned total in UGX, Each day 7,000"))).perform(scrollTo()).check(matches(isDisplayed()));
+            for (String gone : new String[]{"Start from", "Copy a plan", "My last 30 days", "Save plan"}) onView(withText(gone)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
+            onView(withText("Save")).check(matches(isCompletelyDisplayed()));   // still in reach at the bottom of the form
+            onView(withContentDescription("Saturday")).perform(scrollTo(), click());
             scenario.recreate();                                   // rotation: the draft comes back from the bundle
-            onView(withHint("Amount")).perform(scrollTo()).check(matches(withText("7000")));
+            onView(withHint("Amount")).perform(scrollTo()).check(matches(withText("7,000")));
             onView(withContentDescription("Category")).check(matches(withSpinnerText("Transport")));
-            onView(withHint("Name, e.g. Work day")).perform(scrollTo()).check(matches(withText("Weekend")));
-            onView(withText("Save")).perform(scrollTo(), click());
+            onView(withHint("Plan name")).perform(scrollTo()).check(matches(withText("Weekend")));
+            onView(withContentDescription("Saturday")).check(matches(isSelected()));
+            onView(withText("Save")).perform(click());
             shown("Expense items (1)");                             // S3 page of the new plan
             ScenarioPlan saved = null;
             for (ScenarioPlan plan : scenarios.dao.plans()) if (plan.name.equals("Weekend")) saved = plan;
             org.junit.Assert.assertNotNull(saved);
+            org.junit.Assert.assertEquals(63, saved.weekdays);      // Monday to Friday, and Saturday
             ScenarioItem item = scenarios.dao.activeItems(saved.id).get(0);
             org.junit.Assert.assertEquals("Transport", item.category);
             org.junit.Assert.assertEquals(7000, item.bestMinor);   // the one amount fills all three cases
@@ -193,37 +222,25 @@ public class ScenarioScreenDeviceTest {
         }
     }
 
-    @Test public void whatIfSheetShowsLiveImpactAndAppliesToTheBase() throws Exception {
+    /** With two plans the list still has no comparison, and opens each plan. */
+    @Test public void thePlansListHasNoComparison() {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
+        ScenarioPlan second = new ScenarioPlan(); second.name = "Weekend"; second.currency = "UGX"; second.startDate = "2027-01-01"; second.weekdays = 96;
+        scenarios.savePlan(second);
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            openPage();
-            onView(withText("What if…?")).perform(scrollTo(), click());
-            Thread.sleep(600);                                       // the sheet slides up (animations stay on)
-            onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Lunch amount"))).perform(replaceText("2000"));
-            onView(withText("12 months")).perform(scrollTo(), click());   // the plan starts in 2027: this month has no spending
-            // Lunch 4,000 → 2,000 on every planned day: spending goes down, shown with an arrow and words
-            for (int n = 0; n < 50; n++) {
-                try { onView(withText(org.hamcrest.Matchers.containsString("▼ lower (better)"))).check(matches(isDisplayed())); break; }
-                catch (Throwable notYet) { if (n == 49) throw notYet; Thread.sleep(100); }
-            }
-            onView(withText(startsWithText("Apply to Normal working day"))).perform(scrollTo(), click());
-            onView(withText("Confirm")).perform(click());
-            for (int n = 0; n < 50; n++) {
-                ScenarioItem lunch = null;
-                for (ScenarioItem i : scenarios.dao.activeItems(planId)) if (i.name.equals("Lunch")) lunch = i;
-                if (lunch.realisticMinor == 2000) return;
-                Thread.sleep(100);
-            }
-            org.junit.Assert.fail("Lunch was not changed to 2,000");
+            Nav.plans();
+            shown("Weekend (UGX)");
+            onView(withText("Compare plans side by side")).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
+            onView(withText("Weekend (UGX)")).perform(scrollTo(), click());
+            shown("Expense items (0)");
         }
     }
-    private static org.hamcrest.Matcher<String> startsWithText(String prefix) { return org.hamcrest.Matchers.startsWith(prefix); }
 
     @Test public void historyScreenRestoresAnOldVersionAsANewPlan() throws Exception {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
             openPage();
-            onView(withText("Estimate history")).perform(scrollTo(), click());
+            menu("Older versions");
             onView(withText("Version 7 · current")).check(matches(isDisplayed()));   // plan + 6 items = 7 versions
             onView(withText("Version 1")).perform(scrollTo());
             onView(allOf(withText("Restore as new plan"), hasSibling(withText("View")), withParent(withParent(hasDescendant(withText("Version 6"))))))   // the button's own card
@@ -233,30 +250,6 @@ public class ScenarioScreenDeviceTest {
             int plans = 0; for (ScenarioPlan p : scenarios.dao.plans()) plans++;
             org.junit.Assert.assertEquals(2, plans);
             org.junit.Assert.assertEquals(6, scenarios.dao.activeItems(planId).size());   // the original keeps all six
-        }
-    }
-
-    @Test public void proposeBudgetPreviewsThenCreatesOnlyABudget() throws Exception {
-        assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
-        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
-            openPage();
-            onView(withText("Propose a budget from this plan")).perform(scrollTo(), click());
-            // January 2027 (the plan's first month): 21 working days
-            shown("21 planned days");
-            onView(allOf(withText("189,000"), hasSibling(withText("Transport")))).check(matches(isDisplayed()));
-            onView(withText("Short by")).check(matches(isAssignableFrom(TextView.class)));      // no income entered yet
-            onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Planned income"))).perform(scrollTo(), replaceText("300000"));
-            onView(allOf(withText("6,000"), hasSibling(withText("Unallocated")))).check(matches(isAssignableFrom(TextView.class)));
-            onView(withText("Create budget")).perform(scrollTo(), click());
-            for (int n = 0; n < 50; n++) {
-                if (!FinanceRepository.getInstance(context).dao.getBudgets().isEmpty()) break;
-                Thread.sleep(100);
-            }
-            java.util.List<com.example.financebuddy.data.entity.Budget> budgets = FinanceRepository.getInstance(context).dao.getBudgets();
-            org.junit.Assert.assertEquals(1, budgets.size());
-            org.junit.Assert.assertEquals(300000, budgets.get(0).incomeMinor);
-            org.junit.Assert.assertTrue(FinanceRepository.getInstance(context).dao.getTransactions().isEmpty());
-            shown("Expense items (6)");                                   // back on the plan's page
         }
     }
 }

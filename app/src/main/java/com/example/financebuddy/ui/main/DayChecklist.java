@@ -20,7 +20,7 @@ import java.util.*;
 /**
  * The day's spending as a list to tick, on Home (today) and in the Routine tab (any day). The plan is chosen by the days set
  * on it ({@link DayPlan}); nothing is created or recorded until a line is ticked. Ticking records a normal expense, so
- * wallets, budgets and reports need no totals of their own.
+ * wallets and reports need no totals of their own.
  */
 public final class DayChecklist extends AppScreen {
     public DayChecklist(Shell app) { super(app); }
@@ -104,18 +104,17 @@ public final class DayChecklist extends AppScreen {
         for (ScenarioPlan p : plans) if (Objects.equals(chosen.get(day), p.id)) plan = p;
         app.homeWidgets.sectionHeader(app.content, prefix == null ? plan.name : prefix + " · " + plan.name, plans.size() > 1 ? "Change plan" : null, () -> choosePlan(plans, day));
         LinearLayout box = card();
-        long planned = 0, paid = 0; boolean budgeted = false;
+        long planned = 0, paid = 0;
         for (Row r : rows(plan, day)) {
             if (!r.skipped()) planned = add(planned, r.planned);
             paid = add(paid, r.paid);
-            budgeted |= line(box, plan, day, r);
+            line(box, plan, day, r);
         }
         TextView total = text(box, Money.bare(paid, plan.currency) + " spent of " + money(planned, plan.currency), 14, true, 0);
-        total.setPadding(0, dp(12), 0, dp(4)); total.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        if (budgeted || !ExpenseChecks.budgetsFor(app.data, plan.currency, day.toString()).isEmpty()) return;
-        long id = plan.id;
-        TextView make = text(box, "Make a budget from this plan ›", 14, true, app.homeWidgets.color(R.color.fb_on_tint));
-        make.setMinHeight(dp(48)); make.setGravity(Gravity.CENTER_VERTICAL); make.setOnClickListener(v -> activity.openProposal(id));
+        total.setPadding(0, dp(12), 0, dp(2)); total.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        if (paid == 0 || paid == planned) return;
+        boolean over = paid > planned;
+        text(box, Money.bare(Math.abs(subtract(planned, paid)), plan.currency) + (over ? " over the plan" : " left in the plan"), 13, false, over ? app.ORANGE : muted());
     }
     private void choosePlan(List<ScenarioPlan> plans, LocalDate day) {
         String[] names = new String[plans.size()]; Runnable[] picks = new Runnable[plans.size()];
@@ -142,10 +141,9 @@ public final class DayChecklist extends AppScreen {
         return result;
     }
 
-    /** ☐ name over "category · left in the budget", amount. Returns whether the line counts in a budget. */
-    private boolean line(LinearLayout box, ScenarioPlan plan, LocalDate day, Row r) {
-        String left = left(plan, day, r);
-        String under = (r.name.equalsIgnoreCase(r.category) ? "" : r.category) + (left == null ? "" : (r.name.equalsIgnoreCase(r.category) ? "" : " · ") + left);
+    /** ☐ name over its category, amount. */
+    private void line(LinearLayout box, ScenarioPlan plan, LocalDate day, Row r) {
+        String under = r.name.equalsIgnoreCase(r.category) ? "" : r.category;
         if (r.skipped()) under = "Skipped";
         else if (r.ticked() && r.paid != r.planned && r.planned > 0) under += (under.isEmpty() ? "" : " · ") + "planned " + Money.bare(r.planned, plan.currency);
         String amount = r.status.equals("FREE_OR_AVOIDED") ? "Free" : money(r.ticked() ? r.paid : r.planned, plan.currency);
@@ -166,7 +164,6 @@ public final class DayChecklist extends AppScreen {
         one(open, amount, 16, true, r.ticked() ? app.GREEN : r.skipped() ? muted() : 0);
         open.setContentDescription(r.name + (under.isEmpty() ? "" : ", " + under) + ", " + amount);
         open.setOnClickListener(v -> edit(plan, day, r)); A11y.onTap(open, "change the amount or skip it");
-        return left != null;
     }
     private void one(LinearLayout into, String value, int size, boolean bold, int color) {
         TextView t = new TextView(activity); t.setText(value); t.setTextSize(size); t.setSingleLine(); t.setEllipsize(TextUtils.TruncateAt.END);
@@ -180,57 +177,21 @@ public final class DayChecklist extends AppScreen {
         into.addView(b, new LinearLayout.LayoutParams(dp(48), dp(48))); return b;
     }
 
-    // ---- Which budget ---------------------------------------------------------------------------------------
-
-    /** The budget limit this line counts against, or will when ticked: the plan's own budget first, then any that fits. */
-    private Categories.Match match(ScenarioPlan plan, LocalDate day, Row r) {
-        Long category = null;
-        for (Category c : app.data.globalCategories) if (c.nameKey.equals(Categories.key(r.category))) category = c.id;
-        return Categories.match(app.data.budgets, app.data.categories, category, plan.currency, day.toString());
-    }
-    private String left(ScenarioPlan plan, LocalDate day, Row r) {
-        Long lineId = null;
-        if (r.recorded()) {
-            for (LedgerTransaction t : app.data.transactions) if (t.id == r.record.transactionId) lineId = t.categoryId;
-        } else {
-            long[] own = BudgetLinks.pick(app.data.budgets, app.data.categories, plan.id, plan.currency, day.toString(), r.category);
-            if (own != null) lineId = own[1] == 0 ? null : own[1];
-            else { Categories.Match m = match(plan, day, r); if (m.line != null) lineId = m.line.id; }
-        }
-        if (lineId == null) return null;
-        for (BudgetCategory c : app.data.categories) if (c.id == lineId)
-            for (Budget b : app.data.budgets) if (b.id == c.budgetId) {
-                Budget period = ExpenseChecks.forDay(app.data, b, day.toString());
-                long rest = subtract(ExpenseChecks.periodLimit(app.data, c, period), ExpenseChecks.categorySpent(app.data, c, period));
-                return rest < 0 ? Money.bare(-rest, plan.currency) + " over budget" : Money.bare(rest, plan.currency) + " left";
-            }
-        return null;
-    }
-
     // ---- Ticking --------------------------------------------------------------------------------------------
 
     private void untick(Row r, boolean skipped) { app.scenarioModel.write(() -> app.scenarioModel.dailyRepository.untick(r.line, skipped), () -> { }); }
 
-    /** Asks only what cannot be known: is a same-amount expense that day this one, and which of several budgets. */
+    /** Asks only what cannot be known: is a same-amount expense that day this one. */
     private void tick(ScenarioPlan plan, LocalDate day, Row r, long paid, Long wallet) {
         if (day.isAfter(LocalDate.now())) { toast("You can tick this on " + when(day) + "."); return; }
-        DailyScenarioRepository.Choice choice = new DailyScenarioRepository.Choice(); choice.accountId = wallet;
+        DailyScenarioRepository.Choice choice = new DailyScenarioRepository.Choice(); choice.accountId = wallet; choice.budgetId = DailyScenarioRepository.Choice.NO_BUDGET;
         if (wallet == null) { Account usual = ExpenseChecks.defaultWallet(app.data, plan.currency); if (usual != null) choice.accountId = usual.id; }   // as the quick expense does
         LedgerTransaction same = r.recorded() || paid == 0 ? null : sameAmount(plan, day, paid);
-        if (same == null) { budget(plan, day, r, paid, choice); return; }
+        if (same == null) { save(r, paid, choice); return; }
         new MaterialAlertDialogBuilder(activity).setTitle("Already recorded?")
                 .setMessage("“" + same.description + "” for " + money(paid, plan.currency) + " is already in your expenses for this day. Is it the same money as " + r.name + "?")
                 .setPositiveButton("Yes, the same", (d, w) -> { choice.existingTransactionId = same.id; save(r, paid, choice); })
-                .setNegativeButton("No, separate", (d, w) -> { choice.separate = true; budget(plan, day, r, paid, choice); }).show();
-    }
-    private void budget(ScenarioPlan plan, LocalDate day, Row r, long paid, DailyScenarioRepository.Choice choice) {
-        boolean own = BudgetLinks.pick(app.data.budgets, app.data.categories, plan.id, plan.currency, day.toString(), r.category) != null;
-        Categories.Match m = own || paid == 0 || r.recorded() ? null : match(plan, day, r);
-        if (m == null || !m.mustAsk()) { save(r, paid, choice); return; }
-        List<String> names = new ArrayList<>(); List<Runnable> picks = new ArrayList<>();
-        for (Budget b : m.choices) { names.add(b.name); picks.add(() -> { choice.budgetId = b.id; save(r, paid, choice); }); }
-        names.add("No budget"); picks.add(() -> { choice.budgetId = DailyScenarioRepository.Choice.NO_BUDGET; save(r, paid, choice); });
-        app.kit.sheet("Count " + r.name + " in", names.toArray(new String[0]), picks.toArray(new Runnable[0]));
+                .setNegativeButton("No, separate", (d, w) -> { choice.separate = true; save(r, paid, choice); }).show();
     }
     private void save(Row r, long paid, DailyScenarioRepository.Choice choice) {
         app.scenarioModel.write(() -> app.scenarioModel.dailyRepository.tick(r.line, paid, choice), () -> { });

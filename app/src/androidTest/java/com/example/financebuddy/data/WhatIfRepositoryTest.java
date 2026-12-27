@@ -84,6 +84,6 @@ public class WhatIfRepositoryTest {
         assertTrue(plans.dao.item(taxi.id).removed);                        // removed, not deleted: history keeps it
         assertEquals(900_000, plans.dao.incomes(plan.id).get(0).typicalMinor);
         try { plans.applyToBase(plan.id, Collections.singletonList(WhatIf.Delta.oneOff("TV", LocalDate.parse("2027-01-10"), 1, 0)), plans.dao.latestRevision(plan.id)); fail(); }
-        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("variant")); }
+        catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("not plan items")); }
     }
 }

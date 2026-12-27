@@ -42,46 +42,19 @@ import com.example.financebuddy.MainActivity;
 import com.example.financebuddy.ui.common.MaterialForm;
 import com.example.financebuddy.ui.common.Ui;
 
-/** The Wallets screen (from More): wallets, transfers and mobile-money fee bands. */
+/** What Money shows and opens for wallets: the wallet and transfer forms, transfer rows and mobile-money fee bands. */
 public final class WalletsScreen extends AppScreen {
     public WalletsScreen(Shell app) { super(app); }
 
-    /** UI refresh: per currency a hero of what's available, wallet rows, then transfers as rows. */
-    public void wallets(){
-        app.goalsScreen.titleRow("Wallets","+ Wallet","Add a wallet",()->walletForm(null));
-        LinearLayout actions=new LinearLayout(activity);app.content.addView(actions);
-        com.google.android.material.button.MaterialButton move=app.ui.outlinedButton(actions,"Move money",this::transferForm);move.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        com.google.android.material.button.MaterialButton fees=app.ui.outlinedButton(actions,"Fees · "+app.data.feeBands.size(),this::feeBands);
-        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(0,-2,1);fp.setMargins(dp(8),0,0,0);fees.setLayoutParams(fp);fees.setContentDescription("Mobile money fees, "+app.data.feeBands.size()+" bands");
-        Map<Long,Long> balances=com.example.financebuddy.data.WalletMath.balances(app.data.accounts,app.data.income,app.data.transactions,app.data.payments,app.data.transfers);
-        Map<Long,Long> reserved=com.example.financebuddy.data.WalletMath.reserved(app.data.reservations);
-        if(app.data.accounts.isEmpty())text(app.content,"Wallets appear when you record money (Cash, Mobile Money or Bank). Add one to set an opening balance.",14,false,muted());
-        List<String> currencies=new ArrayList<>();for(Account a:app.data.accounts)if(!currencies.contains(a.currency))currencies.add(a.currency);
-        int order=0;
-        for(String cur:currencies){
-            long total=0;for(Account x:app.data.accounts)if(x.currency.equals(cur)&&x.liquid&&"ACTIVE".equals(x.status))total=add(total,com.example.financebuddy.data.WalletMath.free(balances.get(x.id),reserved.getOrDefault(x.id,0L)));
-            LinearLayout hero=app.homeWidgets.gradientCard(app.content);
-            text(hero,"Free to use · "+cur,13,false,app.homeWidgets.onCardMuted());
-            TextView big=text(hero,"",28,true,app.homeWidgets.onCard());final String c=cur;app.kit.countUp(big,total,v->money(v,c));
-            LinearLayout list=card();
-            for(Account a:app.data.accounts){if(!a.currency.equals(cur))continue;
-                boolean archived="ARCHIVED".equals(a.status);long balance=balances.get(a.id);
-                String sub=walletType(a.type)+(a.provider.isEmpty()?"":" · "+a.provider)+(a.liquid?"":" · not counted")+(archived?" · archived":"")+(reserved.getOrDefault(a.id,0L)>0?" · "+money(reserved.get(a.id),a.currency)+" reserved":"")+(balance<0?" · below zero, check entries":"");
-                LinearLayout r=app.kit.row(list,new com.example.financebuddy.ui.common.Kit.Icon(Account.BANK.equals(a.type)?com.example.financebuddy.R.drawable.ic_k_bills:Account.CASH.equals(a.type)?com.example.financebuddy.R.drawable.ic_k_wallet:com.example.financebuddy.R.drawable.ic_k_phone,GREEN),
-                        a.name,sub,money(balance,a.currency),archived?muted():balance<0?RED:0,()->walletMenu(a));
-                com.example.financebuddy.ui.common.A11y.onTap(r,"open wallet options");app.kit.rise(r,order++);
-            }
-        }
-        section("Transfers");
-        LinearLayout box=card();
-        if(app.data.transfers.isEmpty())text(box,"Moving money between wallets is neither income nor spending. Only its fee is an expense.",14,false,muted());
-        int shown=0;
-        for(Transfer t:app.data.transfers){if(shown++==20)break;boolean isVoid="VOID".equals(t.status);
-            String sub=com.example.financebuddy.ui.common.Dates.day(t.date)+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):"")+(t.notes.isEmpty()?"":" · "+t.notes)+(isVoid?" · void: "+t.voidReason:"");
-            LinearLayout r=app.kit.row(box,new com.example.financebuddy.ui.common.Kit.Icon(com.example.financebuddy.R.drawable.ic_k_transfer,GREEN),walletName(t.fromAccountId)+" → "+walletName(t.toAccountId),sub,money(t.amountMinor,t.currency),isVoid?muted():0,
-                    isVoid?null:()->app.activityScreen.voidForm(t.clientReference.startsWith("saving:")?"transfer, its fee and the saving":"transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));
-            if(!isVoid)com.example.financebuddy.ui.common.A11y.onTap(r,"void this transfer");
-        }
+    /** One transfer; tapping it offers to void it. */
+    void transferRow(LinearLayout box,Transfer t){
+        boolean isVoid="VOID".equals(t.status);
+        String sub=com.example.financebuddy.ui.common.Dates.day(t.date)+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):"")+(t.notes.isEmpty()?"":" · "+t.notes)+(isVoid?" · void: "+t.voidReason:"");
+        LinearLayout r=app.kit.row(box,new com.example.financebuddy.ui.common.Kit.Icon(com.example.financebuddy.R.drawable.ic_k_transfer,GREEN),walletName(t.fromAccountId)+" → "+walletName(t.toAccountId),sub,money(t.amountMinor,t.currency),isVoid?muted():0,
+                isVoid?null:()->app.activityScreen.voidForm(t.clientReference.startsWith("saving:")?"transfer, its fee and the saving":"transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));
+        LinearLayout words=(LinearLayout)r.getChildAt(1);   // two wallet names and a goal rarely fit on one line
+        for(int i=0;i<words.getChildCount();i++){TextView line=(TextView)words.getChildAt(i);line.setSingleLine(false);line.setMaxLines(3);}
+        if(!isVoid)com.example.financebuddy.ui.common.A11y.onTap(r,"void this transfer");
     }
     void walletMenu(Account a){boolean archived="ARCHIVED".equals(a.status);new MaterialAlertDialogBuilder(activity).setTitle(a.name).setItems(new String[]{"Edit wallet",archived?"Restore wallet":"Archive or delete wallet"},(d,w)->{if(w==0)walletForm(a);else if(archived)write(()->app.model.repository.restoreAccount(a.id));else confirm("Archive "+a.name+"?","A wallet with records is archived: its history stays and it takes no new entries. A wallet that was never used is deleted.",()->write(()->app.model.repository.archiveOrDeleteAccount(a.id)));}).show();}
     void walletForm(Account old){Form f=new Form();

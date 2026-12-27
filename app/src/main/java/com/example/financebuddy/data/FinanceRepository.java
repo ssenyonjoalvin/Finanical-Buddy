@@ -99,6 +99,77 @@ public final class FinanceRepository {
             throw new IllegalArgumentException("Unknown goal status");
     }
 
+    // ---- Wish list: ideas only. No balance changes until buyWish records a real expense. ----
+    /** Adds an item at the end of the user's order, or changes what the user typed for one. Status and links are never taken from the form. */
+    public long saveWish(WishlistItem edited) {
+        if (edited.name == null || edited.name.trim().isEmpty()) throw new IllegalArgumentException("Enter a name");
+        if (edited.estimatedMinor < 0) throw new IllegalArgumentException("The cost must not be negative");
+        validateCurrency(edited.currency);
+        return database.runInTransaction(() -> {
+            WishlistItem w = edited.id == 0 ? new WishlistItem() : requireWish(edited.id);
+            if (w.goalId != null && !w.currency.equals(edited.currency)) throw new IllegalArgumentException("It has a goal in " + w.currency + ", so the currency can't change");
+            w.name = edited.name.trim(); w.description = edited.description == null ? "" : edited.description.trim();
+            w.estimatedMinor = edited.estimatedMinor; w.currency = edited.currency; w.updatedAt = System.currentTimeMillis();
+            if (w.id != 0) { dao.updateWishlistItem(w); return w.id; }
+            int last = -1; for (WishlistItem x : dao.getWishlist()) last = Math.max(last, x.position);
+            w.position = last + 1; w.addedDate = LocalDate.now().toString();
+            return dao.insertWishlistItem(w);
+        });
+    }
+    /** The order of the items still wanted, most wanted first. */
+    public void reorderWishes(List<Long> ids) {
+        database.runInTransaction(() -> {
+            java.util.Set<Long> open = new java.util.HashSet<>();
+            for (WishlistItem w : dao.getWishlist()) if (WishlistItem.WANTED.equals(w.status) || WishlistItem.SAVING.equals(w.status)) open.add(w.id);
+            if (ids == null || ids.size() != open.size() || !open.equals(new java.util.HashSet<>(ids))) throw new IllegalArgumentException("The wish list changed; try again");
+            for (int i = 0; i < ids.size(); i++) { WishlistItem w = requireWish(ids.get(i)); w.position = i; w.updatedAt = System.currentTimeMillis(); dao.updateWishlistItem(w); }
+        });
+    }
+    /** Takes an item off the list. Its goal or expense, if any, stays. */
+    public void dropWish(long id) {
+        database.runInTransaction(() -> { WishlistItem w = requireWish(id); w.status = WishlistItem.DROPPED; w.updatedAt = System.currentTimeMillis(); dao.updateWishlistItem(w); });
+    }
+    /** "Start saving": the goal and the link to it are saved together, so there is never one without the other. */
+    public long startSavingFor(long id, SavingsGoal goal) {
+        return database.runInTransaction(() -> {
+            WishlistItem w = requireOpenWish(id);
+            if (w.goalId != null) throw new IllegalArgumentException("You are already saving for this");
+            w.goalId = createGoal(goal); w.status = WishlistItem.SAVING; w.updatedAt = System.currentTimeMillis();
+            w.currency = goal.currency; dao.updateWishlistItem(w);
+            return w.goalId;
+        });
+    }
+    /** "Bought it": the expense and the bought mark are saved together. If the expense is refused, the item stays wanted. */
+    public long buyWish(long id, LedgerTransaction expense) {
+        return database.runInTransaction(() -> {
+            WishlistItem w = requireOpenWish(id);
+            w.transactionId = saveTransaction(expense);
+            w.status = WishlistItem.PURCHASED; w.purchasedDate = expense.date; w.updatedAt = System.currentTimeMillis();
+            dao.updateWishlistItem(w);
+            return w.transactionId;
+        });
+    }
+    private WishlistItem requireWish(long id) {
+        WishlistItem w = dao.getWishlistItem(id);
+        if (w == null) throw new IllegalArgumentException("This item no longer exists");
+        return w;
+    }
+    private WishlistItem requireOpenWish(long id) {
+        WishlistItem w = requireWish(id);
+        if (WishlistItem.PURCHASED.equals(w.status)) throw new IllegalArgumentException("You already bought this");
+        if (WishlistItem.DROPPED.equals(w.status)) throw new IllegalArgumentException("This item was removed");
+        return w;
+    }
+    /** The purchase was voided, so the item wasn't bought after all: back on the list. */
+    private void unbuyWish(long expenseId) {
+        for (WishlistItem w : dao.getWishlist()) {
+            if (w.transactionId == null || w.transactionId != expenseId) continue;
+            w.transactionId = null; w.purchasedDate = ""; w.updatedAt = System.currentTimeMillis();
+            if (WishlistItem.PURCHASED.equals(w.status)) w.status = w.goalId == null ? WishlistItem.WANTED : WishlistItem.SAVING;
+            dao.updateWishlistItem(w);
+        }
+    }
+
     /** v9: the user sets a goal's status (not started, active, paused, completed); nothing changes it behind their back. */
     public void setGoalStatus(long goalId, String status) {
         requireGoalStatus(status);
@@ -404,10 +475,6 @@ public final class FinanceRepository {
                         expense.clientReference = reference;
                         expense.budgetId = schedule.budgetId;
                         expense.categoryId = schedule.categoryId; expense.globalCategoryId = schedule.globalCategoryId;
-                        if (budget == null && schedule.globalCategoryId != null) {   // no budget chosen: count it where exactly one limit fits
-                            Categories.Match m = Categories.match(dao.getBudgets(), dao.getCategories(), schedule.globalCategoryId, schedule.currency, due.toString());
-                            if (m.line != null) { expense.budgetId = m.budget.id; expense.categoryId = m.line.id; }
-                        }
                         expense.amountMinor = schedule.amountMinor;
                         expense.currency = schedule.currency;
                         expense.description = schedule.name;
@@ -512,7 +579,7 @@ public final class FinanceRepository {
                 if (linked != null) {
                     ScenarioItem item = database.scenarioDao().item(linked.itemId);
                     ScenarioPlan plan = database.scenarioDao().plan(item.scenarioId);
-                    if (!plan.currency.equals(expense.currency)) throw new IllegalArgumentException("A scenario actual must keep its original currency");
+                    if (!plan.currency.equals(expense.currency)) throw new IllegalArgumentException("An expense recorded from a plan must keep its original currency");
                 }
                 LedgerWriter.updateExpense(database, expense, "Edited");
                 id[0] = expense.id;
@@ -588,6 +655,7 @@ public final class FinanceRepository {
             markVoid(expense, why);
             dao.updateTransaction(expense);
             LedgerWriter.audit(database, LedgerWriter.EXPENSES, id, "VOID", before, expense, why);
+            unbuyWish(id);
         });
     }
 
@@ -858,7 +926,7 @@ public final class FinanceRepository {
         try {
             org.json.JSONObject payload = new org.json.JSONObject(d.payloadJson);
             if (payload.has("category") && Categories.key(payload.getString("category")).equals(oldKey)) { d.payloadJson = payload.put("category", next).toString(); changed = true; }
-        } catch (org.json.JSONException e) { throw new IllegalStateException("A what-if change could not be read", e); }
+        } catch (org.json.JSONException e) { throw new IllegalStateException("A trial plan change could not be read", e); }
         return changed;
     }
 

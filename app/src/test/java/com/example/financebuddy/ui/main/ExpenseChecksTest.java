@@ -9,12 +9,6 @@ import java.util.*;
 import org.junit.Test;
 
 public class ExpenseChecksTest {
-    private static Budget budget(long id, String name, String currency, String start, String end, String status, long income) {
-        Budget b = new Budget(); b.id = id; b.name = name; b.currency = currency; b.startDate = start; b.endDate = end; b.status = status; b.incomeMinor = income; return b;
-    }
-    private static BudgetCategory category(long id, long budget, String name, long limit) {
-        BudgetCategory c = new BudgetCategory(); c.id = id; c.budgetId = budget; c.name = name; c.limitMinor = limit; return c;
-    }
     private static LedgerTransaction spent(long id, Long budget, Long category, long minor, String date, Long wallet) {
         LedgerTransaction t = new LedgerTransaction(); t.id = id; t.budgetId = budget; t.categoryId = category; t.amountMinor = minor; t.date = date; t.accountId = wallet; return t;
     }
@@ -25,14 +19,6 @@ public class ExpenseChecksTest {
 
     private static FinanceViewModel.State data() {
         FinanceViewModel.State d = new FinanceViewModel.State();
-        d.budgets = List.of(budget(1, "December", "UGX", "2026-12-01", "2026-12-31", "ACTIVE", 500_000),
-                budget(2, "Side business", "UGX", "2026-12-01", "2026-12-31", "ACTIVE", 100_000),
-                budget(3, "November", "UGX", "2026-11-01", "2026-11-30", "ACTIVE", 500_000),
-                budget(4, "Old", "UGX", "2026-12-01", "2026-12-31", "ARCHIVED", 0),
-                budget(5, "Dollars", "USD", "2026-12-01", "2026-12-31", "ACTIVE", 0));
-        BudgetCategory archived = category(16, 1, "Gym", 0); archived.status = "ARCHIVED";
-        d.categories = List.of(category(11, 1, "Food", 100_000), category(12, 1, "Transport", 50_000), category(13, 2, "Food", 20_000),
-                category(14, 3, "Rent", 0), category(15, 4, "Ghost", 0), archived, category(17, 1, "Airtime", 10_000));
         d.transactions = List.of(spent(101, 1L, 12L, 30_000, "2026-12-10", 7L), spent(102, 1L, 11L, 60_000, "2026-12-08", 8L),
                 spent(103, 3L, 14L, 200_000, "2026-11-02", 7L));
         d.income = List.of(income(150_000, "2026-12-01"));
@@ -66,32 +52,19 @@ public class ExpenseChecksTest {
         assertNull(ExpenseChecks.defaultWallet(d, "KES"));
     }
 
-    @Test public void noWarningsWhenItFits() {
+    @Test public void warnsOnlyAboutMoreThanTheCashRecorded() {
         FinanceViewModel.State d = data();
-        // enough recorded income that cash is not the problem: 1,000,000 − 290,000 spent so far
-        d.income = List.of(income(1_000_000, "2026-11-01"));
-        assertTrue(ExpenseChecks.warnings(d, "UGX", "2026-12-16", 5_000, d.budgets.get(0), d.categories.get(1), null).isEmpty());
-    }
-
-    @Test public void warnsAboutCategoryBudgetAndCashWithTheAmountOver() {
-        FinanceViewModel.State d = data();
-        // Transport: 30,000 spent of 50,000 → 25,000 more is 5,000 over
-        List<ExpenseChecks.Warning> w = ExpenseChecks.warnings(d, "UGX", "2026-12-16", 25_000, d.budgets.get(0), d.categories.get(1), null);
-        List<String> seen = new ArrayList<>();
-        for (ExpenseChecks.Warning x : w) seen.add(x.kind + " " + x.name + " " + x.over);
-        // cash up to Dec 16: 150,000 − (30,000 + 60,000 + 200,000) = −140,000 → the whole 25,000 is over
-        assertEquals(Arrays.asList("1 Transport 5000", "2 UGX 25000"), seen);
-        // Budget: 90,000 spent + 420,000 = 510,000 > 500,000 income → 10,000 over
-        w = ExpenseChecks.warnings(d, "UGX", "2026-12-16", 420_000, d.budgets.get(0), null, null);
-        assertEquals(ExpenseChecks.Warning.BUDGET, w.get(0).kind);
-        assertEquals(10_000, w.get(0).over);
+        // cash up to Dec 16: 150,000 − (30,000 + 60,000 + 200,000) is below zero → the whole 25,000 is over
+        assertEquals(25_000, ExpenseChecks.overCash(d, "UGX", "2026-12-16", 25_000, null));
+        d.income = List.of(income(300_000, "2026-11-01"));   // 10,000 left
+        assertEquals(0, ExpenseChecks.overCash(d, "UGX", "2026-12-16", 10_000, null));
+        assertEquals(5_000, ExpenseChecks.overCash(d, "UGX", "2026-12-16", 15_000, null));
     }
 
     @Test public void editingTakesTheOldAmountOutFirst() {
         FinanceViewModel.State d = data();
-        d.income = List.of(income(1_000_000, "2026-11-01"));
-        LedgerTransaction old = d.transactions.get(0);   // Transport 30,000
-        assertTrue("50,000 replaces 30,000: exactly at the limit", ExpenseChecks.warnings(d, "UGX", "2026-12-16", 50_000, d.budgets.get(0), d.categories.get(1), old).isEmpty());
+        d.income = List.of(income(300_000, "2026-11-01"));
+        assertEquals("40,000 replaces 30,000", 0, ExpenseChecks.overCash(d, "UGX", "2026-12-16", 40_000, d.transactions.get(0)));
     }
 
     @Test public void futureDatesAreNotAllowed() {

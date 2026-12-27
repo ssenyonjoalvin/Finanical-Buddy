@@ -70,17 +70,12 @@ public abstract class AppScreen {
         pill.setOnClickListener(v->app.kit.sheet(name,options.toArray(new String[0]),actions));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,0,dp(8),0);row.addView(pill,p);
     }
-    public List<String> currencies(){Set<String> codes=new TreeSet<>();codes.add(app.currency);codes.add("UGX");codes.add("USD");codes.add("KES");codes.add("EUR");codes.add("GBP");for(Budget b:app.data.budgets)codes.add(b.currency);for(Income i:app.data.income)codes.add(i.currency);for(LedgerTransaction t:app.data.transactions)codes.add(t.currency);for(Debt d:app.data.debts)codes.add(d.currency);for(SavingsGoal g:app.data.goals)codes.add(g.currency);return new ArrayList<>(codes);}
+    public List<String> currencies(){Set<String> codes=new TreeSet<>();codes.add(app.currency);codes.add("UGX");codes.add("USD");codes.add("KES");codes.add("EUR");codes.add("GBP");for(Income i:app.data.income)codes.add(i.currency);for(LedgerTransaction t:app.data.transactions)codes.add(t.currency);for(Debt d:app.data.debts)codes.add(d.currency);for(SavingsGoal g:app.data.goals)codes.add(g.currency);return new ArrayList<>(codes);}
     public void dateRange(){Form f=new Form();EditText start=f.dateField("Start date",app.customStart.toString()),end=f.dateField("End date",app.customEnd.toString());f.show("Select dates",()->{LocalDate a=date(start),b=date(end);if(b.isBefore(a))throw new IllegalArgumentException("End date must follow start date");app.customStart=a;app.customEnd=b;activity.render();});}
     public LocalDate rangeStart(){LocalDate now=LocalDate.now();switch(app.period){case "This week":return now.minusDays(now.getDayOfWeek().getValue()-1);case "Last month":return now.minusMonths(1).withDayOfMonth(1);case "Last three months":return now.minusMonths(2).withDayOfMonth(1);case "Custom range":return app.customStart;default:return now.withDayOfMonth(1);}}
     public LocalDate rangeEnd(){LocalDate now=LocalDate.now();if(app.period.equals("Last month"))return now.minusMonths(1).with(TemporalAdjusters.lastDayOfMonth());if(app.period.equals("Custom range"))return app.customEnd;return now;}
     public boolean matches(String c,String date){return app.currency.equals(c)&&date.compareTo(rangeStart().toString())>=0&&date.compareTo(rangeEnd().toString())<=0;}
 
-    public long budgetExpenses(Budget b){return ExpenseChecks.budgetExpenses(app.data,b);}
-    public long budgetIncome(Budget b){long sum=0;for(Income i:app.data.income)if(Objects.equals(i.budgetId,b.id)&&i.currency.equals(b.currency)&&within(i.date,b))sum=add(sum,i.amountMinor);return sum;}
-    public long categorySpent(BudgetCategory c,Budget b){return ExpenseChecks.categorySpent(app.data,c,b);}
-    public boolean within(String date,Budget b){return ExpenseChecks.within(date,b);}
-    public long categoryLimit(BudgetCategory c,Budget b){return ExpenseChecks.categoryLimit(c,b);}
     public long cashBeforeExpense(String code,String day,LedgerTransaction excluded){return ExpenseChecks.cashBefore(app.data,code,day,excluded==null?null:excluded.id);}
     public long percentage(long base,int basis){return FinanceMath.allocatePercent(base,BigDecimal.valueOf(basis,2));}
     public long add(long a,long b){return Math.addExact(a,b);}
@@ -88,12 +83,8 @@ public abstract class AppScreen {
     public <T> T detached(T source){try{@SuppressWarnings("unchecked") T copy=(T)source.getClass().getDeclaredConstructor().newInstance();for(java.lang.reflect.Field field:source.getClass().getFields())field.set(copy,field.get(source));return copy;}catch(Exception e){throw new IllegalStateException("Unable to edit record",e);}}
     public int percent(long a,long b){return b<=0?0:BigDecimal.valueOf(a).multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(b),0,RoundingMode.HALF_UP).min(BigDecimal.valueOf(Integer.MAX_VALUE)).max(BigDecimal.valueOf(Integer.MIN_VALUE)).intValue();}
     public long ceil(long value,long divisor){return value/divisor+(value%divisor==0?0:1);}
-    public String budgetName(Long id){if(id!=null)for(Budget b:app.data.budgets)if(b.id==id)return b.name;return "No budget";}
     public String goalName(long id){for(SavingsGoal g:app.data.goals)if(g.id==id)return g.name;return "Savings";}
     public String debtName(long id){for(Debt d:app.data.debts)if(d.id==id)return d.creditor;return "Debt";}
-    public List<Budget> editableBudgets(Long old){List<Budget> result=new ArrayList<>();for(Budget b:app.data.budgets)if(!b.status.equals("ARCHIVED")||Objects.equals(old,b.id))result.add(b);return result;}
-    public List<String> budgetNames(List<Budget> budgets){List<String> result=new ArrayList<>();result.add("No budget");for(Budget b:budgets)result.add(b.name+" · "+b.currency);return result;}
-    public String selectedBudget(Long id,List<Budget> budgets){if(id!=null)for(Budget b:budgets)if(b.id==id)return b.name+" · "+b.currency;return "No budget";}
     public String value(EditText field){return field.getText().toString().trim();}
     public String required(EditText field){String s=value(field);if(s.isEmpty())throw new IllegalArgumentException("Please complete all required fields");return s;}
     public LocalDate date(EditText field){try{return com.example.financebuddy.ui.common.Dates.parse(required(field));}catch(Exception e){throw new IllegalArgumentException("Choose a valid date");}}

@@ -41,9 +41,9 @@ public final class ScheduledFinanceWorker extends Worker {
             PendingIntent open=PendingIntent.getActivity(context,0,new Intent(context,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             if(!attention.isEmpty())manager.notify("schedules",0,new NotificationCompat.Builder(context,"scheduled")
                     .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle("Recurring entries need your attention")
-                    .setContentText(String.join(", ",attention)+": review in More → Schedules.")
+                    .setContentText(String.join(", ",attention)+": review in Settings → Bills & reminders.")
                     .setStyle(new NotificationCompat.BigTextStyle().bigText(String.join(", ",attention)
-                            +" stopped recording automatically: either the linked budget ended, or older entries were missed and need your review before they are recorded. Open More → Schedules."))
+                            +" stopped recording automatically and need your review. Open Settings → Bills & reminders."))
                     .setContentIntent(open).setAutoCancel(true).build());
             LocalDate today=LocalDate.now();
             for(FinancialReminder reminder:repository.runSerially(repository.dao::getReminders)){

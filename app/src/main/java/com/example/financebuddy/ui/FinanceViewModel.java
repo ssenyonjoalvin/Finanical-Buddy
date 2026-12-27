@@ -30,7 +30,6 @@ public class FinanceViewModel extends AndroidViewModel {
         super(application);
         repository = FinanceRepository.getInstance(application);
         state.setValue(current);
-        state.addSource(repository.dao.observeBudgets(), value -> publish(next -> next.budgets = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeCategories(), value -> publish(next -> next.categories = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeGlobalCategories(), value -> publish(next -> next.globalCategories = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeIncome(), value -> publish(next -> next.income = Collections.unmodifiableList(value)));
@@ -49,8 +48,6 @@ public class FinanceViewModel extends AndroidViewModel {
         state.addSource(repository.dao.observeVoidedIncome(), value -> publish(next -> next.voidedIncome = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeDebtTerms(), value -> publish(next -> next.debtTerms = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeInstallments(), value -> publish(next -> next.installments = Collections.unmodifiableList(value)));
-        state.addSource(repository.dao.observePeriods(), value -> publish(next -> next.periods = Collections.unmodifiableList(value)));
-        state.addSource(repository.dao.observePeriodCategories(), value -> publish(next -> next.periodCategories = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeReservations(), value -> publish(next -> next.reservations = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeWishlist(), value -> publish(next -> next.wishlist = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeAnnualPlans(), value -> publish(next -> next.annualPlans = Collections.unmodifiableList(value)));
@@ -61,8 +58,7 @@ public class FinanceViewModel extends AndroidViewModel {
     }
     /** A snapshot of all observed tables. The view model publishes a new one per change, with read-only lists. */
     public static class State {
-        public List<Budget> budgets = new ArrayList<>();
-        /** Budget limits: one line per category per budget. */
+        /** Budget limits from older records: only read to name an expense that has no app-wide category. */
         public List<BudgetCategory> categories = new ArrayList<>();
         /** v10: the app-wide category list, archived ones included. */
         public List<Category> globalCategories = new ArrayList<>();
@@ -83,9 +79,6 @@ public class FinanceViewModel extends AndroidViewModel {
         public List<Income> voidedIncome = new ArrayList<>();
         public List<DebtTerms> debtTerms = new ArrayList<>();
         public List<DebtInstallment> installments = new ArrayList<>();
-        /** v7: budget periods the user changed or closed, and their category limits. */
-        public List<BudgetPeriod> periods = new ArrayList<>();
-        public List<BudgetPeriodCategory> periodCategories = new ArrayList<>();
         /** v9: money earmarked inside wallets, things wanted, and yearly plans. */
         public List<Reservation> reservations = new ArrayList<>();
         public List<WishlistItem> wishlist = new ArrayList<>();
@@ -100,7 +93,6 @@ public class FinanceViewModel extends AndroidViewModel {
         }
         State copy() {
             State s = new State();
-            s.budgets = budgets;
             s.categories = categories;
             s.globalCategories = globalCategories;
             s.income = income;
@@ -119,8 +111,6 @@ public class FinanceViewModel extends AndroidViewModel {
             s.voidedIncome = voidedIncome;
             s.debtTerms = debtTerms;
             s.installments = installments;
-            s.periods = periods;
-            s.periodCategories = periodCategories;
             s.reservations = reservations;
             s.wishlist = wishlist;
             s.annualPlans = annualPlans;

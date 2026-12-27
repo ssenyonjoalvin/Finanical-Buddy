@@ -37,7 +37,7 @@ public class FormDialog extends DialogFragment {
         Bundle d = new Bundle();
         d.putLong("amount", draft.amountMinor); d.putString("currency", draft.currency); d.putString("description", draft.description);
         d.putString("date", draft.date); d.putString("method", draft.paymentMethod);
-        d.putLong("budget", draft.budgetId == null ? -1 : draft.budgetId); d.putLong("category", draft.globalCategoryId == null ? -1 : draft.globalCategoryId);
+        d.putLong("category", draft.globalCategoryId == null ? -1 : draft.globalCategoryId);
         d.putLong("wallet", draft.accountId == null ? -1 : draft.accountId);
         args.putBundle("draft", d);
         dialog.setArguments(args);
@@ -48,8 +48,8 @@ public class FormDialog extends DialogFragment {
         LedgerTransaction t = new LedgerTransaction();
         t.amountMinor = d.getLong("amount"); t.currency = d.getString("currency", "UGX"); t.description = d.getString("description", "");
         t.date = d.getString("date", ""); t.paymentMethod = d.getString("method", "Cash");
-        long b = d.getLong("budget", -1), c = d.getLong("category", -1), w = d.getLong("wallet", -1);
-        t.budgetId = b < 0 ? null : b; t.globalCategoryId = c < 0 ? null : c; t.accountId = w < 0 ? null : w;
+        long c = d.getLong("category", -1), w = d.getLong("wallet", -1);
+        t.globalCategoryId = c < 0 ? null : c; t.accountId = w < 0 ? null : w;
         return t;
     }
 

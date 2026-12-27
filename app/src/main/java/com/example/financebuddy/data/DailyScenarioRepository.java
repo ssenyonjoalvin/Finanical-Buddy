@@ -25,11 +25,11 @@ public final class DailyScenarioRepository {
             DailyScenarioSession existing = dao.existing(scenarioId, date);
             if (existing != null) { result[0] = existing.id; return; }
             ScenarioPlan plan = db.scenarioDao().plan(scenarioId);
-            if (plan == null || plan.archived) throw new IllegalArgumentException("Choose an active scenario");
+            if (plan == null || plan.archived) throw new IllegalArgumentException("Choose an active plan");
             long revisionId = db.scenarioDao().latestRevision(scenarioId);
-            if (revisionId != expectedRevision) throw new IllegalArgumentException("Scenario changed; review it before starting the day");
+            if (revisionId != expectedRevision) throw new IllegalArgumentException("Plan changed; review it before starting the day");
             List<ScenarioItem> all = db.scenarioDao().activeItems(scenarioId);
-            if (all.isEmpty()) throw new IllegalArgumentException("Add scenario expenses first");
+            if (all.isEmpty()) throw new IllegalArgumentException("Add plan expenses first");
             ScenarioCalculations.Schedule schedule = ScenarioRepository.schedule(plan);
             List<ScenarioItem> sources = new ArrayList<>();
             for (ScenarioItem source : all)
@@ -48,7 +48,7 @@ public final class DailyScenarioRepository {
                 item.position = position++; item.id = dao.insertItem(item);
                 ActualExpenseRecord record = new ActualExpenseRecord(); record.dailyItemId = item.id; dao.insertRecord(record);
             }
-            audit(session.id, null, "START", "", json(session), "Started from scenario snapshot");
+            audit(session.id, null, "START", "", json(session), "Started from plan snapshot");
             result[0] = session.id;
         });
         return result[0];
@@ -57,7 +57,7 @@ public final class DailyScenarioRepository {
         String when = day.getDayOfWeek().getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault()) + " " + day;
         if (day.isBefore(schedule.start)) return plan.name + " starts on " + plan.startDate + ", so nothing is planned for " + when + ".";
         if (!ScenarioEngine.occursOn(schedule, "DAILY", 1, day))
-            return when + " is not a planned day in " + plan.name + ". Choose a planned day, or edit the scenario's days.";
+            return when + " is not a planned day in " + plan.name + ". Choose a planned day, or edit the plan's days.";
         return "None of " + plan.name + "'s expenses fall on " + when + ": its weekly, monthly or one-off items are planned for other days.";
     }
     public void addUnplanned(long sessionId, String name, String category, String notes) {
@@ -222,7 +222,7 @@ public final class DailyScenarioRepository {
         ActualExpenseRecord link = dao.linked(t.id);
         if (link != null && link.dailyItemId != i.id) throw new IllegalArgumentException("This payment already belongs to another daily item");
         ScenarioActual legacy = db.scenarioDao().actualForTransaction(t.id);
-        if (legacy != null && !Objects.equals(i.sourceItemId, legacy.itemId)) throw new IllegalArgumentException("This payment belongs to a different scenario item");
+        if (legacy != null && !Objects.equals(i.sourceItemId, legacy.itemId)) throw new IllegalArgumentException("This payment belongs to a different plan item");
     }
     private DailyScenarioSession session(long id) { DailyScenarioSession value = dao.session(id); if (value == null) throw new IllegalArgumentException("Daily session no longer exists"); return value; }
     private DailyScenarioItem item(long id) { DailyScenarioItem value = dao.item(id); if (value == null) throw new IllegalArgumentException("Daily item no longer exists"); return value; }

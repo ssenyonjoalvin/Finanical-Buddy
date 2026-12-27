@@ -100,7 +100,8 @@ public class CategoryRepositoryTest {
         assertEquals("ACTIVE", dao.getGlobalCategory(boda).status);
     }
 
-    @Test public void aBillWithoutABudgetCountsAgainstTheOnlyLimitThatFits() {
+    /** Budgets are no longer on any screen: one from an old backup must not gather new bills unseen. */
+    @Test public void aBillKeepsItsCategoryAndIsNotLinkedToAHiddenBudget() {
         LocalDate today = LocalDate.now();
         Budget b = new Budget(); b.name = "Now"; b.currency = "UGX"; b.incomeMinor = 500_000; b.startDate = today.minusDays(5).toString(); b.endDate = today.plusDays(5).toString();
         long budget = repository.saveBudget(b), line = limit(budget, "Rent"), rent = dao.getCategory(line).globalCategoryId;
@@ -108,7 +109,7 @@ public class CategoryRepositoryTest {
         repository.saveRecurring(r);
         repository.processRecurring(today);
         LedgerTransaction t = dao.getTransactions().get(0);
-        assertEquals(Long.valueOf(line), t.categoryId); assertEquals(Long.valueOf(budget), t.budgetId); assertEquals(Long.valueOf(rent), t.globalCategoryId);
+        assertNull(t.categoryId); assertNull(t.budgetId); assertEquals(Long.valueOf(rent), t.globalCategoryId);
     }
 
     @Test public void backupKeepsTheListAndAnOlderOneIsRebuiltFromTheBudgets() throws Exception {

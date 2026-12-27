@@ -26,19 +26,19 @@ public final class ReportExporter {
         public String mimeType() { return pdf ? "application/pdf" : "text/csv"; }
     }
 
-    /** Entries of one currency between start and end (inclusive), then budget, goal and debt balances. */
+    /** Entries of one currency between start and end (inclusive), then goal and debt balances. */
     public static String csv(FinanceViewModel.State data, Request request) {
         String currency = request.currency, from = request.start.toString(), to = request.end.toString();
         StringBuilder out = new StringBuilder("FinanceBuddy financial report\n");
         Csv.row(out, "Period", from + " to " + to, "Currency", currency);
-        Csv.row(out, "Type", "Date", "Description", "Amount", "Currency", "Budget / goal", "Category", "Payment method");
+        Csv.row(out, "Type", "Date", "Description", "Amount", "Currency", "Goal / creditor", "Category", "Payment method");
         long income = 0, expenses = 0, savings = 0, payments = 0;
         for (Income i : data.income) if (in(i.currency, i.date, request)) {
-            Csv.row(out, "INCOME", i.date, i.source, amount(i.amountMinor, i.currency), i.currency, budgetName(data, i.budgetId));
+            Csv.row(out, "INCOME", i.date, i.source, amount(i.amountMinor, i.currency), i.currency, "");
             income = Math.addExact(income, i.amountMinor);
         }
         for (LedgerTransaction t : data.transactions) if (in(t.currency, t.date, request)) {
-            Csv.row(out, "EXPENSE", t.date, t.description, amount(t.amountMinor, t.currency), t.currency, budgetName(data, t.budgetId), data.categoryName(t), t.paymentMethod);
+            Csv.row(out, "EXPENSE", t.date, t.description, amount(t.amountMinor, t.currency), t.currency, "", data.categoryName(t), t.paymentMethod);
             expenses = Math.addExact(expenses, t.amountMinor);
         }
         for (SavingsContribution c : data.contributions) if (in(c.currency, c.date, request)) {
@@ -54,9 +54,6 @@ public final class ReportExporter {
         Csv.row(out, "SUMMARY", "Net savings transfers", amount(savings, currency));
         Csv.row(out, "SUMMARY", "Debt payments", amount(payments, currency));
         Csv.row(out, "SUMMARY", "Available cash", amount(Math.subtractExact(Math.subtractExact(Math.subtractExact(income, expenses), savings), payments), currency));
-        Csv.row(out, "BUDGET VS ACTUAL (full budget period)", "Planned income", "Actual income", "Actual expenses", "Savings reserve", "Debt reserve");
-        for (Budget b : data.budgets) if (b.currency.equals(currency))
-            Csv.row(out, b.name, amount(b.incomeMinor, currency), amount(budgetIncome(data, b), currency), amount(budgetExpenses(data, b), currency), amount(b.savingsAllocationMinor, currency), amount(b.debtAllocationMinor, currency));
         Csv.row(out, "SAVINGS GOALS (current balances)", "Target", "Saved", "Target date");
         for (SavingsGoal g : data.goals) if (g.currency.equals(currency))
             Csv.row(out, g.name, amount(g.targetMinor, currency), amount(g.currentMinor, currency), g.targetDate);
@@ -96,18 +93,6 @@ public final class ReportExporter {
     private static boolean in(String currency, String date, Request r) {
         return r.currency.equals(currency) && date.compareTo(r.start.toString()) >= 0 && date.compareTo(r.end.toString()) <= 0;
     }
-    private static boolean within(String date, Budget b) { return date.compareTo(b.startDate) >= 0 && date.compareTo(b.endDate) <= 0; }
-    private static long budgetExpenses(FinanceViewModel.State data, Budget b) {
-        long sum = 0;
-        for (LedgerTransaction t : data.transactions) if (Objects.equals(t.budgetId, b.id) && t.currency.equals(b.currency) && within(t.date, b)) sum = Math.addExact(sum, t.amountMinor);
-        return sum;
-    }
-    private static long budgetIncome(FinanceViewModel.State data, Budget b) {
-        long sum = 0;
-        for (Income i : data.income) if (Objects.equals(i.budgetId, b.id) && i.currency.equals(b.currency) && within(i.date, b)) sum = Math.addExact(sum, i.amountMinor);
-        return sum;
-    }
-    private static String budgetName(FinanceViewModel.State data, Long id) { if (id != null) for (Budget b : data.budgets) if (b.id == id) return b.name; return "No budget"; }
     private static String goalName(FinanceViewModel.State data, long id) { for (SavingsGoal g : data.goals) if (g.id == id) return g.name; return "Savings"; }
     private static String debtName(FinanceViewModel.State data, long id) { for (Debt d : data.debts) if (d.id == id) return d.creditor; return "Debt"; }
     /** "414000" / "12.50": exact, from minor units. */

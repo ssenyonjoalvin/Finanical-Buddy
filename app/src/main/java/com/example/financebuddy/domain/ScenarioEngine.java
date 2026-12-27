@@ -162,9 +162,9 @@ public final class ScenarioEngine {
     /** Both projections must share currency and window; amounts in different currencies are never combined. */
     public static Comparison compare(Projection base, Projection other) {
         if (!base.currency.equals(other.currency))
-            throw new IllegalArgumentException("Scenarios in different currencies cannot be compared directly");
+            throw new IllegalArgumentException("Plans in different currencies cannot be compared directly");
         if (!base.window.start.equals(other.window.start) || !base.window.end.equals(other.window.end))
-            throw new IllegalArgumentException("Compare scenarios over the same dates");
+            throw new IllegalArgumentException("Compare plans over the same dates");
         Comparison result = new Comparison(base, other);
         for (int c = 0; c < 3; c++) {
             result.delta[c] = Math.subtractExact(other.totals[c], base.totals[c]);

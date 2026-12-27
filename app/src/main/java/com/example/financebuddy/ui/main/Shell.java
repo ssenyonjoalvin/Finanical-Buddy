@@ -23,21 +23,19 @@ public final class Shell {
     public com.example.financebuddy.ui.planner.NewScenarioScreen newScenario;
     public FinanceViewModel.State data = new FinanceViewModel.State();
     public int screen = 0;
-    /** Plan tab: 0 Budgets, 1 Planner. Goals & Debts tab: 0 Goals, 1 Debts. Saved across rotation. */
-    public int planSegment = 0, goalsSegment = 0;
+    /** The Goals page: 0 Goals, 1 Wish list. Saved across rotation. */
+    public int goalsSegment = 0;
     /** The scenario shown on screen 10 (S3). */
     public long scenarioId;
     /** Debts' payoff plan (4.5): 0 snowball, 1 avalanche; the extra amount as typed. */
     public int payoffStrategy;
     public String payoffExtra = "";
+    /** The Money page: 0 Money, 1 History. Saved across rotation. */
+    public int moneyTab;
     /** UI refresh, Activity: search field shown; pill filter 0 all, 1 income, 2 expenses. */
     public boolean activitySearch; public int activityFilter;
-    /** UI refresh, Budgets: which budget is shown in full (null = the first). */
-    public Long selectedBudget;
     /** UI refresh, Debts: sort pill 0 priority, 1 smallest first, 2 highest rate. */
     public int debtSort;
-    /** 4.6: which period each repeating budget card shows, as an offset from the current one (0 = now). */
-    public final java.util.Map<Long, Integer> periodOffsets = new java.util.HashMap<>();
     public DebtPayoffCard payoff;
     /** Phase 5: More › Import statement (screen 17). */
     public StatementImportScreen statementImport;
@@ -57,9 +55,10 @@ public final class Shell {
 
     public AppScreen common;
     public OverviewScreen overviewScreen;
-    public BudgetsScreen budgetsScreen;
     public ActivityScreen activityScreen;
     public GoalsScreen goalsScreen;
+    /** Goals › Wish list. */
+    public WishlistScreen wishlistScreen;
     public MoreScreen moreScreen;
     public DebtsScreen debtsScreen;
     public WalletsScreen walletsScreen;
@@ -82,20 +81,25 @@ public final class Shell {
 
     /**
      * Whether the floating + belongs on a screen. Screens that list one kind of thing have their own labelled add
-     * button at the top (Budgets 1, Goals 3, Debts 5, Bills 6, Wallets 8, Categories 20), so + would only repeat it.
-     * Pages for filling in or deciding one thing (new plan 11, which has "+ Add row", proposal 14, payoff plan 16, Allocate 19) have none: + would cover their own buttons.
+     * button at the top (Goals 3, Debts 5, Bills 6, Plans 7, the plan page 10, Categories 20), so + would only repeat it.
+     * Pages for filling in or deciding one thing (new plan 11, which has "+ Add row", payoff plan 16, Allocate 19) have none: + would cover their own buttons.
      */
     static boolean showsAddButton(int screen) {
-        switch (screen) { case 1: case 3: case 5: case 6: case 8: case 11: case 14: case 16: case 19: case 20: return false; default: return true; }
+        switch (screen) { case 3: case 5: case 6: case 7: case 10: case 11: case 16: case 19: case 20: return false; default: return true; }
     }
     /** Shows or hides + for the current screen. Every place that brings + back must use this, never show() directly. */
     public void syncAddButton() {
         if (!showsAddButton(screen)) { binding.addButton.hide(); return; }
+        boolean filter = showsFilter();
+        binding.addButton.setIconResource(filter ? com.example.financebuddy.R.drawable.ic_k_filter : com.example.financebuddy.R.drawable.ic_k_add);
+        if (filter) { binding.addButton.setText("Filter"); binding.addButton.setContentDescription("Filter the history"); binding.addButton.show(); return; }
         boolean expense = addsExpense(screen);
         binding.addButton.setText(expense ? "Expense" : "Add");
         binding.addButton.setContentDescription(expense ? "Record an expense" : "Add");
         binding.addButton.show();
     }
+    /** On the history the floating button filters the list instead of adding to it, and stays while scrolling. */
+    public boolean showsFilter() { return screen == 2 || screen == 18 && moneyTab == 1; }
     /** Home, Activity, Routine, Money and the spending log: + goes straight to the quick expense sheet, and says so. */
     public static boolean addsExpense(int screen) { return screen == 0 || screen == 2 || screen == 9 || screen == 18 || screen == 21; }
 
@@ -105,9 +109,9 @@ public final class Shell {
         overviewScreen = new OverviewScreen(this);
         moneyScreen = new MoneyScreen(this);
         allocateScreen = new AllocateScreen(this);
-        budgetsScreen = new BudgetsScreen(this);
         activityScreen = new ActivityScreen(this);
         goalsScreen = new GoalsScreen(this);
+        wishlistScreen = new WishlistScreen(this);
         moreScreen = new MoreScreen(this);
         debtsScreen = new DebtsScreen(this);
         payoff = new DebtPayoffCard(this);

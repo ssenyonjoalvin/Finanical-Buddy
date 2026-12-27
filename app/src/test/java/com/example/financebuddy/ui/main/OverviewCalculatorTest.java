@@ -17,9 +17,6 @@ public class OverviewCalculatorTest {
     }
     private static FinanceViewModel.State data() {
         FinanceViewModel.State s = new FinanceViewModel.State();
-        Budget b = new Budget(); b.id = 1; b.name = "December"; b.currency = "UGX"; b.status = "ACTIVE"; b.startDate = "2026-12-01"; b.endDate = "2026-12-31"; b.incomeMinor = 1_000_000;
-        Budget old = new Budget(); old.id = 2; old.name = "Old"; old.currency = "UGX"; old.status = "ARCHIVED"; old.startDate = "2026-11-01"; old.endDate = "2026-11-30";
-        s.budgets = List.of(b, old);
         BudgetCategory food = new BudgetCategory(); food.id = 7; food.budgetId = 1; food.name = "Food"; food.allocationType = "FIXED"; food.limitMinor = 100_000;
         BudgetCategory rent = new BudgetCategory(); rent.id = 8; rent.budgetId = 1; rent.name = "Rent"; rent.allocationType = "FIXED"; rent.limitMinor = 500_000;
         s.categories = List.of(food, rent);
@@ -86,14 +83,6 @@ public class OverviewCalculatorTest {
         assertEquals("Food", s.categories.get(0).name);
         assertEquals(105_000, s.categories.get(0).total);
         assertEquals(15_000, s.uncategorized);
-    }
-
-    @Test public void alertsAtEightyPercentOfALimit() {
-        OverviewState s = OverviewCalculator.compute(data(), "UGX", DEC_1, DEC_31);
-        assertEquals(1, s.alerts.size());
-        OverviewState.CategoryAlert a = s.alerts.get(0);
-        assertEquals("Food", a.name); assertEquals(105_000, a.spent); assertEquals(100_000, a.limit); assertEquals("2026-12-31", a.budgetEnd);
-        assertEquals("only active budgets of this currency", 1, s.activeBudgets.size());
     }
 
     @Test public void priorPeriodHasTheSameLength() {
@@ -203,7 +192,7 @@ public class OverviewCalculatorTest {
 
     @Test public void emptyDataGivesZeros() {
         OverviewState s = OverviewCalculator.compute(new FinanceViewModel.State(), "UGX", DEC_1, DEC_31);
-        assertEquals(0, s.available); assertTrue(s.recent.isEmpty()); assertTrue(s.categories.isEmpty()); assertTrue(s.alerts.isEmpty());
+        assertEquals(0, s.available); assertTrue(s.recent.isEmpty()); assertTrue(s.categories.isEmpty());
     }
 
     // ---- 4.2: wallet cash and "safe to spend today" (today = 2026-12-15, period = this month to date)
@@ -213,11 +202,9 @@ public class OverviewCalculatorTest {
         FinanceViewModel.State s = new FinanceViewModel.State();
         s.income = List.of(income(800_000, "UGX", "2026-12-10"));
         s.transactions = List.of(expense(1, 100_000, "2026-12-12", null));
-        Budget b = new Budget(); b.id = 1; b.currency = "UGX"; b.status = "ACTIVE"; b.startDate = "2026-12-01"; b.endDate = "2026-12-31";
-        b.savingsAllocationMinor = 100_000; b.debtAllocationMinor = 50_000; s.budgets = List.of(b);
-        SavingsContribution c = new SavingsContribution(); c.currency = "UGX"; c.date = "2026-12-05"; c.amountMinor = 30_000; c.budgetId = 1L;
+        SavingsContribution c = new SavingsContribution(); c.currency = "UGX"; c.date = "2026-12-05"; c.amountMinor = 30_000;
         s.contributions = List.of(c);
-        DebtPayment p = new DebtPayment(); p.currency = "UGX"; p.date = "2026-12-05"; p.amountMinor = 60_000;   // unlinked, inside the budget
+        DebtPayment p = new DebtPayment(); p.currency = "UGX"; p.date = "2026-12-05"; p.amountMinor = 60_000;
         s.payments = List.of(p);
         s.recurring = List.of(bill(150_000, "2026-12-20", true, "EXPENSE"), bill(99_000, "2026-12-20", false, "EXPENSE"),
                 bill(77_000, "2026-12-20", true, "INCOME"), bill(55_000, "", true, "EXPENSE"));
@@ -233,9 +220,8 @@ public class OverviewCalculatorTest {
         assertNotNull(t);
         assertEquals(610_000, t.available);       // 800,000 − 100,000 − 30,000 − 60,000
         assertEquals("disabled, income and undated schedules are left out", 150_000, t.billsStillDue);
-        assertEquals("savings 100,000 − 30,000; debt 50,000 − 60,000 floors at 0", 70_000, t.reservesLeft);
         assertEquals(17, t.daysLeft);             // 15 … 31 December
-        assertEquals(22_941, t.perDay);           // 390,000 ÷ 17, rounded down
+        assertEquals(27_058, t.perDay);           // 460,000 ÷ 17, rounded down
     }
 
     @Test public void safeToSpendOnlyForThisMonthWithIncome() {
@@ -244,11 +230,11 @@ public class OverviewCalculatorTest {
         assertNull("no income recorded", OverviewCalculator.compute(noIncome, "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY).safeToSpend);
     }
 
-    @Test public void safeToSpendGoesNegativeWhenThePlanIsOver() {
+    @Test public void safeToSpendGoesNegativeWhenTheBillsAreMoreThanTheCash() {
         FinanceViewModel.State s = month();
-        s.recurring = List.of(bill(600_000, "2026-12-20", true, "EXPENSE"));
+        s.recurring = List.of(bill(700_000, "2026-12-20", true, "EXPENSE"));
         OverviewState.SafeToSpend t = OverviewCalculator.compute(s, "UGX", LocalDate.of(2026, 12, 1), TODAY, TODAY).safeToSpend;
-        assertEquals(-3_530, t.perDay);           // (610,000 − 600,000 − 70,000) ÷ 17 = −3,529.4 → rounded down
+        assertEquals(-5_295, t.perDay);           // (610,000 − 700,000) ÷ 17 = −5,294.1 → rounded down
     }
 
     @Test public void walletCashUsesActiveLiquidWalletsOfTheCurrency() {

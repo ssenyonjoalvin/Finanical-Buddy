@@ -26,11 +26,8 @@ public final class OverviewCalculator {
         for (Debt d : data.debts) if (d.currency.equals(currency)) debt = Math.addExact(debt, d.outstandingMinor);
         long available = BudgetCalculations.actualAvailable(income, expenses, savingsFlow, debtFlow);
 
-        List<Budget> active = new ArrayList<>();
-        for (Budget b : data.budgets) if (b.currency.equals(currency) && b.status.equals("ACTIVE")) active.add(b);
-
         List<OverviewState.CategoryTotal> categories = new ArrayList<>();
-        Map<String, Long> byCategory = new LinkedHashMap<>();   // the same category in two budgets is one line
+        Map<String, Long> byCategory = new LinkedHashMap<>();
         long uncategorized = 0;
         for (LedgerTransaction t : data.transactions) {
             if (!in(t.currency, t.date, currency, from, to)) continue;
@@ -38,16 +35,6 @@ public final class OverviewCalculator {
             else byCategory.merge(data.categoryName(t), t.amountMinor, Math::addExact);
         }
         for (Map.Entry<String, Long> e : byCategory.entrySet()) if (e.getValue() > 0) categories.add(new OverviewState.CategoryTotal(e.getKey(), e.getValue()));
-
-        List<OverviewState.CategoryAlert> alerts = new ArrayList<>();
-        for (Budget raw : active) for (BudgetCategory c : data.categories) if (c.budgetId == raw.id) {
-            Budget b = ExpenseChecks.forDay(data, raw, today.toString());   // a repeating budget: this period
-            if (raw.repeats && !ExpenseChecks.within(today.toString(), b)) continue;
-            long spent = 0;
-            for (LedgerTransaction t : data.transactions) if (Objects.equals(t.categoryId, c.id) && t.currency.equals(b.currency) && t.date.compareTo(b.startDate) >= 0 && t.date.compareTo(b.endDate) <= 0) spent = Math.addExact(spent, t.amountMinor);
-            long limit = ExpenseChecks.periodLimit(data, c, b);
-            if (limit > 0 && spent * 1.0 / limit >= 0.8) alerts.add(new OverviewState.CategoryAlert(c.name, spent, limit, b.endDate));
-        }
 
         long days = ChronoUnit.DAYS.between(start, end) + 1;
         LocalDate priorStart = start.minusDays(days), priorEnd = start.minusDays(1);
@@ -85,11 +72,11 @@ public final class OverviewCalculator {
         boolean thisMonthToDate = start.equals(today.withDayOfMonth(1)) && end.equals(today);
         if (thisMonthToDate && income > 0) {
             int daysLeft = today.lengthOfMonth() - today.getDayOfMonth() + 1;
-            safe = new OverviewState.SafeToSpend(available, billsStillDue(data, currency, today), reservesLeft(data, currency, today), daysLeft);
+            safe = new OverviewState.SafeToSpend(available, billsStillDue(data, currency, today), daysLeft);
         }
 
         OverviewState result = new OverviewState(currency, start, end, income, expenses, savingsFlow, debtFlow, available, uncategorized, saved, debt,
-                priorStart, priorEnd, priorExpenses, categories, alerts, active, recent, topGoals, hasWallets, walletCash, safe,
+                priorStart, priorEnd, priorExpenses, categories, recent, topGoals, hasWallets, walletCash, safe,
                 Arrays.asList(chart(data, currency, today, WEEK), chart(data, currency, today, MONTH), chart(data, currency, today, YEAR)),
                 topCategories(categories, uncategorized, expenses), others(categories, uncategorized, expenses), share(others(categories, uncategorized, expenses), expenses));
         if (hasWallets) {   // v9: money reserved inside liquid wallets is not free to use
@@ -125,26 +112,6 @@ public final class OverviewCalculator {
         return due;
     }
 
-    /**
-     * What active budgets covering today still set aside for savings and debt: each budget's allocation less
-     * what was already transferred. A transfer counts for a budget when it is linked to it, or unlinked and
-     * dated inside it. Never below zero per budget.
-     */
-    static long reservesLeft(FinanceViewModel.State data, String currency, LocalDate today) {
-        String day = today.toString();
-        long left = 0;
-        for (Budget raw : data.budgets) {
-            if (!"ACTIVE".equals(raw.status) || !raw.currency.equals(currency)) continue;
-            Budget b = ExpenseChecks.forDay(data, raw, day);   // a repeating budget: this period's plan and dates
-            if (day.compareTo(b.startDate) < 0 || day.compareTo(b.endDate) > 0) continue;
-            long saved = 0, repaid = 0;
-            for (SavingsContribution c : data.contributions) if (c.currency.equals(currency) && countsFor(c.budgetId, c.date, b)) saved = Math.addExact(saved, c.amountMinor);
-            for (DebtPayment p : data.payments) if (p.currency.equals(currency) && countsFor(p.budgetId, p.date, b)) repaid = Math.addExact(repaid, p.amountMinor);
-            left = Math.addExact(left, Math.max(0, b.savingsAllocationMinor - saved));
-            left = Math.addExact(left, Math.max(0, b.debtAllocationMinor - repaid));
-        }
-        return left;
-    }
     public static final int WEEK = 0, MONTH = 1, YEAR = 2;
     /** Bars per chart: six weeks, six months, four years. */
     static final int[] BUCKETS = {6, 6, 4};
@@ -209,12 +176,6 @@ public final class OverviewCalculator {
             return d.format(java.time.format.DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()));
         } catch (RuntimeException e) { return date; }
     }
-    private static boolean countsFor(Long budgetId, String date, Budget b) {
-        if (budgetId != null && !b.repeats) return budgetId == b.id;
-        if (budgetId != null && budgetId != b.id) return false;
-        return date.compareTo(b.startDate) >= 0 && date.compareTo(b.endDate) <= 0;
-    }
-
     private static boolean in(String c, String date, String currency, String from, String to) {
         return currency.equals(c) && date.compareTo(from) >= 0 && date.compareTo(to) <= 0;
     }

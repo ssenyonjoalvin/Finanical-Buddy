@@ -42,7 +42,7 @@ import com.example.financebuddy.MainActivity;
 import com.example.financebuddy.ui.common.MaterialForm;
 import com.example.financebuddy.ui.common.Ui;
 
-/** The Overview tab: available cash, budget health, spending, insights, recent activity. */
+/** The Overview tab: available cash, spending, insights, recent activity. */
 public final class OverviewScreen extends AppScreen {
     public OverviewScreen(Shell app) { super(app); }
 
@@ -107,20 +107,19 @@ public final class OverviewScreen extends AppScreen {
         TextView cap=new TextView(activity);cap.setText("Safe to spend today");cap.setTextSize(14);cap.setTextColor(w.onCardMuted());top.addView(cap,new LinearLayout.LayoutParams(0,-2,1));
         TextView v=new TextView(activity);v.setText(money(Math.max(0,t.perDay),s.currency));v.setTextSize(20);v.setTypeface(null,android.graphics.Typeface.BOLD);v.setTextColor(t.perDay<0?0xFFFFC86B:w.onCard());top.addView(v);
         String month=java.time.LocalDate.now().getMonth().getDisplayName(java.time.format.TextStyle.FULL,java.util.Locale.getDefault());
-        TextView why=new TextView(activity);why.setText(t.perDay<0?"Bills and set-asides are more than your cash for "+month+" · How?":t.daysLeft+" days left in "+month+" · How?");why.setTextSize(12);why.setTextColor(w.onCardMuted());pill.addView(why);
+        TextView why=new TextView(activity);why.setText(t.perDay<0?"Bills are more than your cash for "+month+" · How?":t.daysLeft+" days left in "+month+" · How?");why.setTextSize(12);why.setTextColor(w.onCardMuted());pill.addView(why);
         pill.setContentDescription("Safe to spend today, "+money(Math.max(0,t.perDay),s.currency));com.example.financebuddy.ui.common.A11y.onTap(pill,"see how it is worked out");
         pill.setOnClickListener(x->app.ui.info("How \"safe to spend\" is worked out",
                 "Cash this month (income less spending, savings and debt payments): "+money(t.available,s.currency)
                 +"\n− Bills still due this month: "+money(t.billsStillDue,s.currency)
-                +"\n− Still set aside in your budget for savings and debt: "+money(t.reservesLeft,s.currency)
-                +"\n= Left for the month: "+money(t.available-t.billsStillDue-t.reservesLeft,s.currency)
+                +"\n= Left for the month: "+money(t.available-t.billsStillDue,s.currency)
                 +"\n÷ "+t.daysLeft+" days left, today included = "+money(t.perDay,s.currency)+" a day"
                 +"\n\nOnly what you have recorded counts; income you expect later is not included."));
     }
 
     /** Compact rows, newest first; a row opens the same edit / void menu as in Activity. */
     private void recent(com.example.financebuddy.ui.common.HomeWidgets w, OverviewState s) {
-        w.sectionHeader(app.content,"Recent transactions","See all",()->activity.selectTab(com.example.financebuddy.R.id.nav_money));
+        w.sectionHeader(app.content,"Recent transactions","See all",activity::openMoneyHistory);
         LinearLayout box=card();
         if(s.recent.isEmpty()){text(box,"Nothing recorded in this period yet.",14,false,muted());return;}
         for(OverviewState.RecentEntry e:s.recent){
@@ -202,18 +201,6 @@ public final class OverviewScreen extends AppScreen {
         box.addView(row);
     }
 
-    /** The one most urgent message, drawn first and in bold: overspent category, then outflows above income, then a nearly used category. */
-    private OverviewState.CategoryAlert headlined; private boolean headlinedOverspend;
-    private boolean headline(LinearLayout box, OverviewState s){
-        String message=null; int color=0; headlined=null; headlinedOverspend=false;
-        for(OverviewState.CategoryAlert a:s.alerts) if(a.spent>a.limit){message="⚠ "+a.name+" is over its limit by "+money(a.spent-a.limit,s.currency)+".";color=RED;headlined=a;break;}
-        if(message==null&&s.netChange<0){message="⚠ "+money(-s.netChange,s.currency)+" more went out than came in this period.";color=RED;headlinedOverspend=true;}
-        if(message==null) for(OverviewState.CategoryAlert a:s.alerts){message=a.name+" has used "+percent(a.spent,a.limit)+"% of its limit.";color=ORANGE;headlined=a;break;}
-        if(message==null) return false;
-        text(box,message,16,true,color);
-        return true;
-    }
-
     void dashboard(OverviewState s) {
         com.example.financebuddy.ui.common.HomeWidgets w=app.homeWidgets;
         LinearLayout head=new LinearLayout(activity);head.setGravity(android.view.Gravity.CENTER_VERTICAL);app.content.addView(head);
@@ -237,7 +224,7 @@ public final class OverviewScreen extends AppScreen {
         ((LinearLayout.LayoutParams)app.content.getChildAt(app.content.getChildCount()-1).getLayoutParams()).topMargin=dp(16);
         if(app.homeDetails)details(w,s);
     }
-    /** Charts, budgets and insights: useful, but not what Home is opened for, so they wait behind "See details". */
+    /** Charts and insights: useful, but not what Home is opened for, so they wait behind "See details". */
     private void details(com.example.financebuddy.ui.common.HomeWidgets w,OverviewState s){
         filters();
         section("This period");
@@ -246,15 +233,11 @@ public final class OverviewScreen extends AppScreen {
         tile(r1,"Income",s.income,GREEN,s.currency);tile(r1,"Spent",s.expenses,0,s.currency);
         tile(r2,"Saved · all time",s.saved,GREEN,s.currency);tile(r2,"Owed · all time",s.debt,s.debt>0?ORANGE:GREEN,s.currency);
         spendingChart(w,s);
-        section("Budget health");
-        for(Budget b:s.activeBudgets) app.budgetsScreen.budgetCard(b,false);
-        if(s.activeBudgets.isEmpty()) empty("Build your first budget", "Give each part of your income a purpose.","Create budget",()->app.budgetsScreen.budgetForm(null));
         topCategories(w,s);
         section("Insights");
-        LinearLayout insights=card(); boolean found=headline(insights,s);
-        for(OverviewState.CategoryAlert a:s.alerts) {if(a==headlined)continue;text(insights,a.name+": "+percent(a.spent,a.limit)+"% used. "+(a.spent>a.limit?"Review this category and reallocate funds.":"Keep an eye on spending until "+a.budgetEnd+"."),14,false,a.spent>a.limit?RED:ORANGE);found=true;}
+        LinearLayout insights=card(); boolean found=s.netChange<0;
+        if(found) text(insights,"⚠ "+money(-s.netChange,s.currency)+" more went out than came in this period.",16,true,RED);
         if(s.income>0) {text(insights,"Your savings transfer rate is "+percent(s.savingsFlow,s.income)+"% of recorded income this period.",14,false,GREEN);found=true;}
-        if(s.netChange<0&&!headlinedOverspend) {text(insights,"Recorded outflows exceed income by "+money(-s.netChange,s.currency)+". Review upcoming payments before spending more.",14,false,RED);found=true;}
         String change=FinancialAnalytics.spendingChangeInsight(s.expenses,s.priorExpenses,s.currency);if(!change.isEmpty()){text(insights,change+" Compared with "+com.example.financebuddy.ui.common.Dates.range(s.priorStart,s.priorEnd)+".",14,false,muted());found=true;}
         if(app.period.equals("This month")&&(s.income>0||s.expenses>0)){monthEndInsight(insights,s.income,s.expenses,s.savingsFlow,s.debtFlow);found=true;}
         if(!found) text(insights,"Record income and expenses to reveal useful patterns in your own data.",14,false,muted());

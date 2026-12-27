@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Refocus tabs: Home · Money · Goals · Debts · Routine. Settings (nav_more) opens from Home's gear; Plan tools
-     (nav_plan: Budgets | What-if, Shell.planSegment) from Settings. nav_activity stays for older links.
+<!-- Refocus tabs: Home · Money · Goals · Debts · Routine. Settings (nav_more) opens from Home's gear; Plans
+     (nav_plan) from Settings. nav_activity stays for older links.
      "screen" is the destination's screen number in MainActivity.render(). -->
 <navigation xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/main_graph" app:startDestination="@id/nav_overview">
@@ -8,8 +8,8 @@
         <argument android:name="screen" app:argType="integer" android:defaultValue="0" /></fragment>
     <fragment android:id="@+id/nav_activity" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Activity">
         <argument android:name="screen" app:argType="integer" android:defaultValue="2" /></fragment>
-    <fragment android:id="@+id/nav_plan" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Plan tools">
-        <argument android:name="screen" app:argType="integer" android:defaultValue="1" /></fragment>
+    <fragment android:id="@+id/nav_plan" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Plans">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="7" /></fragment>
     <fragment android:id="@+id/nav_goals" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Goals">
         <argument android:name="screen" app:argType="integer" android:defaultValue="3" /></fragment>
     <fragment android:id="@+id/nav_more" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Settings">
@@ -25,22 +25,15 @@
         <argument android:name="screen" app:argType="integer" android:defaultValue="19" /></fragment>
     <fragment android:id="@+id/nav_schedules" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Bills">
         <argument android:name="screen" app:argType="integer" android:defaultValue="6" /></fragment>
-    <fragment android:id="@+id/nav_wallets" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Wallets">
-        <argument android:name="screen" app:argType="integer" android:defaultValue="8" /></fragment>
     <!-- S3: one scenario full screen; which one is Shell.scenarioId (saved across rotation). -->
-    <fragment android:id="@+id/nav_scenario" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Scenario">
+    <fragment android:id="@+id/nav_scenario" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Plan">
         <argument android:name="screen" app:argType="integer" android:defaultValue="10" /></fragment>
     <!-- S2: create a scenario on one screen (draft in Shell.newScenario, saved across rotation). -->
-    <fragment android:id="@+id/nav_scenario_new" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="New scenario">
+    <fragment android:id="@+id/nav_scenario_new" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="New plan">
         <argument android:name="screen" app:argType="integer" android:defaultValue="11" /></fragment>
-    <!-- S5 compare and S6 history (history shows Shell.scenarioId). -->
-    <fragment android:id="@+id/nav_compare" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Compare">
-        <argument android:name="screen" app:argType="integer" android:defaultValue="12" /></fragment>
+    <!-- S6 history (shows Shell.scenarioId). -->
     <fragment android:id="@+id/nav_history" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="History">
         <argument android:name="screen" app:argType="integer" android:defaultValue="13" /></fragment>
-    <!-- S7: propose a budget from Shell.scenarioId. -->
-    <fragment android:id="@+id/nav_propose" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Propose budget">
-        <argument android:name="screen" app:argType="integer" android:defaultValue="14" /></fragment>
     <!-- 4.5: the debt payoff plan, month by month. -->
     <fragment android:id="@+id/nav_payoff" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Payoff plan">
         <argument android:name="screen" app:argType="integer" android:defaultValue="16" /></fragment>

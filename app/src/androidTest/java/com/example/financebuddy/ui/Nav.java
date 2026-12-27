@@ -28,15 +28,9 @@ final class Nav {
         onView(withContentDescription("Settings")).perform(click());
     }
 
-    /** Settings › Plan tools: Budgets is the default half. */
-    static void planTools() {
+    /** Settings › Plans. */
+    static void plans() {
         settings();
-        onView(withText("Plan tools")).perform(scrollTo(), click());
-    }
-
-    /** Settings › Plan tools › What-if (the scenarios). */
-    static void whatIf() {
-        planTools();
-        onView(withText("What-if")).perform(click());
+        onView(withText("Plans")).perform(scrollTo(), click());
     }
 }

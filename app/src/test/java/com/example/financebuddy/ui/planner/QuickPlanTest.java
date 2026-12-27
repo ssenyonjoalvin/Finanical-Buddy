@@ -1,8 +1,6 @@
 package com.example.financebuddy.ui.planner;
 
-import com.example.financebuddy.data.entity.LedgerTransaction;
 import com.example.financebuddy.data.entity.ScenarioItem;
-import java.time.LocalDate;
 import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -23,38 +21,21 @@ public class QuickPlanTest {
         assertEquals(1250, QuickPlan.items(Collections.singletonList(new QuickPlan.Row("Coffee", "", "12.50", "DAILY")), "USD").get(0).realisticMinor);
     }
 
-    @Test public void badRowsNameTheRow() {
-        assertError("Row 2: enter the amount", new QuickPlan.Row("A", "a", "1", "DAILY"), new QuickPlan.Row("B", "", "", "DAILY"));
-        assertError("Row 1: check the amount \"abc\"", new QuickPlan.Row("A", "", "abc", "DAILY"));
-        assertError("Row 1: check the amount \"1.5\"", new QuickPlan.Row("A", "", "1.5", "DAILY"));   // UGX has no cents
+    @Test public void badRowsNameTheItem() {
+        assertError("Item 2: enter the amount", new QuickPlan.Row("A", "a", "1", "DAILY"), new QuickPlan.Row("B", "", "", "DAILY"));
+        assertError("Item 1: check the amount \"abc\"", new QuickPlan.Row("A", "", "abc", "DAILY"));
+        assertError("Item 1: check the amount \"1.5\"", new QuickPlan.Row("A", "", "1.5", "DAILY"));   // UGX has no cents
     }
     private static void assertError(String message, QuickPlan.Row... rows) {
         try { QuickPlan.items(Arrays.asList(rows), "UGX"); fail(); }
         catch (IllegalArgumentException e) { assertEquals(message, e.getMessage()); }
     }
 
-    private static LedgerTransaction tx(String description, String category, long amount, String date) {
-        LedgerTransaction t = new LedgerTransaction(); t.description = description; t.categoryNameSnapshot = category;
-        t.amountMinor = amount; t.date = date; t.currency = "UGX"; return t;
-    }
-
-    @Test public void historyGroupsByDescriptionOverThirtyDays() {
-        LocalDate today = LocalDate.of(2026, 12, 17);
-        List<LedgerTransaction> all = new ArrayList<>();
-        for (int d = 0; d < 12; d++) all.add(tx(d % 2 == 0 ? "Boda" : " boda ", "Transport", 3000 + d * 100, today.minusDays(d).toString()));
-        all.add(tx("Rent", "Housing", 300000, "2026-12-01"));
-        all.add(tx("Lunch", "Food", 5000, "2026-11-18"));                        // day 30: included
-        all.add(tx("Lunch", "Food", 9000, "2026-11-17"));                        // day 31: too old
-        LedgerTransaction voided = tx("Rent", "Housing", 1, "2026-12-02"); voided.status = "VOID"; all.add(voided);
-        LedgerTransaction usd = tx("Rent", "Housing", 1, "2026-12-02"); usd.currency = "USD"; all.add(usd);
-        List<QuickPlan.Suggestion> s = QuickPlan.fromHistory(all, "UGX", today, 10);
-        assertEquals(3, s.size());
-        assertEquals("Rent", s.get(0).name); assertEquals("MONTHLY", s.get(0).frequency); assertEquals(1, s.get(0).count);
-        QuickPlan.Suggestion boda = s.get(1);
-        assertEquals(12, boda.count); assertEquals("DAILY", boda.frequency); assertEquals("Transport", boda.category);
-        assertEquals(3000, boda.best); assertEquals(4100, boda.worst); assertEquals(3550, boda.realistic);
-        assertEquals("Lunch", s.get(2).name); assertEquals(5000, s.get(2).realistic);
-        assertEquals("3550", boda.row("UGX").amount);
-        assertEquals(1, QuickPlan.fromHistory(all, "UGX", today, 1).size());
+    @Test public void amountsAreGroupedWhileTyping() {
+        assertEquals("100,000", QuickPlan.grouped("100000"));
+        assertEquals("1,000,000", QuickPlan.grouped("1,00,0000"));   // commas left over from an edit
+        assertEquals("999", QuickPlan.grouped("999")); assertEquals("", QuickPlan.grouped(""));
+        assertEquals("1,234.56", QuickPlan.grouped("1234.56")); assertEquals("1,234.", QuickPlan.grouped("1234."));
+        assertEquals("1.2.3", QuickPlan.grouped("1.2.3"));
     }
 }

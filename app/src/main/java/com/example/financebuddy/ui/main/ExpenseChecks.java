@@ -8,45 +8,11 @@ import java.util.*;
 
 /**
  * Plain-Java rules for recording an expense, shared by the full expense form and the quick-add sheet.
- * Hard rules (positive amount, budget and category match) stay in the repository; this class holds the
- * soft warnings and the quick-add defaults. No Android types, so every rule is unit-tested.
+ * Hard rules (positive amount, valid wallet and category) stay in the repository; this class holds the
+ * soft warning and the quick-add defaults. No Android types, so every rule is unit-tested.
  */
 public final class ExpenseChecks {
     private ExpenseChecks() {}
-
-    public static boolean within(String date, Budget b) { return date.compareTo(b.startDate) >= 0 && date.compareTo(b.endDate) <= 0; }
-
-    /** Budgets an expense of this currency on this date can go into: not archived, same currency, date inside the period. */
-    public static List<Budget> budgetsFor(FinanceViewModel.State data, String currency, String date) {
-        List<Budget> result = new ArrayList<>();
-        for (Budget b : data.budgets) if (!"ARCHIVED".equals(b.status) && b.currency.equals(currency) && covers(date, b)) result.add(b);
-        return result;
-    }
-
-    /** Does the budget take records dated {@code date}? A repeating budget takes any day from its first start (4.6). */
-    public static boolean covers(String date, Budget b) { return com.example.financebuddy.data.BudgetPeriodPlans.covers(b, date); }
-
-    /** The budget as it applies on {@code day}: for a repeating budget, that period's dates and plan (4.6). */
-    public static Budget forDay(FinanceViewModel.State data, Budget b, String day) {
-        if (!b.repeats) return b;
-        com.example.financebuddy.domain.BudgetPeriods.Period p = com.example.financebuddy.data.BudgetPeriodPlans.periodAt(b, java.time.LocalDate.parse(day));
-        if (p == null) return b;
-        return com.example.financebuddy.data.BudgetPeriodPlans.effective(b, p, com.example.financebuddy.data.BudgetPeriodPlans.override(data.periods, b.id, p));
-    }
-
-    /** The saved row of the period an effective budget stands for, if any. */
-    public static BudgetPeriod periodRow(FinanceViewModel.State data, Budget effective) {
-        if (!effective.repeats) return null;
-        for (BudgetPeriod row : data.periods) if (row.budgetId == effective.id && row.periodStart.equals(effective.startDate)) return row;
-        return null;
-    }
-
-    /** A category's limit in the period an effective budget stands for: a per-period limit, else the budget's rule. */
-    public static long periodLimit(FinanceViewModel.State data, BudgetCategory c, Budget effective) {
-        BudgetPeriod row = periodRow(data, effective);
-        if (row != null) for (BudgetPeriodCategory pc : data.periodCategories) if (pc.periodId == row.id && pc.categoryId == c.id) return pc.limitMinor;
-        return categoryLimit(c, effective);
-    }
 
     /** The categories a form offers: active ones, most recently used first, then by name. */
     public static List<Category> categoryChoices(FinanceViewModel.State data) {
@@ -80,26 +46,6 @@ public final class ExpenseChecks {
         return active.get(0);
     }
 
-    // ---- the sums behind the warnings (moved here from AppScreen so both forms use the same rules)
-
-    public static long budgetExpenses(FinanceViewModel.State data, Budget b) {
-        long sum = 0;
-        for (LedgerTransaction t : data.transactions)
-            if (Objects.equals(t.budgetId, b.id) && t.currency.equals(b.currency) && within(t.date, b)) sum = Math.addExact(sum, t.amountMinor);
-        return sum;
-    }
-
-    public static long categorySpent(FinanceViewModel.State data, BudgetCategory c, Budget b) {
-        long sum = 0;
-        for (LedgerTransaction t : data.transactions)
-            if (Objects.equals(t.categoryId, c.id) && t.currency.equals(b.currency) && within(t.date, b)) sum = Math.addExact(sum, t.amountMinor);
-        return sum;
-    }
-
-    public static long categoryLimit(BudgetCategory c, Budget b) {
-        return BudgetCalculations.categoryLimit(b.incomeMinor, c.allocationType, c.limitMinor, c.allocationPercentBasisPoints);
-    }
-
     /** Cash recorded up to and including {@code day}: income less expenses, savings and debt payments (one expense may be left out, e.g. the one being edited). */
     public static long cashBefore(FinanceViewModel.State data, String currency, String day, Long excludedExpense) {
         long income = 0, expenses = 0, savings = 0, debtPayments = 0;
@@ -111,36 +57,13 @@ public final class ExpenseChecks {
         return BudgetCalculations.actualAvailable(income, expenses, savings, debtPayments);
     }
 
-    /** What a warning is about, with the amount it goes over by (minor units). */
-    public static final class Warning {
-        public static final int BUDGET = 0, CATEGORY = 1, CASH = 2;
-        public final int kind; public final String name; public final long over;
-        Warning(int kind, String name, long over) { this.kind = kind; this.name = name; this.over = over; }
-    }
-
     /**
-     * The soft warnings for saving {@code amount} on {@code day}: over the budget's plan, over the category's limit,
-     * more than the cash recorded so far. {@code old} is the expense being edited (its amount is taken out first), or null.
-     * Same rules the full form has always used; quick-add shows them inline instead of asking to confirm.
+     * How much of {@code amount} is more than the cash recorded so far, or 0 when it fits. {@code old} is the expense being
+     * edited (its amount is taken out first), or null. Only a warning: a genuine expense can always be saved.
      */
-    public static List<Warning> warnings(FinanceViewModel.State data, String currency, String day, long amount,
-                                         Budget budget, BudgetCategory category, LedgerTransaction old) {
-        List<Warning> result = new ArrayList<>();
-        long previous = old == null ? 0 : old.amountMinor;
-        if (budget != null) {
-            budget = forDay(data, budget, day);   // a repeating budget: the period the expense falls in
-            long planned = Math.addExact(Math.addExact(budgetExpenses(data, budget) - (old != null && Objects.equals(old.budgetId, budget.id) ? previous : 0), amount),
-                    Math.addExact(budget.savingsAllocationMinor, budget.debtAllocationMinor));
-            if (planned > budget.incomeMinor) result.add(new Warning(Warning.BUDGET, budget.name, planned - budget.incomeMinor));
-            if (category != null) {
-                long spent = Math.addExact(categorySpent(data, category, budget) - (old != null && Objects.equals(old.categoryId, category.id) ? previous : 0), amount);
-                long limit = periodLimit(data, category, budget);
-                if (spent > limit) result.add(new Warning(Warning.CATEGORY, category.name, spent - limit));
-            }
-        }
+    public static long overCash(FinanceViewModel.State data, String currency, String day, long amount, LedgerTransaction old) {
         long cash = cashBefore(data, currency, day, old == null ? null : old.id);
-        if (amount > cash) result.add(new Warning(Warning.CASH, currency, amount - Math.max(0, cash)));
-        return result;
+        return amount > cash ? amount - Math.max(0, cash) : 0;
     }
 
     /** The date a quick expense may use: not in the future. */

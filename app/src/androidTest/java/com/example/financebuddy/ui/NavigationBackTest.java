@@ -43,7 +43,7 @@ public class NavigationBackTest {
             onView(withText("Bills & reminders")).perform(scrollTo(), click());
             onView(withText("Scheduled")).check(matches(isDisplayed()));
             pressBack();
-            onView(withText("Plan tools")).check(matches(isDisplayed()));
+            onView(withText("Plans")).check(matches(isDisplayed()));
             pressBack();
             onView(withContentDescription("Settings")).check(matches(isDisplayed()));
         }
@@ -52,31 +52,31 @@ public class NavigationBackTest {
     @Test public void tappingMoneyAgainLeavesTheSubScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(tab(R.id.nav_money)).perform(click());
-            onView(withContentDescription("Wallets & transfers: Wallets")).perform(scrollTo(), click());
-            onView(withText("Move money")).check(matches(isDisplayed()));
+            onView(withContentDescription("Decide what your free money is for")).perform(scrollTo(), click());
+            onView(withText("Decide what it's for")).check(matches(isDisplayed()));
             onView(tab(R.id.nav_money)).perform(click());
-            onView(withContentDescription("Wallets & transfers: Wallets")).check(matches(isDisplayed()));
+            onView(withContentDescription("Decide what your free money is for")).check(matches(isDisplayed()));
         }
     }
 
-    /** Money was left on Wallets: coming back shows Wallets again, with Money (not Goals) lit. */
+    /** Money was left on Allocate: coming back shows Allocate again, with Money (not Goals) lit. */
     @Test public void returningToATabOnASubPageLightsThatTab() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(tab(R.id.nav_money)).perform(click());
-            onView(withContentDescription("Wallets & transfers: Wallets")).perform(scrollTo(), click());
+            onView(withContentDescription("Decide what your free money is for")).perform(scrollTo(), click());
             onView(tab(R.id.nav_goals)).perform(click());
             onView(tab(R.id.nav_money)).perform(click());
-            onView(withText("Move money")).check(matches(isDisplayed()));
+            onView(withText("Decide what it's for")).check(matches(isDisplayed()));
             scenario.onActivity(a -> org.junit.Assert.assertEquals(R.id.nav_money, ((com.google.android.material.bottomnavigation.BottomNavigationView) a.findViewById(R.id.navigation)).getSelectedItemId()));
         }
     }
 
     @Test public void rotationKeepsTheScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
-            Nav.planTools();
-            onView(withText("Your budgets")).check(matches(isDisplayed()));
+            Nav.plans();
+            onView(withText("+ New")).check(matches(isDisplayed()));
             scenario.recreate();
-            onView(withText("Your budgets")).check(matches(isDisplayed()));
+            onView(withText("+ New")).check(matches(isDisplayed()));
         }
     }
 

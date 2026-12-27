@@ -48,19 +48,20 @@ public class NavigationSmokeTest {
         FinanceRepository.useInMemoryDatabaseForTesting(context);
     }
 
-    @Test public void navigationAndInvalidBudgetEntryRemainUsable() throws InterruptedException {
+    @Test public void navigationAndInvalidEntryRemainUsable() throws InterruptedException {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             windowFocused(scenario);   // a tap before the window has focus is dropped (seen on the test phone)
-            Nav.planTools();   // Settings › Plan tools, Budgets half
-            onView(withText("Your budgets")).check(matches(isDisplayed()));
-            onView(withText("+ New")).perform(click());
-            onView(withText("Create budget")).check(matches(isDisplayed()));
+            onView(tab(MONEY)).perform(click());
+            onView(withContentDescription("Add a wallet")).perform(androidx.test.espresso.action.ViewActions.scrollTo(), click());   // beside the Wallets heading
+            onView(withText("Add wallet")).check(matches(isDisplayed()));
             onView(withText("Save")).perform(click());
             onView(withText("Check your entry")).check(matches(isDisplayed()));
             onView(withText("OK")).perform(click());
             onView(withText("Cancel")).perform(click());
-            onView(withId(R.id.addButton)).check(matches(not(isDisplayed())));   // Budgets has its own "+ New"
+            Nav.plans();
+            onView(withText("+ New")).check(matches(isDisplayed()));
+            onView(withId(R.id.addButton)).check(matches(not(isDisplayed())));   // Plans has its own "+ New"
             onView(tab(GOALS)).perform(click());
             onView(withText("Your goals")).check(matches(isDisplayed()));
             onView(tab(MONEY)).perform(click());
