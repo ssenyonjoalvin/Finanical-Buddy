@@ -40,9 +40,26 @@ public final class WalletMath {
         return Math.max(0, Math.subtractExact(balance, Math.max(0, reserved)));
     }
 
+    /** How much of {@code reserved} a wallet can really hold: never more than its balance. Every screen shows this figure as "reserved". */
+    public static long held(long balance, long reserved) {
+        return Math.min(Math.max(0, reserved), Math.max(0, balance));
+    }
+
     private static void add(Map<Long, Long> balances, Long accountId, long amount) {
         if (accountId == null || !balances.containsKey(accountId)) return;
         balances.put(accountId, Math.addExact(balances.get(accountId), amount));
+    }
+
+    /**
+     * Provider names already used, A to Z, to suggest in forms. Names differing only in case count once, in the
+     * fee band's spelling when there is one.
+     */
+    public static List<String> providers(List<Account> accounts, List<MobileMoneyFeeBand> bands) {
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);   // add() keeps the first spelling, so bands go first
+        for (MobileMoneyFeeBand b : bands) names.add(b.provider.trim());
+        for (Account a : accounts) names.add(a.provider.trim());
+        names.remove("");
+        return new ArrayList<>(names);
     }
 
     /**

@@ -12,18 +12,19 @@ import java.util.*;
 public final class QuickPlan {
     private QuickPlan() {}
 
-    /** One inline row as typed. Amount strings may be empty; only realistic is required. */
+    /** One inline row as typed. The amount is what the user expects to pay each time. */
     public static final class Row {
-        public String category = "", name = "", best = "", realistic = "", worst = "", frequency = "DAILY";
+        public String category = "", name = "", amount = "", frequency = "DAILY";
         public Row() {}
-        public Row(String category, String name, String best, String realistic, String worst, String frequency) {
-            this.category = category; this.name = name; this.best = best; this.realistic = realistic; this.worst = worst; this.frequency = frequency;
+        public Row(String category, String name, String amount, String frequency) {
+            this.category = category; this.name = name; this.amount = amount; this.frequency = frequency;
         }
-        public boolean blank() { return category.trim().isEmpty() && name.trim().isEmpty() && best.trim().isEmpty() && realistic.trim().isEmpty() && worst.trim().isEmpty(); }
+        public boolean blank() { return category.trim().isEmpty() && name.trim().isEmpty() && amount.trim().isEmpty(); }
     }
 
     /**
-     * Rows → unsaved items, in order. Blank rows are dropped. Best and worst default to realistic; a missing
+     * Rows → unsaved items, in order. Blank rows are dropped. The engine still keeps three cases, so all
+     * three get the one amount (what things really cost comes from the checklist: SpendingSummary). A missing
      * category or name borrows the other one. Throws IllegalArgumentException naming the row (1-based) at fault.
      */
     public static List<ScenarioItem> items(List<Row> rows, String currency) {
@@ -38,11 +39,8 @@ public final class QuickPlan {
             if (i.category.isEmpty()) i.category = i.name;
             if (i.name.isEmpty()) i.name = i.category;
             if (i.name.isEmpty()) throw new IllegalArgumentException(where + "enter a category or a name");
-            if (r.realistic.trim().isEmpty()) throw new IllegalArgumentException(where + "enter the realistic amount");
-            i.realisticMinor = amount(r.realistic, currency, where);
-            i.bestMinor = r.best.trim().isEmpty() ? i.realisticMinor : amount(r.best, currency, where);
-            i.worstMinor = r.worst.trim().isEmpty() ? i.realisticMinor : amount(r.worst, currency, where);
-            if (i.bestMinor > i.realisticMinor || i.realisticMinor > i.worstMinor) throw new IllegalArgumentException(where + "use best ≤ realistic ≤ worst");
+            if (r.amount.trim().isEmpty()) throw new IllegalArgumentException(where + "enter the amount");
+            i.bestMinor = i.realisticMinor = i.worstMinor = amount(r.amount, currency, where);
             i.frequency = r.frequency;
             result.add(i);
         }
@@ -62,7 +60,7 @@ public final class QuickPlan {
     /** Rows copied from an existing plan's items (amounts as plain numbers for editing). */
     public static List<Row> copy(List<ScenarioItem> items, String currency) {
         List<Row> rows = new ArrayList<>();
-        for (ScenarioItem i : items) rows.add(new Row(i.category, i.name, plain(i.bestMinor, currency), plain(i.realisticMinor, currency), plain(i.worstMinor, currency), i.frequency));
+        for (ScenarioItem i : items) rows.add(new Row(i.category, i.name, plain(i.realisticMinor, currency), i.frequency));
         return rows;
     }
     public static String plain(long minor, String currency) { return BigDecimal.valueOf(minor, FinanceMath.precision(currency)).toPlainString(); }
@@ -76,7 +74,7 @@ public final class QuickPlan {
             this.name = name; this.category = category; this.frequency = frequency; this.count = count;
             this.best = best; this.realistic = realistic; this.worst = worst; this.total = total;
         }
-        public Row row(String currency) { return new Row(category, name, plain(best, currency), plain(realistic, currency), plain(worst, currency), frequency); }
+        public Row row(String currency) { return new Row(category, name, plain(realistic, currency), frequency); }
     }
 
     /**

@@ -17,6 +17,7 @@ import static androidx.test.espresso.action.ViewActions.click;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.*;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeFalse;
 
@@ -53,12 +54,13 @@ public class NavigationSmokeTest {
             windowFocused(scenario);   // a tap before the window has focus is dropped (seen on the test phone)
             Nav.planTools();   // Settings › Plan tools, Budgets half
             onView(withText("Your budgets")).check(matches(isDisplayed()));
-            onView(withId(R.id.addButton)).perform(click());
+            onView(withText("+ New")).perform(click());
             onView(withText("Create budget")).check(matches(isDisplayed()));
             onView(withText("Save")).perform(click());
             onView(withText("Check your entry")).check(matches(isDisplayed()));
             onView(withText("OK")).perform(click());
             onView(withText("Cancel")).perform(click());
+            onView(withId(R.id.addButton)).check(matches(not(isDisplayed())));   // Budgets has its own "+ New"
             onView(tab(GOALS)).perform(click());
             onView(withText("Your goals")).check(matches(isDisplayed()));
             onView(tab(MONEY)).perform(click());

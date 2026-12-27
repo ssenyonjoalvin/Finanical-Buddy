@@ -67,6 +67,7 @@ public final class DailyScenarioRepository {
             if (session.status.equals("CLOSED")) requireText(notes, "Reason for adding an expense to a closed day");
             DailyScenarioItem item = new DailyScenarioItem(); item.sessionId = sessionId;
             item.name = name.trim(); item.category = category.trim(); item.notes = notes.trim(); item.unplanned = true;
+            Categories.named(db, item.category);   // joins the app-wide list
             item.position = dao.items(sessionId).size(); item.id = dao.insertItem(item);
             ActualExpenseRecord record = new ActualExpenseRecord(); record.dailyItemId = item.id; record.id = dao.insertRecord(record);
             audit(sessionId, item.id, "ADD_UNPLANNED", "", itemSnapshot(item), notes);
@@ -86,13 +87,61 @@ public final class DailyScenarioRepository {
                 record.status = record.actualMinor == planned ? "PAID_AS_PLANNED" : record.actualMinor < planned ? "PAID_LESS" : "PAID_MORE";
                 record.version++; dao.updateRecord(record);
             }
+            Categories.named(db, item.category);
             dao.updateItem(item);
             audit(item.sessionId, item.id, "EDIT_DAILY_PLAN", before, itemSnapshot(item), reason);
         });
     }
+    /** What the user chose about a tick; the defaults suit a plain one. */
+    public static final class Choice {
+        /** The wallet it was paid from; null keeps the payment's wallet, or uses Cash for a new one. */
+        public Long accountId;
+        /** A budget the user picked; {@link #NO_BUDGET} for none; null to match one automatically. */
+        public Long budgetId;
+        /** An expense already recorded that is this same payment. */
+        public Long existingTransactionId;
+        /** The user said a same-amount expense that day is a different payment. */
+        public boolean separate;
+        public static final long NO_BUDGET = 0;
+    }
+    /** One line of a day's checklist: an item already copied into the day, or a plan item nobody has ticked yet. */
+    public static final class Line {
+        public final long planId; public final String date; public final Long sourceItemId, dailyItemId;
+        public Line(long planId, String date, Long sourceItemId, Long dailyItemId) { this.planId = planId; this.date = date; this.sourceItemId = sourceItemId; this.dailyItemId = dailyItemId; }
+    }
+
+    /** Ticks a line: {@code paid} is recorded as an expense (0 = it cost nothing). The day is started by its first tick. */
+    public void tick(Line line, long paid, Choice choice) {
+        db.runInTransaction(() -> {
+            DailyScenarioItem item = resolve(line);
+            mark(item, paid == 0 ? "FREE_OR_AVOIDED" : paid == item.plannedMinor ? "PAID_AS_PLANNED" : paid < item.plannedMinor ? "PAID_LESS" : "PAID_MORE", paid, choice);
+        });
+    }
+    /** Unticks a line (its expense is voided, or only unlinked if it was recorded elsewhere), or marks it as skipped that day. */
+    public void untick(Line line, boolean skipped) {
+        db.runInTransaction(() -> mark(resolve(line), skipped ? "SKIPPED" : "PENDING", 0, new Choice()));
+    }
+    private DailyScenarioItem resolve(Line line) {
+        if (line.dailyItemId != null) return item(line.dailyItemId);
+        long session = start(line.planId, line.date, "REALISTIC", db.scenarioDao().latestRevision(line.planId));
+        for (DailyScenarioItem i : dao.items(session)) if (Objects.equals(i.sourceItemId, line.sourceItemId)) return i;
+        throw new IllegalArgumentException("This item is no longer in the day's plan");
+    }
+    private void mark(DailyScenarioItem item, String status, long paid, Choice choice) {
+        ActualExpenseRecord record = dao.record(item.id);
+        boolean correction = record.version > 0 || session(item.sessionId).status.equals("CLOSED");
+        outcome(item.id, item.version, record.version, status, paid, "", correction ? "Changed on the checklist" : "", false, choice);
+    }
+
     public void outcome(long itemId, int expectedItemVersion, int expectedRecordVersion, String status,
                         long actual, String custom, String explanation, boolean alternativeTransport,
                         Long existingTransactionId, boolean confirmDistinctPayment) {
+        Choice choice = new Choice(); choice.existingTransactionId = existingTransactionId; choice.separate = confirmDistinctPayment;
+        outcome(itemId, expectedItemVersion, expectedRecordVersion, status, actual, custom, explanation, alternativeTransport, choice);
+    }
+    private void outcome(long itemId, int expectedItemVersion, int expectedRecordVersion, String status,
+                         long actual, String custom, String explanation, boolean alternativeTransport, Choice choice) {
+        final Long existingTransactionId = choice.existingTransactionId; final boolean confirmDistinctPayment = choice.separate;
         db.runInTransaction(() -> {
             DailyScenarioItem item = item(itemId); DailyScenarioSession session = session(item.sessionId);
             ActualExpenseRecord record = dao.record(itemId);
@@ -120,23 +169,29 @@ public final class DailyScenarioRepository {
                     }
                     targetId = target.id; owns = same && record.ownsTransaction;
                 } else if (old != null && record.ownsTransaction) {
-                    old.amountMinor = actual; old.notes = explanation; LedgerWriter.updateExpense(db, old, "Daily checklist outcome");
+                    old.amountMinor = actual; old.notes = explanation; if (choice.accountId != null) old.accountId = choice.accountId;
+                    LedgerWriter.updateExpense(db, old, "Daily checklist outcome");
                     targetId = old.id; owns = true;
                 } else {
                     boolean possibleDuplicate = old != null;
-                    for (LedgerTransaction t : db.dao().getTransactions()) if (t.date.equals(session.date) && t.currency.equals(session.currency) && t.amountMinor == actual && t.status.equals("POSTED")) possibleDuplicate = true;
+                    for (LedgerTransaction t : db.dao().getTransactions()) if (t.date.equals(session.date) && t.currency.equals(session.currency) && t.amountMinor == actual && t.status.equals("POSTED") && !belongsToAnother(t, item)) possibleDuplicate = true;
                     if (possibleDuplicate && !confirmDistinctPayment)
                         throw new IllegalArgumentException("An existing payment may match. Link it, or confirm that this is a separate additional payment");
                     LedgerTransaction target = new LedgerTransaction(); target.date = session.date; target.currency = session.currency;
-                    target.description = item.name; target.amountMinor = actual; target.notes = explanation;
+                    target.description = item.name; target.amountMinor = actual; target.notes = explanation; target.accountId = choice.accountId;
                     target.clientReference = "daily:" + item.id + ":" + UUID.randomUUID();
-                    if (session.scenarioId != null) BudgetLinks.tag(db, target, session.scenarioId, item.category);
+                    if (choice.budgetId != null && choice.budgetId != Choice.NO_BUDGET) target.budgetId = choice.budgetId;
+                    if (session.scenarioId != null && !Objects.equals(choice.budgetId, Choice.NO_BUDGET)) BudgetLinks.tag(db, target, session.scenarioId, item.category);
+                    else { Category named = Categories.named(db, item.category); if (named != null) target.globalCategoryId = named.id; }
+                    if (!Objects.equals(choice.budgetId, Choice.NO_BUDGET)) BudgetLinks.count(db, target);
                     targetId = LedgerWriter.insertExpense(db, target); owns = true;
                 }
             } else if (existingTransactionId != null) throw new IllegalArgumentException("Zero or pending outcomes cannot link a monetary transaction");
             Long previousId = record.transactionId; boolean deletePrevious = record.ownsTransaction && previousId != null && !Objects.equals(previousId, targetId);
             record.transactionId = targetId; record.ownsTransaction = owns; record.status = status; record.actualMinor = actual;
             record.explanation = explanation.trim(); record.customOutcome = custom.trim(); record.alternativeTransport = alternativeTransport; record.version++;
+            LedgerTransaction paidWith = targetId == null ? null : db.dao().getTransaction(targetId);
+            record.accountId = paidWith == null ? null : paidWith.accountId;
             dao.updateRecord(record);
             if (deletePrevious && old != null && "POSTED".equals(old.status)) { // void, not delete: the payment stays in history
                 LedgerTransaction voidedBefore = db.dao().getTransaction(old.id);
@@ -155,6 +210,11 @@ public final class DailyScenarioRepository {
             String before = json(session); session.status = closed ? "CLOSED" : "OPEN"; session.version++; dao.updateSession(session);
             audit(id, null, closed ? "CLOSE" : "REOPEN", before, json(session), reason);
         });
+    }
+    /** Two items may cost the same (4,000 to work, 4,000 home): a payment that already is another item's cannot be this one. */
+    private boolean belongsToAnother(LedgerTransaction t, DailyScenarioItem item) {
+        ActualExpenseRecord link = dao.linked(t.id);
+        return link != null && link.dailyItemId != item.id;
     }
     private void validateLink(DailyScenarioSession s, DailyScenarioItem i, ActualExpenseRecord r, LedgerTransaction t) {
         if (t == null || !t.status.equals("POSTED") || !t.currency.equals(s.currency) || !t.date.equals(s.date))

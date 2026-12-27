@@ -40,13 +40,13 @@ public class DebtPayoffDeviceTest {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(Nav.tab(R.id.nav_debts)).perform(click());
             // 10,000 a month in minimums: the small loan clears in month 2, then everything goes to the big one
+            onView(withText(containsString("(11 months)"))).check(matches(isDisplayed()));   // the summary under the debts
+            onView(withText("Payoff plan")).perform(scrollTo(), click());
             onView(withText(containsString("(11 months)"))).check(matches(isDisplayed()));
             onView(withHint(containsString("Extra each month"))).perform(replaceText("10000"));
             onView(withText(containsString("5 months sooner"))).check(matches(isDisplayed()));
             onView(withText(containsString("Small loan → Big loan"))).check(matches(isDisplayed()));
-            onView(withText("Month by month")).perform(scrollTo(), click());
-            onView(withText("Payoff plan · Snowball")).check(matches(isDisplayed()));
-            onView(withText(containsString("Small loan paid off"))).check(matches(isDisplayed()));
+            onView(withText(containsString("Small loan paid off"))).perform(scrollTo()).check(matches(isDisplayed()));
         }
     }
 }

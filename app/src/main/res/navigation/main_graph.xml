@@ -41,13 +41,16 @@
     <!-- S7: propose a budget from Shell.scenarioId. -->
     <fragment android:id="@+id/nav_propose" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Propose budget">
         <argument android:name="screen" app:argType="integer" android:defaultValue="14" /></fragment>
-    <!-- S8: one day's checklist (Shell.dailyId). -->
-    <fragment android:id="@+id/nav_daily" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Daily checklist">
-        <argument android:name="screen" app:argType="integer" android:defaultValue="15" /></fragment>
     <!-- 4.5: the debt payoff plan, month by month. -->
     <fragment android:id="@+id/nav_payoff" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Payoff plan">
         <argument android:name="screen" app:argType="integer" android:defaultValue="16" /></fragment>
     <!-- Phase 5: import a bank or mobile-money statement (CSV). -->
     <fragment android:id="@+id/nav_import" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Import statement">
         <argument android:name="screen" app:argType="integer" android:defaultValue="17" /></fragment>
+    <!-- v10: the app-wide category list, from Settings. -->
+    <fragment android:id="@+id/nav_categories" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Categories">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="20" /></fragment>
+    <!-- Past spending per day, week or month, from Home and Money. -->
+    <fragment android:id="@+id/nav_spending" android:name="com.example.financebuddy.ui.main.ScreenFragment" android:label="Spending log">
+        <argument android:name="screen" app:argType="integer" android:defaultValue="21" /></fragment>
 </navigation>

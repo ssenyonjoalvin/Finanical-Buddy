@@ -6,6 +6,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import com.example.financebuddy.R;
+import com.example.financebuddy.data.Categories;
 import com.example.financebuddy.data.FinanceRepository;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.StatementImport;
@@ -30,7 +31,8 @@ public final class StatementImportScreen extends AppScreen {
         /** Budget for ticked lines: null = automatic (the budget covering each date), -1 = none, else the budget. */
         Long budgetChoice;
         final Map<String, Boolean> ticked = new HashMap<>();
-        final Map<String, Long> categories = new HashMap<>();
+        /** Line key → app-wide category; and the budget picked when several limit that category. */
+        final Map<String, Long> categories = new HashMap<>(), budgets = new HashMap<>();
         String error;
         /** 0 file, 1 columns, 2 review, 3 done. */
         int step;
@@ -54,7 +56,7 @@ public final class StatementImportScreen extends AppScreen {
     /** The file's text has been read (picker result or a test): detect its columns, and skip ahead when they're certain. */
     public void loaded(String name, String text) {
         State s = state();
-        s.fileName = name; s.text = text; s.ticked.clear(); s.categories.clear(); s.error = null; s.table = null; s.mapping = null; s.filter = 0;
+        s.fileName = name; s.text = text; s.ticked.clear(); s.categories.clear(); s.budgets.clear(); s.error = null; s.table = null; s.mapping = null; s.filter = 0;
         try {
             s.table = StatementImport.read(text); s.mapping = StatementImport.detect(s.table);
             s.step = s.mapping.complete() && !s.mapping.dateFormat.isEmpty() && !s.mapping.dateAmbiguous ? 2 : 1;
@@ -95,7 +97,7 @@ public final class StatementImportScreen extends AppScreen {
         String[] names = new String[wallets.size()];
         int selected = 0;
         for (int i = 0; i < wallets.size(); i++) { names[i] = wallets.get(i).name; if (wallets.get(i).id == s.walletId) selected = i; }
-        app.kit.pills(app.content, names, selected, i -> { s.walletId = wallets.get(i).id; s.budgetChoice = null; s.categories.clear(); app.host.render(); });
+        app.kit.pills(app.content, names, selected, i -> { s.walletId = wallets.get(i).id; s.budgetChoice = null; s.categories.clear(); s.budgets.clear(); app.host.render(); });
         // the big "drop in your statement" tile
         LinearLayout tile = card();
         tile.setGravity(Gravity.CENTER_HORIZONTAL); tile.setPadding(dp(20), dp(28), dp(20), dp(28));
@@ -215,6 +217,16 @@ public final class StatementImportScreen extends AppScreen {
         return null;
     }
 
+    /** The budget a line goes into, now that its category is known. */
+    private Budget target(State s, StatementImport.Line l, String currency) {
+        Long category = s.categories.get(l.key);
+        if (category == null || l.moneyIn || s.budgetChoice != null) return budgetFor(s, l, currency);
+        Categories.Match m = Categories.match(app.data.budgets, app.data.categories, category, currency, l.date.toString());
+        Long picked = s.budgets.get(l.key);
+        for (Budget b : m.choices) if (picked != null && b.id == picked) return b;
+        return m.mustAsk() ? null : m.line != null ? m.budget : budgetFor(s, l, currency);
+    }
+
     private void review(State s, Account wallet, StatementImport.Result result) {
         List<StatementImport.Match> matches = StatementImport.match(result.lines, existing(wallet.currency, wallet.id));
         int fresh = 0, likely = 0, done = 0; long in = 0, out = 0; int count = 0;
@@ -228,13 +240,13 @@ public final class StatementImportScreen extends AppScreen {
         // hero: what will be imported
         LinearLayout hero = app.homeWidgets.gradientCard(app.content);
         LinearLayout top = new LinearLayout(activity); top.setGravity(Gravity.CENTER_VERTICAL); hero.addView(top);
-        TextView file = new TextView(activity); file.setText(s.fileName + " · " + wallet.name); file.setTextSize(13); file.setTextColor(app.homeWidgets.onCardMuted());
+        TextView file = new TextView(activity); file.setText(s.fileName + " · " + wallet.name); file.setTextSize(14); file.setTextColor(app.homeWidgets.onCardMuted());
         top.addView(file, new LinearLayout.LayoutParams(0, -2, 1));
         TextView adjust = new TextView(activity); adjust.setText("Columns ✓ · Adjust"); adjust.setTextSize(12); adjust.setTextColor(app.homeWidgets.onCard());
         adjust.setMinHeight(dp(48)); adjust.setGravity(Gravity.CENTER_VERTICAL); adjust.setPadding(dp(8), 0, 0, 0);
         adjust.setOnClickListener(v -> { s.step = 1; app.host.render(); }); adjust.setContentDescription("Adjust columns");
         top.addView(adjust);
-        TextView big = new TextView(activity); big.setTextSize(30); big.setTypeface(null, Typeface.BOLD); big.setTextColor(app.homeWidgets.onCard());
+        TextView big = new TextView(activity); big.setTextSize(32); big.setTypeface(null, Typeface.BOLD); big.setTextColor(app.homeWidgets.onCard());
         big.setText(count + (count == 1 ? " line to import" : " lines to import")); hero.addView(big);
         TextView sums = new TextView(activity); sums.setTextSize(14); sums.setTypeface(null, Typeface.BOLD); sums.setTextColor(app.homeWidgets.onCard());
         sums.setText("+" + money(in, wallet.currency) + " in   −" + money(out, wallet.currency) + " out"); hero.addView(sums);
@@ -278,13 +290,12 @@ public final class StatementImportScreen extends AppScreen {
         StatementImport.Line l = m.line;
         boolean imported = m.status == StatementImport.Status.ALREADY_IMPORTED, likely = m.status == StatementImport.Status.LIKELY_DUPLICATE;
         String what = l.description.isEmpty() ? (l.moneyIn ? "Money in" : "Money out") : l.description;
-        Budget b = budgetFor(s, l, wallet.currency);
-        Long cat = s.categories.get(l.key);
-        if (cat != null && (b == null || !categoryIn(cat, b))) { s.categories.remove(l.key); cat = null; }
+        Budget b = target(s, l, wallet.currency);
+        Category cat = app.data.category(s.categories.get(l.key));
         String sub = imported ? "Already imported · " + l.date.format(DAY)
                 : likely ? "Possible duplicate of " + recorded(m.existing)
-                : l.date.format(DAY) + (l.moneyIn ? " · Income" : cat != null ? " · " + categoryName(cat) : b != null ? " · " + b.name : "");
-        LinearLayout row = app.kit.row(list, app.kit.forName(cat != null ? categoryName(cat) : what, l.moneyIn), what, sub,
+                : l.date.format(DAY) + (l.moneyIn ? " · Income" : cat != null ? " · " + cat.name + (b != null ? " · " + b.name : "") : b != null ? " · " + b.name : "");
+        LinearLayout row = app.kit.row(list, app.kit.forName(cat != null ? cat.name : what, l.moneyIn), what, sub,
                 (l.moneyIn ? "+" : "−") + money(l.amount, wallet.currency), l.moneyIn ? GREEN : RED, null);
         if (likely) ((TextView) ((LinearLayout) row.getChildAt(1)).getChildAt(1)).setTextColor(ORANGE);
         CheckBox tick = new CheckBox(activity);
@@ -295,16 +306,16 @@ public final class StatementImportScreen extends AppScreen {
         tick.setMinWidth(dp(48)); tick.setMinHeight(dp(48));
         row.addView(tick);
         if (!imported) { row.setClickable(true); row.setOnClickListener(v -> tick.toggle()); }
-        // expense lines with a budget: long-press (or the category pill) picks a category
-        if (!imported && !l.moneyIn && b != null && tick.isChecked()) {
-            final Long current = cat;
-            row.setOnLongClickListener(v -> { chooseCategory(s, l, b, current); return true; });
+        // expense lines: long-press (or the category pill) picks a category
+        if (!imported && !l.moneyIn && tick.isChecked()) {
+            final String current = cat == null ? null : cat.name;
+            row.setOnLongClickListener(v -> { chooseCategory(s, l, wallet.currency, cat); return true; });
             com.example.financebuddy.ui.common.A11y.onTap(row, "tick or untick");
-            TextView pill = new TextView(activity); pill.setText((current == null ? "Pick a category" : categoryName(current)) + " ▾"); pill.setTextSize(12);
+            TextView pill = new TextView(activity); pill.setText((current == null ? "Pick a category" : current) + " ▾"); pill.setTextSize(12);
             pill.setTextColor(app.homeWidgets.color(R.color.fb_on_tint)); pill.setMinHeight(dp(48)); pill.setGravity(Gravity.CENTER_VERTICAL);
             pill.setPadding(dp(54), 0, 0, 0);
-            pill.setContentDescription("Category for " + what + ", now " + categoryName(current));
-            pill.setOnClickListener(v -> chooseCategory(s, l, b, current));
+            pill.setContentDescription("Category for " + what + ", now " + (current == null ? "Uncategorized" : current));
+            pill.setOnClickListener(v -> chooseCategory(s, l, wallet.currency, cat));
             list.addView(pill);
         }
         app.kit.rise(row, order);
@@ -313,32 +324,43 @@ public final class StatementImportScreen extends AppScreen {
     private String recorded(StatementImport.Existing e) {
         if (e == null) return "";
         if (e.moneyIn) { for (Income i : app.data.income) if (i.id == e.id) return i.source + ", " + e.date.format(DAY); }
-        else for (LedgerTransaction t : app.data.transactions) if (t.id == e.id) return (t.description.isEmpty() ? categoryName(t.categoryId) : t.description) + ", " + e.date.format(DAY);
+        else for (LedgerTransaction t : app.data.transactions) if (t.id == e.id) return (t.description.isEmpty() ? app.data.categoryName(t) : t.description) + ", " + e.date.format(DAY);
         return e.date.format(DAY);
     }
 
-    private boolean categoryIn(long categoryId, Budget b) { for (BudgetCategory c : app.data.categories) if (c.id == categoryId) return c.budgetId == b.id; return false; }
-
-    private void chooseCategory(State s, StatementImport.Line l, Budget b, Long current) {
-        List<BudgetCategory> cats = new ArrayList<>();
-        for (BudgetCategory c : app.data.categories) if (c.budgetId == b.id) cats.add(c);
-        String[] labels = new String[cats.size() + 1];
-        labels[0] = "Uncategorized";
-        int selected = 0;
-        for (int i = 0; i < cats.size(); i++) { labels[i + 1] = cats.get(i).name; if (current != null && cats.get(i).id == current) selected = i + 1; }
-        new MaterialAlertDialogBuilder(activity).setTitle("Category").setSingleChoiceItems(labels, selected, (d, w) -> {
-            if (w == 0) s.categories.remove(l.key); else s.categories.put(l.key, cats.get(w - 1).id);
-            d.dismiss(); app.host.render();
+    private void chooseCategory(State s, StatementImport.Line l, String currency, Category current) {
+        List<Category> cats = ExpenseChecks.categoryChoices(app.data);
+        if (current != null && !cats.contains(current)) cats.add(0, current);
+        String[] labels = new String[cats.size() + 2];
+        labels[0] = "Uncategorized"; labels[labels.length - 1] = CategorySpinner.NEW;
+        for (int i = 0; i < cats.size(); i++) labels[i + 1] = cats.get(i).name;
+        new MaterialAlertDialogBuilder(activity).setTitle("Category").setSingleChoiceItems(labels, current == null ? 0 : cats.indexOf(current) + 1, (d, w) -> {
+            d.dismiss();
+            if (w == labels.length - 1) { CategorySpinner.create(app, c -> setCategory(s, l, currency, c)); return; }
+            setCategory(s, l, currency, w == 0 ? null : cats.get(w - 1));
         }).show();
+    }
+    private void setCategory(State s, StatementImport.Line l, String currency, Category c) {
+        s.budgets.remove(l.key);
+        if (c == null) s.categories.remove(l.key); else s.categories.put(l.key, c.id);
+        app.host.render();
+        if (c == null || s.budgetChoice != null) return;
+        List<Budget> choices = Categories.match(app.data.budgets, app.data.categories, c.id, currency, l.date.toString()).choices;
+        if (choices.isEmpty()) return;
+        String[] names = new String[choices.size()];
+        for (int i = 0; i < names.length; i++) names[i] = choices.get(i).name;
+        new MaterialAlertDialogBuilder(activity).setTitle("Which budget does this " + c.name + " count in?")
+                .setItems(names, (d, w) -> { s.budgets.put(l.key, choices.get(w).id); app.host.render(); }).setNegativeButton("No budget", null).show();
     }
 
     private void save(State s, Account wallet, List<StatementImport.Match> matches) {
         List<FinanceRepository.ImportRow> rows = new ArrayList<>();
         for (StatementImport.Match m : matches) {
             if (m.status == StatementImport.Status.ALREADY_IMPORTED || !Boolean.TRUE.equals(s.ticked.get(m.line.key))) continue;
-            Budget b = budgetFor(s, m.line, wallet.currency);
-            Long cat = m.line.moneyIn || b == null ? null : s.categories.get(m.line.key);
-            rows.add(new FinanceRepository.ImportRow(m.line, b == null ? null : b.id, cat));
+            Budget b = target(s, m.line, wallet.currency);
+            Long cat = m.line.moneyIn ? null : s.categories.get(m.line.key);
+            BudgetCategory limit = b == null ? null : Categories.line(app.data.categories, b.id, cat, null);
+            rows.add(new FinanceRepository.ImportRow(m.line, b == null ? null : b.id, limit == null ? null : limit.id, cat));
         }
         int chosen = rows.size();
         app.model.repository.execute(() -> {

@@ -52,7 +52,11 @@ public class ScenarioScreenDeviceTest {
         }
     }
 
-    private static void shown(String text) { onView(withText(text)).check(matches(isAssignableFrom(TextView.class))); }
+    /** Saving happens off the main thread and the page redraws after it: wait up to 5 s for the text. */
+    private static void shown(String text) {
+        for (int n = 0; ; n++) try { onView(withText(text)).check(matches(isAssignableFrom(TextView.class))); return; }
+        catch (androidx.test.espresso.NoMatchingViewException notYet) { if (n == 50) throw notYet; android.os.SystemClock.sleep(100); }
+    }
     /** The amount appears in the same table row as the label (cells of a row are siblings). */
     private static void inRow(String label, String text) {
         onView(allOf(withText(text), hasSibling(withText(label)))).check(matches(isAssignableFrom(TextView.class)));
@@ -65,20 +69,19 @@ public class ScenarioScreenDeviceTest {
             Nav.whatIf();   // Settings › Plan tools › What-if
             onView(withText(org.hamcrest.Matchers.startsWith("Normal working day"))).perform(scrollTo(), click());   // S1 card
             onView(withText("Project from another date")).perform(scrollTo(), click());
-            onView(allOf(isAssignableFrom(EditText.class), withText(LocalDate.now().toString()))).perform(replaceText("2027-01-15"));
+            onView(allOf(isAssignableFrom(EditText.class), withText(com.example.financebuddy.ui.common.Dates.field(LocalDate.now())))).perform(replaceText("2027-01-15"));
             onView(withText("Review / save")).perform(click());
 
             // S3's cards: this month (January 2027) as of the chosen date
             shown("2027-01-01 – 2027-01-31 · 21 planned days");
-            shown("147,000"); shown("294,000"); shown("588,000");
+            shown(ugx(294_000));                                    // one planned figure, no best or worst guesses
+            onView(withText(ugx(588_000))).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
             shown("Projected as of 2027-01-15, not today.");
             onView(withText("All windows, categories & planned vs actual")).perform(scrollTo(), click());
             shown("Projections · as of 2027-01-15");
             String january = "This month\n2027-01-01 – 2027-01-31", year = "This year\n2027-01-01 – 2027-12-31";
             inRow(january, "21");
-            inRow(january, ugx(294_000));      // January 2027: 21 working days × 14,000 (realistic)
-            inRow(january, ugx(147_000));      // best case: half of each item
-            inRow(january, ugx(588_000));      // worst case: double
+            inRow(january, ugx(294_000));      // January 2027: 21 working days × 14,000 
             inRow(year, "261");
             inRow(year, ugx(3_654_000));       // calendar year 2027: 261 working days
             inRow("Average month\n(this year ÷ 12)", ugx(304_500));
@@ -168,12 +171,13 @@ public class ScenarioScreenDeviceTest {
             Nav.whatIf();
             onView(withText("+ New")).perform(click());
             onView(withHint("Name, e.g. Work day")).perform(replaceText("Weekend"));
-            onView(withHint("Category")).perform(scrollTo(), replaceText("Transport"));
+            Nav.pick(withContentDescription("Category"), "Transport");
             onView(withHint("Name (optional)")).perform(scrollTo(), replaceText("Boda"));
-            onView(withHint("Realistic")).perform(scrollTo(), replaceText("7000"));
+            onView(withHint("Amount")).perform(scrollTo(), replaceText("7000"));
             onView(withText(org.hamcrest.Matchers.startsWith("A planned day UGX"))).check(matches(isAssignableFrom(TextView.class)));
             scenario.recreate();                                   // rotation: the draft comes back from the bundle
-            onView(withHint("Realistic")).perform(scrollTo()).check(matches(withText("7000")));
+            onView(withHint("Amount")).perform(scrollTo()).check(matches(withText("7000")));
+            onView(withContentDescription("Category")).check(matches(withSpinnerText("Transport")));
             onView(withHint("Name, e.g. Work day")).perform(scrollTo()).check(matches(withText("Weekend")));
             onView(withText("Save")).perform(scrollTo(), click());
             shown("Expense items (1)");                             // S3 page of the new plan
@@ -181,7 +185,8 @@ public class ScenarioScreenDeviceTest {
             for (ScenarioPlan plan : scenarios.dao.plans()) if (plan.name.equals("Weekend")) saved = plan;
             org.junit.Assert.assertNotNull(saved);
             ScenarioItem item = scenarios.dao.activeItems(saved.id).get(0);
-            org.junit.Assert.assertEquals(7000, item.bestMinor);   // best and worst default to realistic
+            org.junit.Assert.assertEquals("Transport", item.category);
+            org.junit.Assert.assertEquals(7000, item.bestMinor);   // the one amount fills all three cases
             org.junit.Assert.assertEquals(7000, item.worstMinor);
             androidx.test.espresso.Espresso.pressBack();            // Back skips the finished form
             onView(withText("+ New")).check(matches(isDisplayed()));
@@ -194,7 +199,7 @@ public class ScenarioScreenDeviceTest {
             openPage();
             onView(withText("What if…?")).perform(scrollTo(), click());
             Thread.sleep(600);                                       // the sheet slides up (animations stay on)
-            onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Lunch realistic amount"))).perform(replaceText("2000"));
+            onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Lunch amount"))).perform(replaceText("2000"));
             onView(withText("12 months")).perform(scrollTo(), click());   // the plan starts in 2027: this month has no spending
             // Lunch 4,000 → 2,000 on every planned day: spending goes down, shown with an arrow and words
             for (int n = 0; n < 50; n++) {
@@ -237,7 +242,7 @@ public class ScenarioScreenDeviceTest {
             openPage();
             onView(withText("Propose a budget from this plan")).perform(scrollTo(), click());
             // January 2027 (the plan's first month): 21 working days
-            shown("21 planned days · realistic case");
+            shown("21 planned days");
             onView(allOf(withText("189,000"), hasSibling(withText("Transport")))).check(matches(isDisplayed()));
             onView(withText("Short by")).check(matches(isAssignableFrom(TextView.class)));      // no income entered yet
             onView(A11yChecks.withA11yHint(org.hamcrest.Matchers.startsWith("Planned income"))).perform(scrollTo(), replaceText("300000"));

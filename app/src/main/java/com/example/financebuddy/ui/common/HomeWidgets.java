@@ -25,7 +25,7 @@ public final class HomeWidgets {
     public LinearLayout gradientCard(LinearLayout parent) {
         LinearLayout box = new LinearLayout(ui.activity); box.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{color(R.color.fb_card_start), color(R.color.fb_card_end)});
-        bg.setCornerRadius(ui.dp(22));
+        bg.setCornerRadius(ui.dp(Ui.CARD));
         box.setBackground(bg); box.setPadding(ui.dp(20), ui.dp(18), ui.dp(20), ui.dp(18));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, ui.dp(12), 0, 0);
         parent.addView(box, p); return box;
@@ -49,10 +49,14 @@ public final class HomeWidgets {
         parent.addView(row, p); return row;
     }
     /** Badge over a label; the whole tile is one 48 dp+ touch target announced as the label. */
-    public View quickAction(LinearLayout row, String glyph, String label, Runnable action) {
+    public View quickAction(LinearLayout row, int icon, String label, Runnable action) {
         LinearLayout tile = new LinearLayout(ui.activity); tile.setOrientation(LinearLayout.VERTICAL); tile.setGravity(Gravity.CENTER_HORIZONTAL);
         tile.setPadding(0, ui.dp(6), 0, ui.dp(6)); tile.setMinimumHeight(ui.dp(48));
-        tile.addView(badge(glyph, 48), new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+        android.widget.ImageView badge = new android.widget.ImageView(ui.activity); badge.setImageResource(icon);
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(color(R.color.fb_on_tint))); badge.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14));
+        GradientDrawable bg = new GradientDrawable(); bg.setShape(GradientDrawable.OVAL); bg.setColor(color(R.color.fb_tint)); badge.setBackground(bg);
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.addView(badge, new LinearLayout.LayoutParams(ui.dp(52), ui.dp(52)));
         TextView text = new TextView(ui.activity); text.setText(label); text.setTextSize(12); text.setGravity(Gravity.CENTER); text.setPadding(0, ui.dp(6), 0, 0);
         tile.addView(text);
         tile.setClickable(true); tile.setFocusable(true); tile.setContentDescription(label);
@@ -93,13 +97,13 @@ public final class HomeWidgets {
     /** A section title with an optional "See all" link on the right. */
     public void sectionHeader(LinearLayout parent, String title, String link, Runnable onLink) {
         LinearLayout row = new LinearLayout(ui.activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, ui.dp(20), 0, ui.dp(4));
-        TextView t = new TextView(ui.activity); t.setText(title); t.setTextSize(18); t.setTypeface(null, Typeface.BOLD);
+        row.setPadding(0, ui.dp(16), 0, 0); row.setMinimumHeight(ui.dp(48));
+        TextView t = new TextView(ui.activity); t.setText(title); t.setTextSize(20); t.setTypeface(null, Typeface.BOLD);
         androidx.core.view.ViewCompat.setAccessibilityHeading(t, true);   // API 28+ only without the compat call
         row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         if (link != null) {
-            TextView l = new TextView(ui.activity); l.setText(link + " ›"); l.setTextSize(13); l.setTextColor(color(R.color.fb_on_tint));
-            l.setMinHeight(ui.dp(48)); l.setGravity(Gravity.CENTER_VERTICAL); l.setPadding(ui.dp(12), 0, 0, 0);
+            TextView l = new TextView(ui.activity); l.setText(link + " ›"); l.setTextSize(14); l.setTextColor(color(R.color.fb_on_tint));
+            l.setMinHeight(ui.dp(48)); l.setMinWidth(ui.dp(56)); l.setGravity(Gravity.CENTER_VERTICAL | Gravity.END); l.setPadding(ui.dp(12), 0, 0, 0);
             l.setOnClickListener(v -> onLink.run()); l.setContentDescription(link + ": " + title);
             row.addView(l);
         }
@@ -108,26 +112,36 @@ public final class HomeWidgets {
 
     /**
      * A pill-shaped switch (Week | Month | Year, Budgets | Planner). {@code onSelect} gets the chosen index;
-     * the caller redraws. Each option is a 48 dp target and is announced as selected or not.
+     * the caller redraws what depends on it. The highlight moves here, so a page that only redraws its figures stays right. Each option is a 48 dp target and is announced as selected or not.
      */
     public LinearLayout segmented(LinearLayout parent, String[] options, int selected, java.util.function.IntConsumer onSelect) {
         LinearLayout row = new LinearLayout(ui.activity); row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
-        GradientDrawable bg = new GradientDrawable(); bg.setColor(color(R.color.fb_track)); bg.setCornerRadius(ui.dp(24)); row.setBackground(bg);
+        GradientDrawable bg = new GradientDrawable(); bg.setColor(color(R.color.fb_track)); bg.setCornerRadius(ui.dp(Ui.PILL)); row.setBackground(bg);
         for (int i = 0; i < options.length; i++) {
             int index = i;
             TextView o = new TextView(ui.activity); o.setText(options[i]); o.setGravity(Gravity.CENTER); o.setTextSize(14); o.setMinHeight(ui.dp(48));
-            if (i == selected) {
-                GradientDrawable on = new GradientDrawable(); on.setColor(color(R.color.fb_card_end)); on.setCornerRadius(ui.dp(20)); o.setBackground(on);
-                o.setTextColor(onCard()); o.setTypeface(null, Typeface.BOLD);
-            }
-            o.setSelected(i == selected);
-            o.setContentDescription(options[i] + (i == selected ? ", selected" : ""));
-            o.setOnClickListener(v -> { if (index != selected) onSelect.accept(index); });
+            o.setTag(o.getTextColors());   // to go back to when another option is chosen
+            mark(o, options[i], i == selected);
+            o.setOnClickListener(v -> {
+                if (v.isSelected()) return;
+                for (int n = 0; n < options.length; n++) mark((TextView) row.getChildAt(n), options[n], n == index);
+                onSelect.accept(index);
+            });
             row.addView(o, new LinearLayout.LayoutParams(0, -2, 1));
         }
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, ui.dp(12), 0, 0);
         parent.addView(row, p);
         return row;
+    }
+
+    private void mark(TextView o, String name, boolean on) {
+        GradientDrawable fill = null;
+        if (on) { fill = new GradientDrawable(); fill.setColor(color(R.color.fb_card_end)); fill.setCornerRadius(ui.dp(Ui.PILL)); }
+        o.setBackground(fill);
+        if (on) o.setTextColor(onCard()); else o.setTextColor((android.content.res.ColorStateList) o.getTag());
+        o.setTypeface(null, on ? Typeface.BOLD : Typeface.NORMAL);
+        o.setSelected(on);
+        o.setContentDescription(name + (on ? ", selected" : ""));
     }
 
     private LinearLayout column() { LinearLayout c = new LinearLayout(ui.activity); c.setOrientation(LinearLayout.VERTICAL); return c; }

@@ -32,6 +32,7 @@ public class FinanceViewModel extends AndroidViewModel {
         state.setValue(current);
         state.addSource(repository.dao.observeBudgets(), value -> publish(next -> next.budgets = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeCategories(), value -> publish(next -> next.categories = Collections.unmodifiableList(value)));
+        state.addSource(repository.dao.observeGlobalCategories(), value -> publish(next -> next.globalCategories = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeIncome(), value -> publish(next -> next.income = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeTransactions(), value -> publish(next -> next.transactions = Collections.unmodifiableList(value)));
         state.addSource(repository.dao.observeDebts(), value -> publish(next -> next.debts = Collections.unmodifiableList(value)));
@@ -61,7 +62,10 @@ public class FinanceViewModel extends AndroidViewModel {
     /** A snapshot of all observed tables. The view model publishes a new one per change, with read-only lists. */
     public static class State {
         public List<Budget> budgets = new ArrayList<>();
+        /** Budget limits: one line per category per budget. */
         public List<BudgetCategory> categories = new ArrayList<>();
+        /** v10: the app-wide category list, archived ones included. */
+        public List<Category> globalCategories = new ArrayList<>();
         public List<Income> income = new ArrayList<>();
         public List<LedgerTransaction> transactions = new ArrayList<>();
         public List<Debt> debts = new ArrayList<>();
@@ -86,10 +90,19 @@ public class FinanceViewModel extends AndroidViewModel {
         public List<Reservation> reservations = new ArrayList<>();
         public List<WishlistItem> wishlist = new ArrayList<>();
         public List<AnnualPlan> annualPlans = new ArrayList<>();
+        public Category category(Long id) { if (id != null) for (Category c : globalCategories) if (c.id == id) return c; return null; }
+        /** What an expense was spent on, by today's name, or "Uncategorized". */
+        public String categoryName(LedgerTransaction t) {
+            Category c = category(t.globalCategoryId);
+            if (c != null) return c.name;
+            if (t.categoryId != null) for (BudgetCategory line : categories) if (line.id == t.categoryId) return line.name;
+            return "Uncategorized";
+        }
         State copy() {
             State s = new State();
             s.budgets = budgets;
             s.categories = categories;
+            s.globalCategories = globalCategories;
             s.income = income;
             s.transactions = transactions;
             s.debts = debts;

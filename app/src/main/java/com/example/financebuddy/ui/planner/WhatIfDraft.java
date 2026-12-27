@@ -4,7 +4,7 @@ import com.example.financebuddy.domain.WhatIf;
 import java.util.*;
 
 /**
- * S4's unsaved what-if, plain Java. Live editors (an item's realistic amount, removing an item, days per month)
+ * S4's unsaved what-if, plain Java. Live editors (an item's amount, removing an item, days per month)
  * keep one entry each and can be undone by typing the base value again; other changes ("+ Add a change")
  * form a list. {@link #deltas()} is what the engine applies and what Save / Apply store.
  */
@@ -44,7 +44,7 @@ public final class WhatIfDraft {
     public List<WhatIf.Delta> deltas() {
         List<WhatIf.Delta> out = new ArrayList<>();
         for (Map.Entry<String, Long> e : realistic.entrySet())
-            if (!removed.contains(e.getKey())) out.add(WhatIf.Delta.setItemAmount(e.getKey(), "REALISTIC", e.getValue()));
+            if (!removed.contains(e.getKey())) out.add(WhatIf.Delta.setItemAmount(e.getKey(), "ALL", e.getValue()));
         if (monthlyDays != null) out.add(WhatIf.Delta.changePlanDays(base.weekdays, monthlyDays));
         for (String key : removed) out.add(WhatIf.Delta.removeItem(key));
         out.addAll(listed);

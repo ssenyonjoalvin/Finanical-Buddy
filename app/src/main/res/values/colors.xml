@@ -9,7 +9,7 @@
     <color name="white">#FFFFFFFF</color>
     <!-- 4.2 home: balance card gradient, icon circles, chart series (light) -->
     <color name="fb_card_start">#FF0F5C43</color>
-    <color name="fb_card_end">#FF1E8A64</color>
+    <color name="fb_card_end">#FF1B7F5B</color>
     <color name="fb_on_card">#FFFFFFFF</color>
     <color name="fb_on_card_muted">#CCFFFFFF</color>
     <color name="fb_tint">#FFE3F4EC</color>
@@ -27,4 +27,13 @@
     <color name="fb_text">#FF12201A</color>
     <color name="fb_muted">#FF4F5D57</color>
     <color name="fb_green">#FF167354</color>
+    <!-- Theme roles: every Material colour a dialog, sheet or field uses, so none falls back to the default purple -->
+    <color name="fb_primary">#FF167354</color>
+    <color name="fb_on_primary">#FFFFFFFF</color>
+    <color name="fb_secondary">#FF407B8A</color>
+    <color name="fb_field">#FFEDF3F0</color>
+    <color name="fb_outline">#FF7B8A83</color>
+    <color name="fb_divider">#FFDDE6E1</color>
+    <color name="fb_inverse">#FF22302B</color>
+    <color name="fb_on_inverse">#FFF1F6F3</color>
 </resources>

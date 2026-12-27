@@ -79,9 +79,9 @@ public final class PlanItemsList extends RecyclerView.Adapter<PlanItemsList.Row>
         ScenarioItem i = items.get(position);
         row.name.setText(i.name);
         row.detail.setText((i.category.isEmpty() ? "" : i.category + " · ") + PlannerText.frequency(i.frequency, i.customInterval));
-        row.amount.setText(Money.bare(i.realisticMinor, currency) + "\nrealistic");
+        row.amount.setText(Money.bare(i.realisticMinor, currency));
         row.itemView.setOnClickListener(v -> listener.open(i));
-        row.itemView.setContentDescription(i.name + ", " + row.detail.getText() + ", realistic " + Money.format(i.realisticMinor, currency));
+        row.itemView.setContentDescription(i.name + ", " + row.detail.getText() + ", " + Money.format(i.realisticMinor, currency));
         row.handle.setVisibility(editable ? View.VISIBLE : View.GONE);
         // Dragging starts from the handle only, so a long press or a scroll on the row never moves it by accident.
         row.handle.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN && touch != null) touch.startDrag(row); return false; });
@@ -154,7 +154,7 @@ public final class PlanItemsList extends RecyclerView.Adapter<PlanItemsList.Row>
             box.addView(handle, new LinearLayout.LayoutParams(Math.round(48 * density), Math.round(48 * density)));
             LinearLayout middle = new LinearLayout(context); middle.setOrientation(LinearLayout.VERTICAL);
             name = new TextView(context); name.setTextSize(16); name.setTypeface(Typeface.DEFAULT_BOLD);
-            detail = new TextView(context); detail.setTextSize(13); detail.setTextColor(muted);
+            detail = new TextView(context); detail.setTextSize(14); detail.setTextColor(muted);
             middle.addView(name); middle.addView(detail);
             box.addView(middle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             amount = new TextView(context); amount.setTextSize(14); amount.setGravity(Gravity.END);

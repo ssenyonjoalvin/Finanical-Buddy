@@ -38,7 +38,7 @@ public final class ReportExporter {
             income = Math.addExact(income, i.amountMinor);
         }
         for (LedgerTransaction t : data.transactions) if (in(t.currency, t.date, request)) {
-            Csv.row(out, "EXPENSE", t.date, t.description, amount(t.amountMinor, t.currency), t.currency, budgetName(data, t.budgetId), categoryName(data, t.categoryId), t.paymentMethod);
+            Csv.row(out, "EXPENSE", t.date, t.description, amount(t.amountMinor, t.currency), t.currency, budgetName(data, t.budgetId), data.categoryName(t), t.paymentMethod);
             expenses = Math.addExact(expenses, t.amountMinor);
         }
         for (SavingsContribution c : data.contributions) if (in(c.currency, c.date, request)) {
@@ -108,7 +108,6 @@ public final class ReportExporter {
         return sum;
     }
     private static String budgetName(FinanceViewModel.State data, Long id) { if (id != null) for (Budget b : data.budgets) if (b.id == id) return b.name; return "No budget"; }
-    private static String categoryName(FinanceViewModel.State data, Long id) { if (id != null) for (BudgetCategory c : data.categories) if (c.id == id) return c.name; return "Uncategorized"; }
     private static String goalName(FinanceViewModel.State data, long id) { for (SavingsGoal g : data.goals) if (g.id == id) return g.name; return "Savings"; }
     private static String debtName(FinanceViewModel.State data, long id) { for (Debt d : data.debts) if (d.id == id) return d.creditor; return "Debt"; }
     /** "414000" / "12.50": exact, from minor units. */

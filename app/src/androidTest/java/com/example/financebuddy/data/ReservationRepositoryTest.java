@@ -69,7 +69,7 @@ public class ReservationRepositoryTest {
         WishlistItem watch = new WishlistItem(); watch.name = "Watch"; watch.estimatedMinor = 150_000; watch.planId = planId; watch.addedDate = "2027-01-02";
         dao.insertWishlistItem(watch);
         String backup = repository.exportBackup();
-        assertEquals(9, new JSONObject(backup).getInt("formatVersion"));
+        assertEquals(FinanceBackup.CURRENT_FORMAT, new JSONObject(backup).getInt("formatVersion"));
         repository.restoreBackup(backup);
         assertEquals(1, dao.getAnnualPlans().size());
         assertEquals("Watch", dao.getWishlist().get(0).name);

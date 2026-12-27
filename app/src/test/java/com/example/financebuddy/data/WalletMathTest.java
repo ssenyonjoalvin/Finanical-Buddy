@@ -25,6 +25,16 @@ public class WalletMathTest {
         assertEquals(1_500_000 - 1_500 - 200_000 - 100_000, (long) b.get(2L));     // 1,198,500 mobile money
     }
 
+    @Test public void providersAreSuggestedOnceInTheFeeBandsSpelling() {
+        Account lower = account(1, 0), bank = account(2, 0), cash = account(3, 0);
+        lower.provider = "mtn "; bank.provider = "Centenary";   // cash keeps the default empty provider
+        MobileMoneyFeeBand mtn = new MobileMoneyFeeBand(), airtel = new MobileMoneyFeeBand();
+        mtn.provider = "MTN"; airtel.provider = "Airtel";
+        assertEquals(Arrays.asList("Airtel", "Centenary", "MTN"),
+                WalletMath.providers(Arrays.asList(lower, bank, cash), Arrays.asList(mtn, airtel, mtn)));
+        assertTrue(WalletMath.providers(Collections.singletonList(cash), Collections.emptyList()).isEmpty());
+    }
+
     /** v9: 300,000 in the bank with 200,000 for land: the bank still holds 300,000, of which 100,000 is free. */
     @Test public void reservationsSplitABalanceWithoutChangingIt() {
         Reservation land = reservation(1, 250_000), released = reservation(1, -50_000), rent = reservation(2, 40_000), voided = reservation(1, 999);

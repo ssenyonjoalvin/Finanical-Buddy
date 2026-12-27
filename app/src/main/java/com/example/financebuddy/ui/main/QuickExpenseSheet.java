@@ -22,6 +22,7 @@ import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.FragmentActivity;
 import com.example.financebuddy.MainActivity;
+import com.example.financebuddy.data.Categories;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.FinanceMath;
 import com.example.financebuddy.ui.common.Money;
@@ -36,7 +37,7 @@ import java.time.LocalDate;
 import java.util.*;
 
 /**
- * Quick expense: amount (keyboard already open) → a category chip → Save. Three taps from the + button.
+ * Quick expense: amount (keyboard already open) → a category from the drop-down → Save.
  * Date (Today / Yesterday / Pick), wallet and an optional note are pre-filled and one tap to change.
  * Warnings appear inline as you type; they never block saving (decision 2026-12-16).
  * A BottomSheetDialogFragment, so it survives rotation: the chips' choices are saved in the bundle and
@@ -44,17 +45,21 @@ import java.util.*;
  */
 public class QuickExpenseSheet extends BottomSheetDialogFragment {
     private static final String TAG = "quick-expense";
-    public static final int AMOUNT_ID = 0x00F10001, NOTE_ID = 0x00F10002;
-    private static final int MAX_CHIPS = 8;
+    public static final int AMOUNT_ID = 0x00F10001, NOTE_ID = 0x00F10002, CATEGORY_ID = 0x00F10003;
+    /** The answer to "which budget?" when several limit the category: not given yet, or none of them. */
+    private static final long ASK = -2, NO_BUDGET = -1;
 
     private Shell app;
     private String currency, date;
-    private long categoryId = -1, walletId = -1;
+    private long budgetPick = ASK, walletId = -1;
     private String method = "Cash";
     private EditText amount, note;
     private TextView warning, destination;
-    private ChipGroup categoryGroup, dateGroup;
-    private List<ExpenseChecks.Choice> choices = new ArrayList<>();
+    private ChipGroup dateGroup;
+    private CategorySpinner category;
+    /** "Which budget?", shown only when there is something to choose. */
+    private LinearLayout ask;
+    private List<Long> asked = new ArrayList<>();
 
     public static void open(FragmentActivity activity) {
         if (activity.getSupportFragmentManager().isStateSaved() || activity.getSupportFragmentManager().findFragmentByTag(TAG) != null) return;
@@ -70,14 +75,14 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         if (wallet != null) walletId = wallet.id;
         if (saved != null) {
             currency = saved.getString("currency", currency); date = saved.getString("date", date);
-            categoryId = saved.getLong("category", -1); walletId = saved.getLong("wallet", walletId); method = saved.getString("method", method);
+            budgetPick = saved.getLong("budget", ASK); walletId = saved.getLong("wallet", walletId); method = saved.getString("method", method);
         }
     }
 
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("currency", currency); out.putString("date", date);
-        out.putLong("category", categoryId); out.putLong("wallet", walletId); out.putString("method", method);
+        out.putLong("budget", budgetPick); out.putLong("wallet", walletId); out.putString("method", method);
     }
 
     @Override public void onStart() {
@@ -122,8 +127,10 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         warning.setVisibility(View.GONE);
         ViewCompat.setAccessibilityLiveRegion(warning, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE);
 
-        label(box, "Category", 14, true).setPadding(0, dp(12), 0, dp(4));
-        categoryGroup = chipGroup(box);
+        category = com.example.financebuddy.ui.common.Fields.choice(app.ui, box, "Category", new CategorySpinner(app, "Uncategorized", (Long) null));
+        category.setId(CATEGORY_ID);   // keeps its own choice across a rotation
+        category.onChange(this::refreshWarnings);
+        ask = new LinearLayout(c); ask.setOrientation(LinearLayout.VERTICAL); box.addView(ask);
         destination = label(box, "", 12, false);
         destination.setTextColor(MaterialColors.getColor(box, android.R.attr.textColorSecondary));
 
@@ -155,22 +162,11 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         });
         amount.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_DONE) { save(); return true; } return false; });
         drawDates();
-        drawCategories();
+        refreshWarnings();
         return scroll;
     }
 
     // ---- chips
-
-    private void drawCategories() {
-        categoryGroup.removeAllViews();
-        choices = ExpenseChecks.categories(app.data, currency, date, MAX_CHIPS);
-        boolean found = false;
-        for (ExpenseChecks.Choice ch : choices) if (ch.category.id == categoryId) found = true;
-        if (!found) categoryId = -1;   // not in a budget that fits the new date
-        for (ExpenseChecks.Choice ch : choices) chip(categoryGroup, ch.label, ch.category.id == categoryId, () -> { categoryId = ch.category.id; refreshWarnings(); });
-        chip(categoryGroup, "Uncategorized", categoryId == -1, () -> { categoryId = -1; refreshWarnings(); });
-        refreshWarnings();
-    }
 
     private void drawDates() {
         dateGroup.removeAllViews();
@@ -178,14 +174,14 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         chip(dateGroup, "Today", chosen.equals(today), () -> setDate(today));
         chip(dateGroup, "Yesterday", chosen.equals(today.minusDays(1)), () -> setDate(today.minusDays(1)));
         boolean other = !chosen.equals(today) && !chosen.equals(today.minusDays(1));
-        chip(dateGroup, other ? chosen.toString() : "Pick a date…", other, this::pickDate);
+        chip(dateGroup, other ? com.example.financebuddy.ui.common.Dates.day(chosen.toString()) : "Pick a date…", other, this::pickDate);
     }
 
     private void setDate(LocalDate d) {
         if (!ExpenseChecks.allowedDate(d, LocalDate.now())) return;
         date = d.toString();
         drawDates();
-        drawCategories();
+        refreshWarnings();
     }
 
     private void pickDate() {
@@ -198,14 +194,36 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
 
     // ---- warnings and saving
 
-    private ExpenseChecks.Choice chosen() {
-        for (ExpenseChecks.Choice ch : choices) if (ch.category.id == categoryId) return ch;
-        return null;
-    }
+    private Categories.Match match() { return Categories.match(app.data.budgets, app.data.categories, category.categoryId(), currency, date); }
 
-    private Budget budget() {
-        ExpenseChecks.Choice ch = chosen();
-        return ch != null ? ch.budget : ExpenseChecks.onlyBudget(app.data, currency, date);
+    /** The budget it goes into: found by the rule, or the user's answer when several limit the category. */
+    private Budget budget(Categories.Match m) {
+        for (Budget b : m.choices) if (b.id == budgetPick) return b;
+        return m.budget;
+    }
+    private BudgetCategory limit(Categories.Match m) {
+        Budget b = budget(m);
+        return b == null ? null : Categories.line(app.data.categories, b.id, category.categoryId(), null);
+    }
+    private boolean unanswered(Categories.Match m) { return m.mustAsk() && budget(m) == null && budgetPick != NO_BUDGET; }
+
+    private void drawAsk(Categories.Match m) {
+        List<Long> now = new ArrayList<>();
+        for (Budget b : m.choices) now.add(b.id);
+        if (now.equals(asked)) return;
+        asked = now;
+        ask.removeAllViews();
+        if (now.isEmpty()) return;
+        List<String> labels = new ArrayList<>(); labels.add("Choose a budget");
+        for (Budget b : m.choices) labels.add(b.name);
+        labels.add("No budget");
+        int selected = budgetPick == NO_BUDGET ? labels.size() - 1 : now.indexOf(budgetPick) + 1;
+        android.widget.Spinner which = com.example.financebuddy.ui.common.Fields.choice(app.ui, ask, "Count it in", app.ui.adapter(labels), selected);
+        which.setSaveEnabled(false);   // the answer is restored from the bundle
+        which.setOnItemSelectedListener(new AppScreen.SimpleSelected() { public void selected(int p) {
+            budgetPick = p == 0 ? ASK : p > now.size() ? NO_BUDGET : now.get(p - 1);
+            refreshWarnings();
+        } });
     }
 
     /** The typed amount in minor units, or -1 while it is empty or not a valid amount yet. */
@@ -216,13 +234,15 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
 
     private void refreshWarnings() {
         if (warning == null) return;
-        Budget b = budget();
-        destination.setText(b == null ? "Not in a budget" : "Goes into the " + b.name + " budget");
+        Categories.Match m = match();
+        drawAsk(m);
+        Budget b = budget(m); BudgetCategory limit = limit(m);
+        destination.setText(unanswered(m) ? category.name() + " has a limit in more than one budget. Choose where this counts."
+                : b == null ? "Not in a budget" : limit == null ? "Goes into the " + b.name + " budget" : "Counts against " + limit.name + " in " + b.name);
         long value = typed();
         if (value <= 0) { warning.setVisibility(View.GONE); return; }
-        ExpenseChecks.Choice ch = chosen();
         StringBuilder text = new StringBuilder();
-        for (ExpenseChecks.Warning w : ExpenseChecks.warnings(app.data, currency, date, value, b, ch == null ? null : ch.category, null)) {
+        for (ExpenseChecks.Warning w : ExpenseChecks.warnings(app.data, currency, date, value, b, limit, null)) {
             if (text.length() > 0) text.append('\n');
             String over = Money.format(w.over, currency);
             if (w.kind == ExpenseChecks.Warning.CATEGORY) text.append("⚠ ").append(over).append(" over the ").append(w.name).append(" limit");
@@ -238,6 +258,7 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         long value = typed();
         if (value <= 0) { amount.setError("Enter an amount above 0"); amount.requestFocus(); return; }
         if (!ExpenseChecks.allowedDate(LocalDate.parse(date), LocalDate.now())) { app.activityScreen.toast("Recorded expenses cannot be future-dated."); return; }
+        if (unanswered(match())) { warning.setText("Choose which budget this counts in, or No budget."); warning.setVisibility(View.VISIBLE); return; }
         LedgerTransaction t = draft(value);
         app.activityScreen.write(() -> app.model.repository.saveTransaction(t));
         dismiss();
@@ -247,9 +268,10 @@ public class QuickExpenseSheet extends BottomSheetDialogFragment {
         LedgerTransaction t = new LedgerTransaction();
         t.amountMinor = Math.max(0, value); t.currency = currency; t.date = date;
         t.description = Money.value(note);
-        Budget b = budget(); ExpenseChecks.Choice ch = chosen();
+        Categories.Match m = match(); Budget b = budget(m); BudgetCategory limit = limit(m);
+        t.globalCategoryId = category.categoryId();
         t.budgetId = b == null ? null : b.id;
-        t.categoryId = ch == null ? null : ch.category.id;
+        t.categoryId = limit == null ? null : limit.id;
         t.accountId = walletId < 0 ? null : walletId;   // the repository sets the payment method from the wallet
         t.paymentMethod = method;
         return t;

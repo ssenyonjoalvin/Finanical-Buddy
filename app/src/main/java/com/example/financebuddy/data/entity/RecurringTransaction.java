@@ -7,15 +7,18 @@ import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 @Entity(tableName = "recurring_transactions",
-        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT)},
-        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index("accountId")})
+        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT), @ForeignKey(entity = Category.class, parentColumns = "id", childColumns = "globalCategoryId", onDelete = ForeignKey.RESTRICT)},
+        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index("accountId"), @Index("globalCategoryId")})
 public class RecurringTransaction {
     @PrimaryKey(autoGenerate = true) public long id;
     public long createdAt = System.currentTimeMillis();
     public long updatedAt = System.currentTimeMillis();
     public Long userId;
     public Long budgetId;
+    /** The budget limit this counts against, if any. */
     public Long categoryId;
+    /** What it was spent on, from the app-wide list (v10). Set with or without a budget. */
+    public Long globalCategoryId;
     @NonNull public String name = "";
     @NonNull public String type = "EXPENSE";
     public long amountMinor;

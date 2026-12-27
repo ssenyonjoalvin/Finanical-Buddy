@@ -53,17 +53,18 @@ public final class MoreScreen extends AppScreen {
         TextView title=new TextView(activity);title.setText("Settings");title.setTextSize(24);title.setTypeface(null,android.graphics.Typeface.BOLD);androidx.core.view.ViewCompat.setAccessibilityHeading(title,true);app.content.addView(title);
         LinearLayout money=group("Money");
         row(money,R.drawable.ic_k_calendar,"Bills & reminders",null,()->activity.open(R.id.nav_schedules));
+        row(money,R.drawable.ic_k_tag,"Categories",null,()->activity.open(R.id.nav_categories));
         row(money,R.drawable.ic_k_import,"Import statement",null,()->activity.openImport());
         LinearLayout planning=group("Planning");
         row(planning,R.drawable.ic_k_plan,"Plan tools","Budgets · What-if",()->activity.open(R.id.nav_plan));
         LinearLayout reports=group("Reports");
-        row(reports,R.drawable.ic_k_doc,"Export report","CSV · PDF",()->app.kit.sheet("Export "+rangeStart()+" – "+rangeEnd()+" · "+app.currency,new String[]{"Export financial report · CSV","Export financial report · PDF"},new Runnable[]{()->export(false),()->export(true)}));
+        row(reports,R.drawable.ic_k_doc,"Export report","CSV · PDF",()->app.kit.sheet("Export "+com.example.financebuddy.ui.common.Dates.range(rangeStart(),rangeEnd())+" · "+app.currency,new String[]{"Export financial report · CSV","Export financial report · PDF"},new Runnable[]{()->export(false),()->export(true)}));
         LinearLayout appGroup=group("App");
         int mode=activity.getPreferences(MODE_PRIVATE).getInt("theme",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         row(appGroup,R.drawable.ic_k_moon,"Theme",mode==AppCompatDelegate.MODE_NIGHT_NO?"Light":mode==AppCompatDelegate.MODE_NIGHT_YES?"Dark":"System",()->app.kit.sheet("Theme",new String[]{"Use system theme","Light theme","Dark theme"},new Runnable[]{()->setThemeMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),()->setThemeMode(AppCompatDelegate.MODE_NIGHT_NO),()->setThemeMode(AppCompatDelegate.MODE_NIGHT_YES)}));
-        Switch reminders=switchRow(appGroup,R.drawable.ic_k_bell,"Daily financial reminder",ReminderWorker.isEnabled(activity));
+        com.google.android.material.materialswitch.MaterialSwitch reminders=switchRow(appGroup,R.drawable.ic_k_bell,"Daily financial reminder",ReminderWorker.isEnabled(activity));
         reminders.setOnCheckedChangeListener((button,enabled)->{if(enabled&&android.os.Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},819);ReminderWorker.setEnabled(activity,enabled);});
-        Switch lock=switchRow(appGroup,R.drawable.ic_k_lock,"Require device authentication",AppSecurity.isEnabled(activity));
+        com.google.android.material.materialswitch.MaterialSwitch lock=switchRow(appGroup,R.drawable.ic_k_lock,"Require device authentication",AppSecurity.isEnabled(activity));
         lock.setOnCheckedChangeListener((button,enabled)->{try{app.lock.setEnabled(enabled);}catch(IllegalArgumentException error){button.setChecked(false);toast(error.getMessage());}});
         LinearLayout data=group("Your data");
         row(data,R.drawable.ic_k_backup,"Backup & restore",null,()->app.kit.sheet("Backup & restore",new String[]{"Save local backup - JSON","Restore from backup"},new Runnable[]{
@@ -80,22 +81,22 @@ public final class MoreScreen extends AppScreen {
     private LinearLayout line(LinearLayout parent,int icon,String label){
         LinearLayout r=new LinearLayout(activity);r.setGravity(android.view.Gravity.CENTER_VERTICAL);r.setMinimumHeight(dp(56));
         ImageView i=app.kit.tile(new com.example.financebuddy.ui.common.Kit.Icon(icon,GREEN),36);r.addView(i,new LinearLayout.LayoutParams(dp(36),dp(36)));
-        TextView t=new TextView(activity);t.setText(label);t.setTextSize(15);t.setPadding(dp(12),0,dp(8),0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+        TextView t=new TextView(activity);t.setText(label);t.setTextSize(16);t.setPadding(dp(12),0,dp(8),0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
         parent.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;
     }
     private void row(LinearLayout parent,int icon,String label,String value,Runnable action){
         LinearLayout r=line(parent,icon,label);
-        if(value!=null){TextView v=new TextView(activity);v.setText(value);v.setTextSize(13);v.setTextColor(value.equals("New")?app.homeWidgets.color(R.color.fb_on_tint):muted());if(value.equals("New"))v.setTypeface(null,android.graphics.Typeface.BOLD);r.addView(v);}
+        if(value!=null){TextView v=new TextView(activity);v.setText(value);v.setTextSize(14);v.setTextColor(value.equals("New")?app.homeWidgets.color(R.color.fb_on_tint):muted());if(value.equals("New"))v.setTypeface(null,android.graphics.Typeface.BOLD);r.addView(v);}
         ImageView chev=new ImageView(activity);chev.setImageResource(R.drawable.ic_k_chevron);chev.setImageTintList(android.content.res.ColorStateList.valueOf(muted()));chev.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         r.addView(chev,new LinearLayout.LayoutParams(dp(20),dp(20)));
         r.setClickable(true);r.setFocusable(true);r.setContentDescription(label+(value==null?"":", "+value));
         android.util.TypedValue ripple=new android.util.TypedValue();activity.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,ripple,true);r.setForeground(androidx.core.content.ContextCompat.getDrawable(activity,ripple.resourceId));
         r.setOnClickListener(v->action.run());
     }
-    private Switch switchRow(LinearLayout parent,int icon,String label){return switchRow(parent,icon,label,false);}
-    private Switch switchRow(LinearLayout parent,int icon,String label,boolean on){
+    private com.google.android.material.materialswitch.MaterialSwitch switchRow(LinearLayout parent,int icon,String label){return switchRow(parent,icon,label,false);}
+    private com.google.android.material.materialswitch.MaterialSwitch switchRow(LinearLayout parent,int icon,String label,boolean on){
         LinearLayout r=line(parent,icon,label);
-        Switch sw=new Switch(activity);sw.setChecked(on);sw.setContentDescription(label);sw.setMinHeight(dp(48));sw.setMinWidth(dp(48));r.addView(sw);
+        com.google.android.material.materialswitch.MaterialSwitch sw=new com.google.android.material.materialswitch.MaterialSwitch(activity);sw.setChecked(on);sw.setContentDescription(label);sw.setMinHeight(dp(48));sw.setMinWidth(dp(48));r.addView(sw);
         r.setOnClickListener(v->sw.toggle());
         return sw;
     }

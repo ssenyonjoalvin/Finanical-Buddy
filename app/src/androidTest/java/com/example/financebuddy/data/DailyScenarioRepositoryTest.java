@@ -65,6 +65,70 @@ public class DailyScenarioRepositoryTest {
         catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("starts on 2026-07-01")); }
         assertEquals(before, daily.dao.sessions().size());                            // refused days leave nothing behind
     }
+    // ---- one-step ticking (Home's checklist)
+    private DailyScenarioRepository.Line line(ScenarioItem i, String date) { return new DailyScenarioRepository.Line(plan.id, date, i.id, null); }
+    private long budget(String name, String limitFor, long limit) {
+        FinanceRepository finance = new FinanceRepository(db);
+        Budget b = new Budget(); b.name = name; b.currency = "UGX"; b.incomeMinor = 100000; b.startDate = "2026-07-01"; b.endDate = "2026-07-31"; b.id = finance.saveBudget(b);
+        if (limitFor != null) { BudgetCategory c = new BudgetCategory(); c.budgetId = b.id; c.name = limitFor; c.limitMinor = limit; finance.saveCategory(c); }
+        return b.id;
+    }
+    private LedgerTransaction posted() { LedgerTransaction one = null; for (LedgerTransaction t : db.dao().getTransactions()) if (t.status.equals("POSTED")) { assertNull("one expense only", one); one = t; } return one; }
+
+    @Test public void theFirstTickStartsTheDayAndUntickingTakesTheExpenseBack() {
+        assertNull(daily.dao.existing(plan.id, "2026-07-03"));
+        daily.tick(line(template, "2026-07-03"), 2000, new DailyScenarioRepository.Choice());
+        assertEquals(2000, posted().amountMinor); assertEquals("2026-07-03", posted().date);
+        daily.untick(line(template, "2026-07-03"), false);
+        assertNull(posted());
+        daily.tick(line(template, "2026-07-03"), 1500, new DailyScenarioRepository.Choice());   // again, for less
+        assertEquals(1500, posted().amountMinor);
+        DailyScenarioItem i = daily.dao.items(daily.dao.existing(plan.id, "2026-07-03").id).get(0);
+        assertEquals("PAID_LESS", daily.dao.record(i.id).status);
+        daily.untick(line(template, "2026-07-03"), true);
+        assertNull(posted()); assertEquals("SKIPPED", daily.dao.record(i.id).status);
+        daily.tick(line(template, "2026-07-03"), 0, new DailyScenarioRepository.Choice());
+        assertNull(posted()); assertEquals("FREE_OR_AVOIDED", daily.dao.record(i.id).status);
+    }
+    @Test public void twoItemsOfTheSameAmountCanBothBeTicked() {
+        ScenarioItem home = new ScenarioItem(); home.scenarioId = plan.id; home.name = "Journey home"; home.category = "Travel";
+        home.bestMinor = home.realisticMinor = home.worstMinor = 2000; scenarios.saveItem(home);
+        daily.tick(line(template, "2026-07-03"), 2000, new DailyScenarioRepository.Choice());
+        ScenarioItem saved = null; for (ScenarioItem i : scenarios.dao.activeItems(plan.id)) if (i.name.equals("Journey home")) saved = i;
+        daily.tick(line(saved, "2026-07-03"), 2000, new DailyScenarioRepository.Choice());
+        assertEquals(2, db.dao().getTransactions().size());
+    }
+    @Test public void aTickCountsInAnyBudgetWithALimitForItsCategory() {
+        long july = budget("July", "travel", 50000); budget("Other", null, 0);   // case is ignored; the budget was not made from the plan
+        daily.tick(line(template, "2026-07-03"), 2000, new DailyScenarioRepository.Choice());
+        assertEquals(Long.valueOf(july), posted().budgetId);
+        assertEquals("Travel", db.dao().getCategory(posted().categoryId).name);   // the limit joined the shared category
+    }
+    @Test public void severalFittingBudgetsAreNeverGuessedAndAChoiceIsKept() {
+        budget("July", "Travel", 50000); long trip = budget("Trip", "Travel", 9000);
+        daily.tick(line(template, "2026-07-03"), 2000, new DailyScenarioRepository.Choice());
+        assertNull(posted().budgetId);
+        daily.untick(line(template, "2026-07-03"), false);
+        DailyScenarioRepository.Choice chosen = new DailyScenarioRepository.Choice(); chosen.budgetId = trip;
+        daily.tick(line(template, "2026-07-03"), 2000, chosen);
+        assertEquals(Long.valueOf(trip), posted().budgetId); assertNotNull(posted().categoryId);
+    }
+    @Test public void choosingNoBudgetKeepsItOutButStillNamesTheCategory() {
+        budget("July", "Travel", 50000);
+        DailyScenarioRepository.Choice none = new DailyScenarioRepository.Choice(); none.budgetId = DailyScenarioRepository.Choice.NO_BUDGET;
+        daily.tick(line(template, "2026-07-03"), 2000, none);
+        assertNull(posted().budgetId); assertNotNull(posted().globalCategoryId);
+    }
+    @Test public void aTickUsesTheChosenWalletAndCanMoveToAnother() {
+        FinanceRepository finance = new FinanceRepository(db);
+        Account momo = new Account(); momo.name = "MoMo"; momo.currency = "UGX"; momo.type = Account.MOBILE_MONEY; momo.openingDate = "2026-07-01"; momo.id = db.dao().insertAccount(momo);
+        DailyScenarioRepository.Choice wallet = new DailyScenarioRepository.Choice(); wallet.accountId = momo.id;
+        daily.tick(line(template, "2026-07-03"), 2000, new DailyScenarioRepository.Choice());
+        assertNotEquals(Long.valueOf(momo.id), posted().accountId);
+        daily.tick(line(template, "2026-07-03"), 2000, wallet);                 // the same payment, moved
+        assertEquals(Long.valueOf(momo.id), posted().accountId);
+    }
+
     @Test public void dayOnlyEditsAndUnplannedExpensesNeverChangeTemplate() {
         DailyScenarioItem i = item(); daily.editItem(i.id, i.version, "Different journey", "Daily category", 2500, "", "Route changed today");
         daily.addUnplanned(sessionId, "Unexpected purchase", "User category", "");

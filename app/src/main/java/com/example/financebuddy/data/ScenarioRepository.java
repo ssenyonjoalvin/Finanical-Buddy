@@ -110,6 +110,7 @@ public final class ScenarioRepository {
             for (int n = 0; n < items.size(); n++) {
                 ScenarioItem i = items.get(n);
                 i.id = 0; i.scenarioId = p.id; i.position = n; i.removed = false;
+                Categories.named(db, i.category);   // joins the app-wide list
                 i.id = dao.insertItem(i);
             }
             for (int n = 0; n < incomes.size(); n++) {
@@ -124,6 +125,7 @@ public final class ScenarioRepository {
         validateItem(i);
         db.runInTransaction(() -> {
             editableItemsOf(i.scenarioId);
+            Categories.named(db, i.category);
             if (i.id == 0) {
                 List<ScenarioItem> existing = dao.activeItems(i.scenarioId);
                 i.position = existing.size();
@@ -310,7 +312,8 @@ public final class ScenarioRepository {
             long budgetId = db.dao().insertBudget(budget);
             for (com.example.financebuddy.domain.BudgetProposal.Line line : proposal.lines) {
                 BudgetCategory category = new BudgetCategory(); category.budgetId = budgetId;
-                category.name = line.category; category.limitMinor = line.amount; db.dao().insertCategory(category);
+                Category named = Categories.named(db, line.category); category.name = named.name; category.globalCategoryId = named.id;
+                category.limitMinor = line.amount; db.dao().insertCategory(category);
             }
             BudgetLinks.tagEarlierPayments(db, p.id);   // payments already made in these dates count too
             id[0] = budgetId;

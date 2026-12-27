@@ -65,18 +65,9 @@ public class PlannerTextTest {
         assertEquals("2026-12-01 – 2026-12-31", PlannerText.windowTitle(2, wed, wed.plusDays(1)));
     }
     @Test public void versionChanges() {
-        assertEquals("Realistic +12,000 a month · 1 item added", PlannerText.versionChange(100_000, 112_000, 3, 4, v -> String.format(java.util.Locale.US, "%,d", v)));
-        assertEquals("Realistic −5,000 a month · 2 items removed", PlannerText.versionChange(10_000, 5_000, 4, 2, v -> String.format(java.util.Locale.US, "%,d", v)));
+        assertEquals("+12,000 a month · 1 item added", PlannerText.versionChange(100_000, 112_000, 3, 4, v -> String.format(java.util.Locale.US, "%,d", v)));
+        assertEquals("−5,000 a month · 2 items removed", PlannerText.versionChange(10_000, 5_000, 4, 2, v -> String.format(java.util.Locale.US, "%,d", v)));
         assertEquals("Same totals (names, order or schedule changed)", PlannerText.versionChange(1, 1, 2, 2, v -> ""));
-    }
-    @Test public void checklistOneTapRules() {
-        assertTrue(PlannerText.oneTap(true, 0, false, 0));       // first payment, nothing to link: save at once
-        assertFalse(PlannerText.oneTap(true, 0, false, 1));      // an Activity expense might be this one: ask
-        assertTrue(PlannerText.oneTap(false, 0, false, 3));      // skip / free cost nothing: no duplicate risk
-        assertFalse(PlannerText.oneTap(false, 1, false, 0));     // a correction needs a reason
-        assertFalse(PlannerText.oneTap(false, 0, true, 0));      // closed day
-        assertEquals("Spent 12,000 of 15,000 planned · 2 pending", PlannerText.daySummary("12,000", "15,000", 2));
-        assertEquals("Spent 0 of 0 planned · all done", PlannerText.daySummary("0", "0", 0));
     }
     @Test public void savingsIdeaWording() {
         assertEquals("Cut Lunch by 2,000 · 23 times → save 46,000", PlannerText.savingsIdea("Lunch", "2,000", 23, "46,000"));

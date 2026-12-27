@@ -1,12 +1,10 @@
 package com.example.financebuddy.ui.common;
 
-import android.text.InputType;
 import android.view.View;
 import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-/** The planner's and daily checklist's form: captioned fields in a dialog; Save runs the action and closes only if it succeeds. */
+/** The planner's and daily checklist's form: the same fields as MaterialForm; Save runs the action and closes only if it succeeds. */
 public class PlainForm {
     protected final Ui ui;
     public final LinearLayout body;
@@ -14,22 +12,22 @@ public class PlainForm {
     public PlainForm(Ui ui, String saveLabel) { this.ui = ui; this.saveLabel = saveLabel; body = ui.column(16, 16); }
 
     public EditText field(String label, String initial, boolean numeric) {
-        TextView caption = ui.text(body, label, 14, 8, false, 0);
-        EditText input = new EditText(ui.activity); input.setMinimumHeight(ui.dp(48)); input.setId(View.generateViewId()); caption.setLabelFor(input.getId());
-        input.setText(initial); input.setSingleLine(false);
-        if (numeric) input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        body.addView(input); return input;
+        EditText input = Fields.text(ui, body, label, initial, numeric, false);
+        if (input.getId() == View.NO_ID) input.setId(View.generateViewId());
+        return input;
     }
+    /** Chosen on a calendar; {@code iso} is the stored date. */
+    public EditText dateField(String label, String iso) { return Fields.date(ui, body, label, iso); }
     public Spinner choice(String label, String[] options, String selected) {
-        ui.text(body, label, 14, 8, false, 0);
-        Spinner spinner = new Spinner(ui.activity); spinner.setMinimumHeight(ui.dp(48));
-        spinner.setAdapter(new ArrayAdapter<>(ui.activity, android.R.layout.simple_spinner_dropdown_item, options));
-        for (int n = 0; n < options.length; n++) if (options[n].equals(selected)) spinner.setSelection(n);
-        body.addView(spinner); return spinner;
+        java.util.List<String> list = java.util.Arrays.asList(options);
+        return Fields.choice(ui, body, label, ui.adapter(list), list.indexOf(selected));
     }
-    public void show(String title, Runnable save) {
-        ScrollView scroll = new ScrollView(ui.activity); scroll.addView(body);
-        AlertDialog dialog = new MaterialAlertDialogBuilder(ui.activity).setTitle(title).setView(scroll).setNegativeButton("Cancel", null).setPositiveButton(saveLabel, null).create();
+    public <T extends Spinner> T add(String label, T spinner) { return Fields.choice(ui, body, label, spinner); }
+    public void show(String title, Runnable save) { show(title, null, null, save); }
+    /** With one more action beside Save (it closes the form); null for none. */
+    public void show(String title, String other, Runnable onOther, Runnable save) {
+        AlertDialog dialog = MaterialForm.dialog(ui, title, body, saveLabel);
+        if (other != null) dialog.setButton(AlertDialog.BUTTON_NEUTRAL, other, (d, which) -> onOther.run());
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try { save.run(); dialog.dismiss(); } catch (RuntimeException error) { ui.reviewInput(error); }
         }));

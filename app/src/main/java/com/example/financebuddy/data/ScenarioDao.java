@@ -38,6 +38,7 @@ public interface ScenarioDao {
     @Delete void deleteIncome(ScenarioIncome value);
     @Query("SELECT * FROM scenario_deltas ORDER BY scenarioId, position") LiveData<List<ScenarioDelta>> observeDeltas();
     @Query("SELECT * FROM scenario_deltas ORDER BY scenarioId, position") List<ScenarioDelta> deltas();
+    @Update void updateDelta(ScenarioDelta value);
     @Query("SELECT * FROM scenario_deltas WHERE scenarioId=:id ORDER BY position") List<ScenarioDelta> deltas(long id);
     @Insert long insertDelta(ScenarioDelta value);
     @Query("DELETE FROM scenario_deltas WHERE scenarioId=:id") void deleteDeltas(long id);

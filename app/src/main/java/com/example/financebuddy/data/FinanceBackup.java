@@ -12,7 +12,7 @@ import java.util.*;
 final class FinanceBackup {
     private FinanceBackup() {}
     /** Format written by this version. Bump it in the same release as any schema (column) change. */
-    static final int CURRENT_FORMAT = 9;
+    static final int CURRENT_FORMAT = 10;
     /** Restore reads the whole file into memory, so export refuses anything restore could not read back. */
     static final int MAX_BACKUP_CHARS = 20 * 1024 * 1024;
     /**
@@ -42,6 +42,9 @@ final class FinanceBackup {
                 "SavingsGoal.fundAccountId", "Debt.description", "Debt.borrowedDate", "Debt.position", "Debt.completedAt",
                 "ScenarioPlan.planType", "ScenarioPlan.days", "ScenarioItem.accountId", "ActualExpenseRecord.accountId"})
             FIELD_INTRODUCED_IN.put(field, 9);
+        // schema v10: the app-wide category list
+        for (String field : new String[]{"BudgetCategory.globalCategoryId", "LedgerTransaction.globalCategoryId", "RecurringTransaction.globalCategoryId"})
+            FIELD_INTRODUCED_IN.put(field, 10);
     }
 
     static String exportData(FinanceDatabase database) {
@@ -55,6 +58,7 @@ final class FinanceBackup {
                 root.put("Users", encode(dao.getUsers()));
                 root.put("Budgets", encode(dao.getBudgets()));
                 root.put("Categories", encode(dao.getCategories()));
+                root.put("GlobalCategories", encode(dao.getGlobalCategories()));
                 root.put("Income", encode(dao.getAllIncome()));
                 root.put("Debts", encode(dao.getDebts()));
                 root.put("Goals", encode(dao.getGoals()));
@@ -134,6 +138,16 @@ final class FinanceBackup {
             List<AnnualPlan> annualPlans = decode(version < 9 ? new JSONArray() : root.getJSONArray("AnnualPlans"), AnnualPlan.class, version);
             List<WishlistItem> wishlist = decode(version < 9 ? new JSONArray() : root.getJSONArray("WishlistItems"), WishlistItem.class, version);
             List<Reservation> reservations = decode(version < 9 ? new JSONArray() : root.getJSONArray("Reservations"), Reservation.class, version);
+            List<Category> globalCategories = decode(version < 10 ? new JSONArray() : root.getJSONArray("GlobalCategories"), Category.class, version);
+            Set<Long> globalIds = new HashSet<>(); Set<String> globalKeys = new HashSet<>();
+            for (Category c : globalCategories) {
+                if (c.nameKey.isEmpty() || !c.nameKey.equals(Categories.key(c.name)) || !globalKeys.add(c.nameKey)) throw new IllegalArgumentException("Invalid or duplicate category");
+                requireChoice(c.status, Category.ACTIVE, Category.ARCHIVED);
+                globalIds.add(c.id);
+            }
+            for (BudgetCategory c : categories) requireCategory(c.globalCategoryId, globalIds);
+            for (LedgerTransaction t : transactions) requireCategory(t.globalCategoryId, globalIds);
+            for (RecurringTransaction r : recurringtransactions) requireCategory(r.globalCategoryId, globalIds);
             Map<Long, Account> accountMap = new HashMap<>();
             Set<String> accountNames = new HashSet<>();
             for (Account account : accounts) {
@@ -409,6 +423,7 @@ final class FinanceBackup {
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM debts");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM income");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM budget_categories");
+                sql.execSQL("DELETE FROM categories");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM budgets");
                 database.getOpenHelper().getWritableDatabase().execSQL("DELETE FROM users");
                 sql.execSQL("DELETE FROM income_sources");
@@ -425,6 +440,7 @@ final class FinanceBackup {
                 for (ScenarioIncome item : scenarioIncomes) database.scenarioDao().insertIncome(item);
                 for (ScenarioDelta item : scenarioDeltas) database.scenarioDao().insertDelta(item);
                 for (Budget item : budgets) dao.insertBudget(item);
+                for (Category item : globalCategories) dao.insertGlobalCategory(item);
                 for (BudgetCategory item : categories) dao.insertCategory(item);
                 for (BudgetPeriod item : periods) dao.insertPeriod(item);
                 dao.insertPeriodCategories(periodCategories);
@@ -453,10 +469,15 @@ final class FinanceBackup {
                 SchemaV5.backfill(sql);
                 SchemaV6.backfill(sql);   // ... and income lines and repayment splits as the v6 migration gives them
                 if (version < 9) SchemaV9.backfill(sql);   // ... and goal money moved into reservations as the v9 migration does
+                if (version < 10) SchemaV10.backfill(sql);   // ... and the category list built from the budgets' own names
                 SchemaV5.assertForeignKeys(sql);
             });
         } catch (RuntimeException error) { throw error; }
         catch (Exception error) { throw new IllegalArgumentException("Backup is invalid; existing records were preserved", error); }
+    }
+
+    private static void requireCategory(Long id, Set<Long> known) {
+        if (id != null && !known.contains(id)) throw new IllegalArgumentException("Category is missing");
     }
 
     /** v9 records and links: every reference exists and currencies match. */

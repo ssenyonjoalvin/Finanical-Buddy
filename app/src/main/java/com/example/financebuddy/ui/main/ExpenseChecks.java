@@ -14,12 +14,6 @@ import java.util.*;
 public final class ExpenseChecks {
     private ExpenseChecks() {}
 
-    /** A category chip: the category and the budget that owns it. */
-    public static final class Choice {
-        public final Budget budget; public final BudgetCategory category; public final String label;
-        Choice(Budget budget, BudgetCategory category, String label) { this.budget = budget; this.category = category; this.label = label; }
-    }
-
     public static boolean within(String date, Budget b) { return date.compareTo(b.startDate) >= 0 && date.compareTo(b.endDate) <= 0; }
 
     /** Budgets an expense of this currency on this date can go into: not archived, same currency, date inside the period. */
@@ -54,34 +48,17 @@ public final class ExpenseChecks {
         return categoryLimit(c, effective);
     }
 
-    /** The budget an uncategorized quick expense goes into: the only one that fits, else none (we never guess between two). */
-    public static Budget onlyBudget(FinanceViewModel.State data, String currency, String date) {
-        List<Budget> fits = budgetsFor(data, currency, date);
-        return fits.size() == 1 ? fits.get(0) : null;
-    }
-
-    /**
-     * Category chips for the date: categories of the budgets that fit, most recently used first, then by name.
-     * A name that appears in two budgets gets the budget's name added so the chips can be told apart.
-     */
-    public static List<Choice> categories(FinanceViewModel.State data, String currency, String date, int max) {
-        Map<Long, Budget> budgets = new HashMap<>();
-        for (Budget b : budgetsFor(data, currency, date)) budgets.put(b.id, b);
-        Map<Long, String> lastUsed = new HashMap<>();
+    /** The categories a form offers: active ones, most recently used first, then by name. */
+    public static List<Category> categoryChoices(FinanceViewModel.State data) {
+        Map<Long, LedgerTransaction> last = new HashMap<>();
         for (LedgerTransaction t : data.transactions)
-            if (t.categoryId != null && t.currency.equals(currency)) lastUsed.merge(t.categoryId, t.date, (a, b) -> a.compareTo(b) >= 0 ? a : b);
-        List<BudgetCategory> fits = new ArrayList<>();
-        Map<String, Integer> names = new HashMap<>();
-        for (BudgetCategory c : data.categories) if (budgets.containsKey(c.budgetId) && !"ARCHIVED".equals(c.status)) { fits.add(c); names.merge(c.name, 1, Integer::sum); }
-        fits.sort(Comparator.comparing((BudgetCategory c) -> lastUsed.getOrDefault(c.id, ""), Comparator.reverseOrder())
-                .thenComparing(c -> c.name.toLowerCase(Locale.ROOT)));
-        List<Choice> result = new ArrayList<>();
-        for (BudgetCategory c : fits.subList(0, Math.min(max, fits.size()))) {
-            Budget b = budgets.get(c.budgetId);
-            result.add(new Choice(b, c, names.get(c.name) > 1 ? c.name + " · " + b.name : c.name));
-        }
+            if (t.globalCategoryId != null) last.merge(t.globalCategoryId, t, (a, b) -> LATEST.compare(a, b) >= 0 ? a : b);
+        List<Category> result = new ArrayList<>();
+        for (Category c : data.globalCategories) if (Category.ACTIVE.equals(c.status)) result.add(c);
+        result.sort(Comparator.comparing((Category c) -> last.get(c.id), Comparator.nullsFirst(LATEST)).reversed().thenComparing(c -> c.nameKey));
         return result;
     }
+    private static final Comparator<LedgerTransaction> LATEST = Comparator.comparing((LedgerTransaction t) -> t.date).thenComparing(t -> t.id);
 
     /** Active wallets of the currency. */
     public static List<Account> wallets(FinanceViewModel.State data, String currency) {

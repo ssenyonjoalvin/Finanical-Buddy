@@ -23,7 +23,7 @@ public final class FinanceRepository {
 
     public FinanceRepository(Context context) {
         database = Room.databaseBuilder(context.getApplicationContext(), FinanceDatabase.class,
-                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8, SchemaV9.MIGRATION_8_9).build();
+                "financebuddy.db").addMigrations(FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8, SchemaV9.MIGRATION_8_9, SchemaV10.MIGRATION_9_10).addCallback(SchemaV10.SEED).build();
         dao = database.dao();
     }
 
@@ -50,7 +50,7 @@ public final class FinanceRepository {
         context.getApplicationContext().getSharedPreferences("MainActivity", Context.MODE_PRIVATE).edit().clear().commit();
         synchronized (FinanceRepository.class) {
             instance = new FinanceRepository(Room.inMemoryDatabaseBuilder(context.getApplicationContext(),
-                    FinanceDatabase.class).build());
+                    FinanceDatabase.class).addCallback(SchemaV10.SEED).build());
             return instance;
         }
     }
@@ -163,10 +163,16 @@ public final class FinanceRepository {
         public final String kind, purpose, label;
         public final long accountId, amountMinor;
         public final Long goalId, debtId;
+        /** Goals: the savings wallet the money is moved into; the paying wallet itself when it only gets reserved there. */
+        public final long intoId;
         public Allocation(String kind, String purpose, long accountId, long amountMinor, Long goalId, Long debtId, String label) {
             this.kind = kind; this.purpose = purpose; this.accountId = accountId; this.amountMinor = amountMinor;
-            this.goalId = goalId; this.debtId = debtId; this.label = label == null ? "" : label.trim();
+            this.goalId = goalId; this.debtId = debtId; this.label = label == null ? "" : label.trim(); this.intoId = accountId;
         }
+        private Allocation(long fromId, long intoId, long amountMinor, long goalId) {
+            kind = RESERVE; purpose = Reservation.GOAL; accountId = fromId; this.intoId = intoId; this.amountMinor = amountMinor; this.goalId = goalId; debtId = null; label = "";
+        }
+        public static Allocation forGoal(long fromId, long intoId, long amount, long goalId) { return new Allocation(fromId, intoId, amount, goalId); }
         public static Allocation payDebt(long accountId, long amount, long debtId) { return new Allocation(PAY_DEBT, Reservation.DEBT, accountId, amount, null, debtId, ""); }
         public static Allocation forGoal(long accountId, long amount, long goalId) { return new Allocation(RESERVE, Reservation.GOAL, accountId, amount, goalId, null, ""); }
         public static Allocation reserve(String purpose, long accountId, long amount, Long debtId, String label) { return new Allocation(RESERVE, purpose, accountId, amount, null, debtId, label); }
@@ -199,11 +205,21 @@ public final class FinanceRepository {
                 if (Reservation.GOAL.equals(a.purpose)) {
                     SavingsGoal goal = a.goalId == null ? null : dao.getGoal(a.goalId);
                     if (goal == null || !goal.currency.equals(wallet.currency)) throw new IllegalArgumentException("Choose a goal in " + wallet.currency);
+                    Account into = dao.getAccount(a.intoId);
+                    if (into == null || !"ACTIVE".equals(into.status) || !into.currency.equals(wallet.currency)) throw new IllegalArgumentException("Choose an active savings wallet in " + wallet.currency);
                 }
                 if ((Reservation.BILL.equals(a.purpose) || Reservation.OTHER.equals(a.purpose)) && a.label.isEmpty())
                     throw new IllegalArgumentException("Name what the money is for");
-                needed.put(a.accountId, Math.addExact(needed.getOrDefault(a.accountId, 0L), a.amountMinor));
             }
+            // Extra beyond a goal's target runs on to the next goals; what no goal needs is not reserved at all.
+            List<com.example.financebuddy.domain.GoalWaterfall.Request> forGoals = new ArrayList<>();
+            for (Allocation a : parts) {
+                if (Reservation.GOAL.equals(a.purpose)) forGoals.add(new com.example.financebuddy.domain.GoalWaterfall.Request(a.goalId, a.accountId, a.intoId, a.amountMinor));
+                else needed.put(a.accountId, Math.addExact(needed.getOrDefault(a.accountId, 0L), a.amountMinor));
+            }
+            com.example.financebuddy.domain.GoalWaterfall.Split split = com.example.financebuddy.domain.GoalWaterfall.split(forGoals, waterfallGoals(dao.getGoals()));
+            for (com.example.financebuddy.domain.GoalWaterfall.Part p : split.parts) needed.put(p.from, Math.addExact(needed.getOrDefault(p.from, 0L), p.amount));
+            if (needed.isEmpty()) throw new IllegalArgumentException(ALL_GOALS_FULL);
             for (Map.Entry<Long, Long> e : needed.entrySet()) {
                 long free = WalletMath.free(balances.getOrDefault(e.getKey(), 0L), reserved.getOrDefault(e.getKey(), 0L));
                 if (e.getValue() > free) {
@@ -211,15 +227,15 @@ public final class FinanceRepository {
                     throw new IllegalArgumentException("Only " + com.example.financebuddy.domain.FinanceMath.formatMoney(free, w.currency) + " is free in " + w.name);
                 }
             }
+            Map<String, List<com.example.financebuddy.domain.GoalWaterfall.Part>> moves = new java.util.LinkedHashMap<>();   // one transfer per pair of wallets
+            for (com.example.financebuddy.domain.GoalWaterfall.Part p : split.parts) moves.computeIfAbsent(p.from + ">" + p.wallet, k -> new ArrayList<>()).add(p);
+            for (List<com.example.financebuddy.domain.GoalWaterfall.Part> move : moves.values())
+                saveParts(move, 0, date, income == null ? "" : "From " + income.source, java.util.UUID.randomUUID().toString(), incomeId);
             for (Allocation a : parts) {
                 String ref = java.util.UUID.randomUUID().toString();
                 if (Allocation.PAY_DEBT.equals(a.kind)) {
                     recordDebtPayment(a.debtId, a.amountMinor, date, income == null ? "" : "From " + income.source, ref, a.accountId);
-                } else if (Reservation.GOAL.equals(a.purpose)) {
-                    recordSavingsContribution(a.goalId, a.amountMinor, date, income == null ? "" : "From " + income.source, ref, a.accountId);
-                    Reservation r = dao.getReservationByReference("contribution:" + ref);
-                    if (r != null && incomeId != null) { r.incomeId = incomeId; dao.updateReservation(r); }
-                } else {
+                } else if (!Reservation.GOAL.equals(a.purpose)) {
                     Account wallet = dao.getAccount(a.accountId);
                     Reservation r = new Reservation();
                     r.clientReference = ref;
@@ -286,7 +302,7 @@ public final class FinanceRepository {
             if (category == null) return;
             int used = dao.countCategoryUsage(categoryId);
             if (used > 0) throw new IllegalArgumentException("\u201c" + category.name + "\u201d is used by " + used
-                    + " expense or schedule record(s), so deleting it would change your history. Rename it or set its allocation to zero instead.");
+                    + " expense or schedule record(s), so deleting it would change your history. Set its limit to zero instead.");
             dao.deleteCategory(category);
         });
     }
@@ -387,7 +403,11 @@ public final class FinanceRepository {
                         LedgerTransaction expense = new LedgerTransaction();
                         expense.clientReference = reference;
                         expense.budgetId = schedule.budgetId;
-                        expense.categoryId = schedule.categoryId;
+                        expense.categoryId = schedule.categoryId; expense.globalCategoryId = schedule.globalCategoryId;
+                        if (budget == null && schedule.globalCategoryId != null) {   // no budget chosen: count it where exactly one limit fits
+                            Categories.Match m = Categories.match(dao.getBudgets(), dao.getCategories(), schedule.globalCategoryId, schedule.currency, due.toString());
+                            if (m.line != null) { expense.budgetId = m.budget.id; expense.categoryId = m.line.id; }
+                        }
                         expense.amountMinor = schedule.amountMinor;
                         expense.currency = schedule.currency;
                         expense.description = schedule.name;
@@ -503,9 +523,11 @@ public final class FinanceRepository {
     /** One statement line the user chose to import, with the budget and category they picked (both optional). */
     public static final class ImportRow {
         public final com.example.financebuddy.domain.StatementImport.Line line;
-        public final Long budgetId, categoryId;
-        public ImportRow(com.example.financebuddy.domain.StatementImport.Line line, Long budgetId, Long categoryId) {
-            this.line = line; this.budgetId = budgetId; this.categoryId = categoryId;
+        /** categoryId is the budget's limit line; globalCategoryId the app-wide category, with or without a budget. */
+        public final Long budgetId, categoryId, globalCategoryId;
+        public ImportRow(com.example.financebuddy.domain.StatementImport.Line line, Long budgetId, Long categoryId) { this(line, budgetId, categoryId, null); }
+        public ImportRow(com.example.financebuddy.domain.StatementImport.Line line, Long budgetId, Long categoryId, Long globalCategoryId) {
+            this.line = line; this.budgetId = budgetId; this.categoryId = categoryId; this.globalCategoryId = globalCategoryId;
         }
     }
 
@@ -529,7 +551,7 @@ public final class FinanceRepository {
                 if (!used.add(key)) continue;
                 String note = "Imported from statement" + (l.reference.isEmpty() ? "" : " · ref " + l.reference);
                 if (l.moneyIn) {
-                    if (row.categoryId != null) throw new IllegalArgumentException("Money in has no spending category");
+                    if (row.categoryId != null || row.globalCategoryId != null) throw new IllegalArgumentException("Money in has no spending category");
                     Income in = new Income();
                     in.amountMinor = l.amount; in.currency = wallet.currency; in.date = l.date.toString();
                     in.source = l.description.isEmpty() ? "Imported income" : l.description;
@@ -539,7 +561,7 @@ public final class FinanceRepository {
                     LedgerTransaction out = new LedgerTransaction();
                     out.amountMinor = l.amount; out.currency = wallet.currency; out.date = l.date.toString();
                     out.description = l.description.isEmpty() ? "Imported expense" : l.description;
-                    out.notes = note; out.budgetId = row.budgetId; out.categoryId = row.categoryId;
+                    out.notes = note; out.budgetId = row.budgetId; out.categoryId = row.categoryId; out.globalCategoryId = row.globalCategoryId;
                     out.accountId = walletId; out.importKey = key;
                     saveTransaction(out);
                 }
@@ -676,7 +698,7 @@ public final class FinanceRepository {
         return id[0];
     }
 
-    /** Voids the transfer and its fee together. */
+    /** Voids the transfer and its fee together; one made by saving or withdrawing also undoes that on its goals. */
     public void voidTransfer(long transferId, String reason) {
         String why = requireReason(reason);
         database.runInTransaction(() -> {
@@ -687,6 +709,9 @@ public final class FinanceRepository {
             transfer.status = "VOID"; transfer.voidedAt = System.currentTimeMillis(); transfer.voidReason = why; transfer.updatedAt = transfer.voidedAt;
             dao.updateTransfer(transfer);
             LedgerWriter.audit(database, LedgerWriter.TRANSFERS, transferId, "VOID", before, transfer, why);
+            if (transfer.clientReference.startsWith(SAVING))   // the goals must not claim money that never arrived
+                for (SavingsContribution c : dao.getContributionsByReference(transfer.clientReference.substring(SAVING.length())))
+                    recordSavingsContribution(c.goalId, Math.negateExact(c.amountMinor), c.date, "Undone: " + why, "undo:" + c.clientReference, c.accountId);
             if (transfer.feeTransactionId != null) {
                 LedgerTransaction fee = dao.getTransaction(transfer.feeTransactionId), feeBefore = dao.getTransaction(transfer.feeTransactionId);
                 if (fee != null && "POSTED".equals(fee.status)) {
@@ -788,16 +813,87 @@ public final class FinanceRepository {
         return id[0];
     }
 
+    // ---- v10: the app-wide category list
+
+    /** The category with this name: an existing one (brought back if archived), else a new one. */
+    public Category addCategory(String name) {
+        if (Categories.key(name).isEmpty()) throw new IllegalArgumentException("Enter a category name");
+        final Category[] result = new Category[1];
+        database.runInTransaction(() -> {
+            Category c = Categories.named(database, name);
+            if (!Category.ACTIVE.equals(c.status)) { c.status = Category.ACTIVE; c.updatedAt = System.currentTimeMillis(); dao.updateGlobalCategory(c); }
+            result[0] = c;
+        });
+        return result[0];
+    }
+
+    /**
+     * Renames a category wherever it is current: budget limits, plan items, what-if changes and open checklists, which match by name.
+     * Expenses keep the name they were recorded with in their snapshot, and closed checklists keep theirs.
+     */
+    public void renameCategory(long id, String name) {
+        String next = Categories.clean(name), key = Categories.key(name);
+        if (key.isEmpty()) throw new IllegalArgumentException("Enter a category name");
+        database.runInTransaction(() -> {
+            Category c = dao.getGlobalCategory(id);
+            if (c == null) throw new IllegalArgumentException("Category no longer exists");
+            Category other = dao.getGlobalCategoryByKey(key);
+            if (other != null && other.id != id) throw new IllegalArgumentException("There is already a category called \u201c" + other.name + "\u201d");
+            String old = c.nameKey; long now = System.currentTimeMillis();
+            c.name = next; c.nameKey = key; c.updatedAt = now; dao.updateGlobalCategory(c);
+            dao.renameBudgetLines(id, next, now);
+            for (ScenarioItem i : database.scenarioDao().items())
+                if (Categories.key(i.category).equals(old)) { i.category = next; database.scenarioDao().updateItem(i); }
+            for (ScenarioDelta d : database.scenarioDao().deltas()) if (renameIn(d, old, next)) database.scenarioDao().updateDelta(d);
+            java.util.Set<Long> open = new java.util.HashSet<>();
+            for (DailyScenarioSession s : database.dailyScenarioDao().sessions()) if (!"CLOSED".equals(s.status)) open.add(s.id);
+            for (DailyScenarioItem i : database.dailyScenarioDao().items())
+                if (open.contains(i.sessionId) && Categories.key(i.category).equals(old)) { i.category = next; database.dailyScenarioDao().updateItem(i); }
+        });
+    }
+    /** A what-if change names categories in its target ("category:Food") and in the item it adds. */
+    private static boolean renameIn(ScenarioDelta d, String oldKey, String next) {
+        boolean changed = false;
+        if (d.targetKey.startsWith("category:") && Categories.key(d.targetKey.substring(9)).equals(oldKey)) { d.targetKey = "category:" + next; changed = true; }
+        try {
+            org.json.JSONObject payload = new org.json.JSONObject(d.payloadJson);
+            if (payload.has("category") && Categories.key(payload.getString("category")).equals(oldKey)) { d.payloadJson = payload.put("category", next).toString(); changed = true; }
+        } catch (org.json.JSONException e) { throw new IllegalStateException("A what-if change could not be read", e); }
+        return changed;
+    }
+
+    /** Archived categories are no longer offered; everything recorded with them stays as it is. */
+    public void setCategoryArchived(long id, boolean archived) {
+        database.runInTransaction(() -> {
+            Category c = dao.getGlobalCategory(id);
+            if (c == null) throw new IllegalArgumentException("Category no longer exists");
+            c.status = archived ? Category.ARCHIVED : Category.ACTIVE; c.updatedAt = System.currentTimeMillis(); dao.updateGlobalCategory(c);
+        });
+    }
+
+    /** A budget's limit for a category. New limits also count what the budget already holds in that category. */
     public long saveCategory(BudgetCategory category) {
-        if (category.name == null || category.name.trim().isEmpty()) throw new IllegalArgumentException("Category name is required");
+        if (category.globalCategoryId == null && (category.name == null || category.name.trim().isEmpty())) throw new IllegalArgumentException("Category name is required");
         if (category.allocationPercentBasisPoints < 0 || category.allocationPercentBasisPoints > 10000 || category.limitMinor < 0)
             throw new IllegalArgumentException("Check the category's allocation");
         final long[] id = new long[1];
         database.runInTransaction(() -> {
             if (dao.getBudget(category.budgetId) == null) throw new IllegalArgumentException("Budget no longer exists");
             category.updatedAt = System.currentTimeMillis();
-            if (category.id == 0) id[0] = dao.insertCategory(category);
-            else { dao.updateCategory(category); id[0] = category.id; }   // past expenses keep their categoryNameSnapshot
+            Category named = category.globalCategoryId == null ? null : dao.getGlobalCategory(category.globalCategoryId);
+            // no category yet, or an existing limit given another name: the name decides
+            if (named == null || (category.id != 0 && !Categories.key(category.name).equals(named.nameKey))) named = Categories.named(database, category.name);
+            category.globalCategoryId = named.id; category.name = named.name;
+            if (category.id == 0) {
+                if (Categories.line(dao.getCategories(), category.budgetId, named.id, null) != null) throw new IllegalArgumentException("This budget already has a limit for " + named.name);
+                id[0] = dao.insertCategory(category);
+                for (LedgerTransaction t : dao.unlimitedExpenses(category.budgetId, named.id)) {
+                    t.categoryId = id[0]; LedgerWriter.updateExpense(database, t, "Counted in the budget's new " + named.name + " limit");
+                }
+            } else {
+                dao.updateCategory(category); id[0] = category.id;   // past expenses keep their categoryNameSnapshot
+                dao.moveExpenses(category.id, named.id); dao.moveSchedules(category.id, named.id);
+            }
         });
         return id[0];
     }
@@ -941,6 +1037,8 @@ public final class FinanceRepository {
         final long[] id = new long[1];
         database.runInTransaction(() -> {
             schedule.accountId = LedgerWriter.accountFor(database, schedule.accountId, schedule.currency);
+            BudgetCategory line = schedule.categoryId == null ? null : dao.getCategory(schedule.categoryId);
+            if (line != null) schedule.globalCategoryId = Categories.ofLine(database, line);
             schedule.updatedAt = System.currentTimeMillis();
             if (schedule.id == 0) id[0] = dao.insertRecurringTransaction(schedule);
             else { dao.updateRecurringTransaction(schedule); id[0] = schedule.id; }
@@ -1028,6 +1126,106 @@ public final class FinanceRepository {
             // v9: a debt at 0 stays ACTIVE until the user confirms it is fully paid (confirmDebtPaid).
             debt.updatedAt = System.currentTimeMillis();
             dao.updateDebt(debt);
+        });
+    }
+
+    public static final String ALL_GOALS_FULL = "Every goal is already full, so nothing was set aside. The money stays free in your wallet.";
+
+    /** Goals as the waterfall sees them, in the order given (the user's order). Paused and completed goals receive no extra. */
+    public static List<com.example.financebuddy.domain.GoalWaterfall.Goal> waterfallGoals(List<SavingsGoal> goals) {
+        List<com.example.financebuddy.domain.GoalWaterfall.Goal> result = new ArrayList<>();
+        for (SavingsGoal g : goals)
+            result.add(new com.example.financebuddy.domain.GoalWaterfall.Goal(g.id, g.currency, g.targetMinor, g.currentMinor, GOAL_ACTIVE.equals(g.status) || GOAL_NOT_STARTED.equals(g.status)));
+        return result;
+    }
+    private String extraNote(Long extraFrom, String notes) {
+        if (extraFrom == null) return notes == null ? "" : notes;
+        return "Extra from " + dao.getGoal(extraFrom).name + (notes == null || notes.isEmpty() ? "" : " · " + notes);
+    }
+
+    /** A transfer made by saving or withdrawing: this, then the reference its contributions start with. */
+    private static final String SAVING = "saving:";
+
+    /** Moves the money (when the wallets differ) and adds each part to its goal. All parts share one pair of wallets. Call inside a transaction. */
+    private void saveParts(List<com.example.financebuddy.domain.GoalWaterfall.Part> parts, long feeMinor, String date, String notes, String reference, Long incomeId) {
+        long total = 0; List<String> names = new ArrayList<>();
+        for (com.example.financebuddy.domain.GoalWaterfall.Part p : parts) { total = Math.addExact(total, p.amount); names.add(dao.getGoal(p.goalId).name); }
+        com.example.financebuddy.domain.GoalWaterfall.Part first = parts.get(0);
+        if (first.from != first.wallet) recordTransfer(first.from, first.wallet, total, feeMinor, date, "Savings for " + String.join(", ", names), SAVING + reference);
+        for (int i = 0; i < parts.size(); i++) {   // the first part keeps the caller's reference, so a repeated save is refused as a whole
+            com.example.financebuddy.domain.GoalWaterfall.Part p = parts.get(i);
+            String ref = i == 0 ? reference : reference + ":" + i;
+            recordSavingsContribution(p.goalId, p.amount, date, extraNote(p.extraFrom, notes), ref, p.wallet);
+            if (incomeId != null) { Reservation r = dao.getReservationByReference("contribution:" + ref); if (r != null) { r.incomeId = incomeId; dao.updateReservation(r); } }
+        }
+    }
+    private void requireFree(long walletId, long amountMinor) {
+        Map<Long, Long> balances = WalletMath.balances(dao.getAccounts(), dao.getIncome(), dao.getTransactions(), dao.getDebtPayments(), dao.getTransfers());
+        long free = WalletMath.free(balances.getOrDefault(walletId, 0L), WalletMath.reserved(dao.getReservations()).getOrDefault(walletId, 0L));
+        Account wallet = dao.getAccount(walletId);
+        if (amountMinor > free) throw new IllegalArgumentException("Only " + com.example.financebuddy.domain.FinanceMath.formatMoney(free, wallet.currency) + " is free in " + wallet.name);
+    }
+
+    /**
+     * Saves for a goal: moves the money from one wallet into a savings wallet and keeps it there for the goal. The extra
+     * beyond the target runs on to the next open goals in the user's order; what no goal needs ({@code left}) is not moved.
+     * The transfer, its fee and every part are saved together or not at all. The goal remembers the savings wallet.
+     * @param fromId where the money is now; null or the savings wallet itself: it only gets reserved there
+     * @param intoId the savings wallet; null: the one the goal remembers, else Cash
+     */
+    public com.example.financebuddy.domain.GoalWaterfall.Split saveForGoal(long goalId, long amountMinor, long feeMinor, String date, String notes, String clientReference, Long fromId, Long intoId) {
+        if (amountMinor <= 0) throw new IllegalArgumentException("Amounts must be positive");
+        return database.runInTransaction(() -> {
+            SavingsGoal goal = dao.getGoal(goalId);
+            if (goal == null) throw new IllegalArgumentException("Goal no longer exists");
+            long into = LedgerWriter.accountFor(database, intoId != null ? intoId : goal.fundAccountId, goal.currency), from = fromId == null ? into : fromId;
+            com.example.financebuddy.domain.GoalWaterfall.Split split = com.example.financebuddy.domain.GoalWaterfall.split(
+                    java.util.Collections.singletonList(new com.example.financebuddy.domain.GoalWaterfall.Request(goalId, from, into, amountMinor)), waterfallGoals(dao.getGoals()));
+            if (split.parts.isEmpty()) throw new IllegalArgumentException(ALL_GOALS_FULL);
+            requireFree(from, Math.addExact(split.total(), from == into ? 0 : feeMinor));
+            saveParts(split.parts, feeMinor, date, notes, clientReference, null);
+            SavingsGoal saved = dao.getGoal(goalId);
+            saved.fundAccountId = into;
+            dao.updateGoal(saved);
+            return split;
+        });
+    }
+
+    /** Takes money back out of a goal and moves it from its savings wallet to another one (or only frees it, when they are the same). */
+    public void withdrawFromGoal(long goalId, long amountMinor, long feeMinor, String date, String notes, String clientReference, long fromId, long toId) {
+        if (amountMinor <= 0) throw new IllegalArgumentException("Amounts must be positive");
+        database.runInTransaction(() -> {
+            recordSavingsContribution(goalId, -amountMinor, date, notes, clientReference, fromId);
+            if (fromId == toId) return;
+            requireFree(fromId, Math.addExact(amountMinor, feeMinor));
+            recordTransfer(fromId, toId, amountMinor, feeMinor, date, "Withdrawn from " + dao.getGoal(goalId).name, SAVING + clientReference);
+        });
+    }
+
+    /** Takes what a goal holds beyond its target, wallet by wallet, and gives it to the next open goals; the rest becomes free. */
+    public com.example.financebuddy.domain.GoalWaterfall.Split moveExtra(long goalId, String date) {
+        return database.runInTransaction(() -> {
+            SavingsGoal goal = dao.getGoal(goalId);
+            if (goal == null) throw new IllegalArgumentException("Goal no longer exists");
+            long extra = goal.currentMinor - goal.targetMinor;
+            if (extra <= 0) throw new IllegalArgumentException(goal.name + " has no extra money");
+            Map<Long, Long> held = new java.util.TreeMap<>();
+            for (Reservation r : dao.getReservations())
+                if (r.goalId != null && r.goalId == goalId && Reservation.ACTIVE.equals(r.status)) held.merge(r.accountId, r.amountMinor, Math::addExact);
+            List<com.example.financebuddy.domain.GoalWaterfall.Request> requests = new ArrayList<>();
+            for (Map.Entry<Long, Long> h : held.entrySet()) {
+                long take = Math.min(extra, h.getValue());
+                if (take <= 0) continue;
+                requests.add(new com.example.financebuddy.domain.GoalWaterfall.Request(goalId, h.getKey(), take));
+                extra -= take;
+            }
+            if (extra > 0) throw new IllegalArgumentException("Part of this goal's money is not in any wallet");
+            com.example.financebuddy.domain.GoalWaterfall.Split split = com.example.financebuddy.domain.GoalWaterfall.split(requests, waterfallGoals(dao.getGoals()));
+            for (com.example.financebuddy.domain.GoalWaterfall.Request r : requests)
+                recordSavingsContribution(goalId, -r.amount, date, "Extra moved on", java.util.UUID.randomUUID().toString(), r.wallet);
+            for (com.example.financebuddy.domain.GoalWaterfall.Part p : split.parts)
+                recordSavingsContribution(p.goalId, p.amount, date, extraNote(p.extraFrom, ""), java.util.UUID.randomUUID().toString(), p.wallet);
+            return split;
         });
     }
 
@@ -1129,7 +1327,7 @@ public final class FinanceRepository {
                 if (category.budgetId != sourceId) continue;
                 BudgetCategory copiedCategory = new BudgetCategory();
                 copiedCategory.budgetId = result[0];
-                copiedCategory.name = category.name;
+                copiedCategory.name = category.name; copiedCategory.globalCategoryId = Categories.ofLine(database, category);
                 copiedCategory.limitMinor = category.limitMinor;
                 copiedCategory.allocationType = category.allocationType;
                 copiedCategory.allocationPercentBasisPoints = category.allocationPercentBasisPoints;

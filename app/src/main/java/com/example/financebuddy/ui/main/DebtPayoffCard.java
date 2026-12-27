@@ -1,7 +1,6 @@
 package com.example.financebuddy.ui.main;
 
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.EditText;
@@ -12,7 +11,6 @@ import com.example.financebuddy.data.entity.DebtInstallment;
 import com.example.financebuddy.data.entity.DebtPayment;
 import com.example.financebuddy.domain.DebtPlanner;
 import com.example.financebuddy.domain.FinanceMath;
-import com.example.financebuddy.ui.common.Money;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -58,32 +56,14 @@ public final class DebtPayoffCard {
     private List<DebtPlanner.Debt> inputs() { return inputs(app.data.debts, app.data.installments, app.data.payments, app.currency); }
     private DebtPlanner.Strategy strategy() { return app.payoffStrategy == 0 ? DebtPlanner.Strategy.SNOWBALL : DebtPlanner.Strategy.AVALANCHE; }
     private long extra() { try { return app.payoffExtra.isEmpty() ? 0 : Math.max(0, FinanceMath.parseMoney(app.payoffExtra, app.currency)); } catch (RuntimeException e) { return -1; } }
-    private String money(long minor) { return Money.format(minor, app.currency); }
+    private String money(long minor) { return app.common.money(minor, app.currency); }
 
-    /** The card, drawn above the debt list. Nothing is shown when there is nothing to pay off. */
+    /** One line under the debts: when they end at today's payments. The calculator is on its own screen (16). */
     public void card(LinearLayout parent) {
         List<DebtPlanner.Debt> debts = inputs();
         if (debts.isEmpty()) return;
         LinearLayout box = app.ui.card(parent);
-        TextView title = app.ui.text(box, "Payoff plan", 20, 2, true, 0);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
-        app.homeWidgets.segmented(box, new String[]{"Snowball · smallest first", "Avalanche · highest rate"}, app.payoffStrategy, i -> { app.payoffStrategy = i; app.host.render(); });
-        EditText extra = new EditText(app.host); extra.setMinimumHeight(app.ui.dp(48));
-        extra.setHint("Extra each month (" + app.currency + ", optional)");
-        extra.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        extra.setText(app.payoffExtra); extra.setSaveEnabled(false);
-        box.addView(extra);
-        TextView result = app.ui.text(box, "", 16, 4, false, 0);
-        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        Runnable draw = () -> result.setText(summary(debts));
-        extra.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            public void afterTextChanged(Editable s) { app.payoffExtra = s.toString().trim(); draw.run(); }
-        });
-        draw.run();
-        app.ui.outlinedButton(box, "Month by month", () -> app.host.openPayoff());
-        app.ui.text(box, "Estimate: interest on the reducing balance, charged monthly; loans with saved terms follow their schedule. Nothing is recorded.", 12, 4, false, app.ui.muted());
+        app.kit.row(box, new com.example.financebuddy.ui.common.Kit.Icon(com.example.financebuddy.R.drawable.ic_k_chart, app.GREEN), "Payoff plan", summary(debts).split("\n")[0], "›", app.ui.muted(), () -> app.host.openPayoff());
     }
 
     String summary(List<DebtPlanner.Debt> debts) {
@@ -109,26 +89,47 @@ public final class DebtPayoffCard {
 
     private static String months(int n) { return n == 1 ? "1 month" : n + " months"; }
 
-    /** Screen 16: what is still owed at the end of each month, and when each debt is cleared. */
+    /** Screen 16: choose a strategy and an extra amount; see when each debt ends and what is owed each month. */
     public void page(LinearLayout into) {
-        List<DebtPlanner.Debt> debts = inputs();
-        TextView title = app.ui.text(into, "Payoff plan · " + (app.payoffStrategy == 0 ? "Snowball" : "Avalanche"), 24, 8, true, 0);
+        TextView title = app.ui.text(into, "Payoff plan", 24, 0, true, 0);
         androidx.core.view.ViewCompat.setAccessibilityHeading(title, true);
+        List<DebtPlanner.Debt> debts = inputs();
+        if (debts.isEmpty()) { app.ui.text(into, "No open debts in " + app.currency + ".", 16, 8, false, 0); return; }
+        app.homeWidgets.segmented(into, new String[]{"Snowball · smallest first", "Avalanche · highest rate"}, app.payoffStrategy, i -> { app.payoffStrategy = i; app.host.render(); });
+        LinearLayout box = app.ui.card(into);
+        EditText extra = com.example.financebuddy.ui.common.Fields.text(app.ui, box, "Extra each month (" + app.currency + ", optional)", app.payoffExtra, true, true);
+        extra.setSaveEnabled(false);
+        TextView result = app.ui.text(box, "", 16, 10, false, 0);
+        result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        TextView heading = app.ui.text(into, "Month by month", 20, 0, true, 0); heading.setPadding(0, app.ui.dp(24), 0, 0);
+        LinearLayout months = app.ui.card(into);
+        Runnable draw = () -> { result.setText(summary(debts)); months(months, debts); };
+        extra.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) { app.payoffExtra = s.toString().trim(); draw.run(); }
+        });
+        draw.run();
+        app.ui.text(into, "An estimate: interest is charged monthly on what is left. Nothing is recorded.", 12, 12, false, app.ui.muted());
+    }
+
+    private void months(LinearLayout box, List<DebtPlanner.Debt> debts) {
+        box.removeAllViews();
         long extra = extra();
-        if (debts.isEmpty() || extra < 0) { app.ui.text(into, debts.isEmpty() ? "No open debts in " + app.currency + "." : "Enter the extra amount as a number.", 16, 4, false, 0); return; }
+        if (extra < 0) return;
         DebtPlanner.Result plan = DebtPlanner.plan(debts, strategy(), extra);
-        app.ui.text(into, summary(debts), 15, 4, false, 0);
         Map<Integer, List<String>> cleared = new HashMap<>();
         for (DebtPlanner.Payoff p : plan.payoffs) {
             List<String> list = cleared.get(p.month); if (list == null) cleared.put(p.month, list = new ArrayList<>());
             list.add(p.name + " paid off · its interest " + money(p.interest));
         }
-        LinearLayout box = app.ui.card(into);
         int shown = Math.min(plan.balances.size(), 120);
         for (int m = 1; m <= shown; m++) {
-            app.ui.text(box, YearMonth.now().plusMonths(m).format(MONTH) + " · still owed " + money(plan.balances.get(m - 1)), 15, 2, cleared.containsKey(m), 0);
-            List<String> done = cleared.get(m);
-            if (done != null) for (String line : done) app.ui.text(box, "✓ " + line, 14, 0, false, app.ui.muted());
+            LinearLayout line = new LinearLayout(app.host); line.setPadding(0, app.ui.dp(8), 0, app.ui.dp(8)); box.addView(line);
+            boolean ends = cleared.containsKey(m);
+            TextView month = app.ui.text(line, YearMonth.now().plusMonths(m).format(MONTH), 14, 0, ends, 0); month.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            app.ui.text(line, money(plan.balances.get(m - 1)) + " left", 14, 0, ends, ends ? 0 : app.ui.muted());
+            if (ends) for (String done : cleared.get(m)) app.ui.text(box, "✓ " + done, 14, 2, false, app.GREEN);
         }
         if (plan.balances.size() > shown) app.ui.text(box, "… and " + (plan.balances.size() - shown) + " more months", 14, 4, false, app.ui.muted());
     }

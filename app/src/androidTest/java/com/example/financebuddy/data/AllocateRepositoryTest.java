@@ -88,4 +88,74 @@ public class AllocateRepositoryTest {
         try { repository.releaseReservation(goal.id, ""); fail("Released goal money behind the goal's back"); }
         catch (IllegalArgumentException expected) { assertEquals(200_000, dao.getGoal(land).currentMinor); }
     }
+
+    private long goal(String name, long target) {
+        SavingsGoal g = new SavingsGoal(); g.name = name; g.currency = "UGX"; g.targetMinor = target; g.targetDate = "2027-12-31"; return repository.createGoal(g);
+    }
+    private void assertHeld(long goal, long amount) { assertEquals(amount, dao.getGoal(goal).currentMinor); assertEquals(amount, dao.reservedForGoal(goal)); }
+
+    @Test public void savingPastTheTargetFillsTheNextGoalInTheSameWallet() {
+        long laptop = goal("Laptop", 300_000), rich = wallet("Rich", Account.BANK, 9_000_000);
+        repository.saveForGoal(land, 5_100_000, 0, "2027-01-28", "bonus", "s1", rich, rich);
+        assertHeld(land, 5_000_000); assertHeld(laptop, 100_000);
+        assertEquals(100_000, dao.reservedForGoalIn(laptop, rich));
+        assertEquals("Extra from Land · bonus", dao.getReservationByReference("contribution:s1:1").notes);
+        try { repository.saveForGoal(land, 50_000, 0, "2027-01-28", "", "s1", rich, rich); fail("same save twice"); } catch (RuntimeException expected) {}
+        assertHeld(laptop, 100_000);                              // refused as a whole
+        assertEquals(200_000, repository.saveForGoal(laptop, 400_000, 0, "2027-01-29", "", "s2", rich, rich).left);
+        assertHeld(laptop, 300_000);                              // what no goal needs is not reserved
+        try { repository.saveForGoal(land, 1, 0, "2027-01-29", "", "s3", rich, rich); fail("all full"); } catch (IllegalArgumentException expected) { assertEquals(FinanceRepository.ALL_GOALS_FULL, expected.getMessage()); }
+    }
+    @Test public void allocatingPastTheTargetSpillsOverAndOnlyNeedsWhatIsReserved() {
+        long bike = goal("Bike", 100_000), laptop = goal("Laptop", 50_000);
+        repository.recordSavingsContribution(land, 5_000_000, "2027-01-28", "", "full", momo);
+        repository.allocate(salary, "2027-01-28", Collections.singletonList(Allocation.forGoal(bank, 2_000_000, bike)));   // more than the bank holds, but only 150,000 is needed
+        assertHeld(bike, 100_000); assertHeld(laptop, 50_000);
+        assertEquals(150_000, dao.reservedIn(bank));
+        for (Reservation r : dao.getReservations()) if (r.accountId == bank) assertEquals(Long.valueOf(salary), r.incomeId);
+    }
+    @Test public void extraAlreadySavedMovesOnFromEachWallet() {
+        long laptop = goal("Laptop", 300_000);
+        repository.recordSavingsContribution(land, 100_000, "2027-01-28", "", "a", bank);
+        repository.recordSavingsContribution(land, 5_300_000, "2027-01-28", "", "b", momo);
+        repository.setGoalStatus(land, "COMPLETED");
+        assertEquals(100_000, repository.moveExtra(land, "2027-01-29").left);
+        assertHeld(land, 5_000_000); assertHeld(laptop, 300_000);
+        assertEquals(100_000, dao.reservedForGoalIn(laptop, bank)); assertEquals(200_000, dao.reservedForGoalIn(laptop, momo));
+        assertEquals("COMPLETED", dao.getGoal(land).status);
+        try { repository.moveExtra(land, "2027-01-29"); fail("nothing extra"); } catch (IllegalArgumentException expected) {}
+    }
+
+    /** Salary is in the bank; saving moves it to the SACCO and keeps it there for the goals. */
+    @Test public void savingMovesMoneyIntoTheSavingsWallet() {
+        long sacco = wallet("SACCO", Account.SACCO, 0), id = goal("ID", 750_000), passport = goal("Passport", 250_000);
+        repository.recordSavingsContribution(land, 5_000_000, "2027-01-28", "", "full", momo);
+        repository.saveForGoal(id, 800_000, 2_000, "2027-01-28", "", "s1", bank, sacco);
+        assertEquals(1_200_000 - 802_000, balance(bank)); assertEquals(800_000, balance(sacco)); assertEquals(800_000, dao.reservedIn(sacco));
+        assertHeld(id, 750_000); assertHeld(passport, 50_000);
+        assertEquals(1, dao.getTransfers().size()); assertEquals(2_000, dao.getTransactions().get(0).amountMinor);   // one transfer; only the fee is spending
+        assertEquals(Long.valueOf(sacco), dao.getGoal(id).fundAccountId);
+        try { repository.saveForGoal(passport, 200_000, 198_001, "2027-01-28", "", "s2", bank, sacco); fail("one shilling short with the fee"); } catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().contains("is free in Bank")); }
+        assertEquals(1, dao.getTransfers().size()); assertHeld(passport, 50_000);
+
+        repository.withdrawFromGoal(id, 100_000, 0, "2027-01-29", "", "w1", sacco, bank);
+        assertEquals(498_000, balance(bank)); assertEquals(700_000, balance(sacco)); assertHeld(id, 650_000); assertEquals(700_000, dao.reservedIn(sacco));
+        for (Transfer t : dao.getTransfers()) if (t.fromAccountId == sacco) repository.voidTransfer(t.id, "mistake");
+        assertEquals(398_000, balance(bank)); assertHeld(id, 750_000);                       // the withdrawal is undone
+        for (Transfer t : dao.getTransfers()) if (t.fromAccountId == bank) repository.voidTransfer(t.id, "mistake");
+        assertEquals(1_200_000, balance(bank)); assertEquals(0, balance(sacco)); assertHeld(id, 0); assertHeld(passport, 0);   // fee, transfer and saving all undone
+    }
+    @Test public void onlyWhatGoalsNeedIsMoved() {
+        long sacco = wallet("SACCO", Account.SACCO, 0), id = goal("ID", 100_000);
+        repository.recordSavingsContribution(land, 5_000_000, "2027-01-28", "", "full", momo);
+        assertEquals(9_900_000, repository.saveForGoal(id, 10_000_000, 0, "2027-01-28", "", "s1", bank, sacco).left);
+        assertEquals(1_100_000, balance(bank)); assertEquals(100_000, balance(sacco));
+    }
+    @Test public void allocatingMovesGoalMoneyInOneTransferPerPairOfWallets() {
+        long sacco = wallet("SACCO", Account.SACCO, 0), id = goal("ID", 100_000);
+        repository.allocate(salary, "2027-01-28", Arrays.asList(Allocation.forGoal(bank, sacco, 300_000, land), Allocation.forGoal(bank, sacco, 100_000, id), Allocation.reserve(Reservation.BILL, bank, 60_000, null, "Transport")));
+        assertEquals(1, dao.getTransfers().size()); assertEquals(800_000, balance(bank)); assertEquals(400_000, balance(sacco));
+        assertHeld(land, 300_000); assertHeld(id, 100_000); assertEquals(60_000, dao.reservedIn(bank));
+        for (Reservation r : dao.getReservations()) assertEquals(Long.valueOf(salary), r.incomeId);
+    }
 }

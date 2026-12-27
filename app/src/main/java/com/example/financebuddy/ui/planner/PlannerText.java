@@ -93,29 +93,15 @@ public final class PlannerText {
 
     /**
      * One history line: how a saved version differs from the one before it, e.g.
-     * "Realistic +12,000 a month · 1 item added". {@code format} turns an absolute amount into text.
+     * "+12,000 a month · 1 item added". {@code format} turns an absolute amount into text.
      */
     public static String versionChange(long totalBefore, long totalAfter, int itemsBefore, int itemsAfter, java.util.function.LongFunction<String> format) {
         List<String> parts = new ArrayList<>();
         long d = totalAfter - totalBefore;
-        if (d != 0) parts.add("Realistic " + signed(d, format.apply(Math.abs(d))) + " a month");
+        if (d != 0) parts.add(signed(d, format.apply(Math.abs(d))) + " a month");
         int i = itemsAfter - itemsBefore;
         if (i != 0) parts.add(Math.abs(i) + (Math.abs(i) == 1 ? " item " : " items ") + (i > 0 ? "added" : "removed"));
         return parts.isEmpty() ? "Same totals (names, order or schedule changed)" : String.join(" · ", parts);
-    }
-
-    /**
-     * S8: may a checklist chip save at once? Only for a first outcome (corrections need a reason) on an open day,
-     * and, for a payment, only when no expense already recorded that day could be this one (it might need linking).
-     */
-    public static boolean oneTap(boolean payment, int recordVersion, boolean dayClosed, int possibleMatches) {
-        if (recordVersion > 0 || dayClosed) return false;
-        return !payment || possibleMatches == 0;
-    }
-
-    /** S8's summary line: "Spent 12,000 of 15,000 planned · 2 pending". */
-    public static String daySummary(String spent, String planned, int pending) {
-        return "Spent " + spent + " of " + planned + " planned" + (pending == 0 ? " · all done" : " · " + pending + " pending");
     }
 
     /** 4.5: "Cut Lunch by 2,000 · 23 times → save 46,000". */

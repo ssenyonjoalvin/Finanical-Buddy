@@ -7,8 +7,8 @@ import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 @Entity(tableName = "ledger_transactions",
-        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT)},
-        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index(value = "clientReference", unique = true), @Index("accountId"), @Index({"currency", "date"}), @Index(value = "importKey", unique = true)})
+        foreignKeys = {@ForeignKey(entity = Budget.class, parentColumns = "id", childColumns = "budgetId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = BudgetCategory.class, parentColumns = "id", childColumns = "categoryId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = User.class, parentColumns = "id", childColumns = "userId", onDelete = ForeignKey.SET_NULL), @ForeignKey(entity = Account.class, parentColumns = "id", childColumns = "accountId", onDelete = ForeignKey.RESTRICT), @ForeignKey(entity = Category.class, parentColumns = "id", childColumns = "globalCategoryId", onDelete = ForeignKey.RESTRICT)},
+        indices = {@Index("budgetId"), @Index("categoryId"), @Index("userId"), @Index(value = "clientReference", unique = true), @Index("accountId"), @Index({"currency", "date"}), @Index(value = "importKey", unique = true), @Index("globalCategoryId")})
 public class LedgerTransaction {
     @PrimaryKey(autoGenerate = true) public long id;
     @NonNull public String clientReference = java.util.UUID.randomUUID().toString();
@@ -16,7 +16,10 @@ public class LedgerTransaction {
     public long updatedAt = System.currentTimeMillis();
     public Long userId;
     public Long budgetId;
+    /** The budget limit this counts against, if any. */
     public Long categoryId;
+    /** What it was spent on, from the app-wide list (v10). Set with or without a budget. */
+    public Long globalCategoryId;
     public long amountMinor;
     @NonNull public String currency = "UGX";
     @NonNull public String description = "";

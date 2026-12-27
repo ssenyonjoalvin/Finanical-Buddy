@@ -23,17 +23,44 @@ public final class BudgetLinks {
         if (chosen == null) return null;
         long categoryId = 0;
         for (BudgetCategory c : categories)
-            if (c.budgetId == chosen.id && c.name.trim().equalsIgnoreCase(category.trim())) { categoryId = c.id; break; }
+            if (c.budgetId == chosen.id && Categories.key(c.name).equals(Categories.key(category))) { categoryId = c.id; break; }
         return new long[]{chosen.id, categoryId};
     }
 
     /** Tags an expense that is not in any budget yet. Returns whether it changed. */
     static boolean tag(FinanceDatabase db, LedgerTransaction t, long planId, String category) {
+        if (t.globalCategoryId == null && t.categoryId == null) {   // what the plan calls it, with or without a budget
+            Category named = Categories.named(db, category);
+            if (named != null) t.globalCategoryId = named.id;
+        }
         if (t.budgetId != null) return false;   // the user's own choice is never overridden
         long[] link = pick(db.dao().getBudgets(), db.dao().getCategories(), planId, t.currency, t.date, category);
         if (link == null) return false;
         t.budgetId = link[0]; t.categoryId = link[1] == 0 ? null : link[1];
         return true;
+    }
+
+    /**
+     * A checklist payment that is not in the plan's own budget counts like any other expense: against the budget limit for its
+     * category ({@link Categories#match}). With a budget already set, only its limit line is filled in. When several budgets fit
+     * and nobody was asked, it stays out of all of them rather than guessing. A closed period takes no new expenses.
+     */
+    static void count(FinanceDatabase db, LedgerTransaction t) {
+        List<BudgetCategory> lines = db.dao().getCategories();
+        if (t.budgetId != null) {
+            BudgetCategory line = t.categoryId != null ? null : Categories.line(lines, t.budgetId, t.globalCategoryId, null);
+            if (line != null) t.categoryId = line.id;
+            return;
+        }
+        Categories.Match match = Categories.match(db.dao().getBudgets(), lines, t.globalCategoryId, t.currency, t.date);
+        if (match.budget == null || closed(db, match.budget, t.date)) return;
+        t.budgetId = match.budget.id; t.categoryId = match.line == null ? null : match.line.id;
+    }
+    private static boolean closed(FinanceDatabase db, Budget b, String date) {
+        if (!b.repeats) return false;
+        com.example.financebuddy.domain.BudgetPeriods.Period p = BudgetPeriodPlans.periodAt(b, LocalDate.parse(date));
+        BudgetPeriod row = p == null ? null : BudgetPeriodPlans.override(db.dao().getPeriods(), b.id, p);
+        return row != null && BudgetPeriod.CLOSED.equals(row.status);
     }
 
     /** After a budget is made from a plan: earlier payments of that plan in its dates join it (audited updates). Returns how many. */

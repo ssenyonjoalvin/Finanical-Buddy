@@ -22,6 +22,17 @@ public interface FinanceDao {
     @Update void updateBudget(Budget value);
     @Delete void deleteBudget(Budget value);
 
+    @Query("SELECT * FROM categories ORDER BY nameKey") LiveData<List<Category>> observeGlobalCategories();
+    @Query("SELECT * FROM categories ORDER BY nameKey") List<Category> getGlobalCategories();
+    @Query("SELECT * FROM categories WHERE id = :id") Category getGlobalCategory(long id);
+    @Query("SELECT * FROM categories WHERE nameKey = :key") Category getGlobalCategoryByKey(String key);
+    @Insert(onConflict = OnConflictStrategy.ABORT) long insertGlobalCategory(Category value);
+    @Update void updateGlobalCategory(Category value);
+    @Query("UPDATE budget_categories SET name = :name, updatedAt = :now WHERE globalCategoryId = :id") void renameBudgetLines(long id, String name, long now);
+    @Query("UPDATE ledger_transactions SET globalCategoryId = :global WHERE categoryId = :line") void moveExpenses(long line, long global);
+    @Query("UPDATE recurring_transactions SET globalCategoryId = :global WHERE categoryId = :line") void moveSchedules(long line, long global);
+    /** Expenses already in the budget with this category but no limit to count against. */
+    @Query("SELECT * FROM ledger_transactions WHERE budgetId = :budget AND globalCategoryId = :global AND categoryId IS NULL AND status = 'POSTED'") List<LedgerTransaction> unlimitedExpenses(long budget, long global);
     @Query("SELECT * FROM budget_categories ORDER BY id DESC") LiveData<List<BudgetCategory>> observeCategories();
     @Query("SELECT * FROM budget_categories ORDER BY id DESC") List<BudgetCategory> getCategories();
     @Query("SELECT * FROM budget_categories WHERE id = :id") BudgetCategory getCategory(long id);
@@ -83,6 +94,8 @@ public interface FinanceDao {
     @Query("SELECT * FROM savings_goals WHERE id = :id") SavingsGoal getGoal(long id);
     @Insert(onConflict = OnConflictStrategy.ABORT) long insertGoal(SavingsGoal value);
     @Update void updateGoal(SavingsGoal value);
+    /** What one save or withdrawal wrote: its own reference, and ":1", ":2"… for the goals its extra went to. */
+    @Query("SELECT * FROM savings_contributions WHERE clientReference = :reference OR clientReference LIKE :reference || ':%' ORDER BY id") List<SavingsContribution> getContributionsByReference(String reference);
     @Delete void deleteGoal(SavingsGoal value);
 
     @Query("SELECT * FROM savings_contributions ORDER BY id DESC") LiveData<List<SavingsContribution>> observeContributions();

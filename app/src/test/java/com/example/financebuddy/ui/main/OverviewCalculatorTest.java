@@ -44,6 +44,42 @@ public class OverviewCalculatorTest {
         assertEquals(800_000, s.debt);
     }
 
+    /** Saving for a goal reserves money inside a wallet, so only spending and debt payments count as money out. */
+    @Test public void savingIsNotMoneyOut() {
+        OverviewState s = OverviewCalculator.compute(data(), "UGX", DEC_1, DEC_31);
+        assertEquals(480_000, s.netChange);              // 800,000 − 120,000 − 200,000; the 100,000 saved is still there
+    }
+
+    /** 600,000 promised to a goal from a wallet at −5,000: none of it is held, and Home must not claim it is. */
+    @Test public void reservedNeverExceedsWhatTheWalletHolds() {
+        FinanceViewModel.State s = new FinanceViewModel.State();
+        Account empty = new Account(), bank = new Account();
+        empty.id = 1; empty.currency = "UGX"; empty.liquid = true; empty.openingBalanceMinor = -5_000;
+        bank.id = 2; bank.currency = "UGX"; bank.liquid = true; bank.openingBalanceMinor = 300_000;
+        s.accounts = List.of(empty, bank);
+        Reservation land = new Reservation(), rent = new Reservation();
+        land.accountId = 1; land.amountMinor = 600_000; rent.accountId = 2; rent.amountMinor = 100_000;
+        s.reservations = List.of(land, rent);
+        OverviewState o = OverviewCalculator.compute(s, "UGX", DEC_1, DEC_31);
+        assertEquals(295_000, o.walletCash);
+        assertEquals(100_000, o.reservedCash);
+        assertEquals(600_000, o.reservedShort);
+        assertEquals(200_000, o.freeCash);
+    }
+
+    /** The same category in two budgets, and without a budget, is one line on Home. */
+    @Test public void aCategoryIsOneLineAcrossBudgetsAndWithoutOne() {
+        FinanceViewModel.State d = data();
+        Category food = new Category(); food.id = 70; food.name = "Food"; food.nameKey = "food"; d.globalCategories = List.of(food);
+        for (LedgerTransaction t : d.transactions) if (t.categoryId != null) t.globalCategoryId = 70L;
+        LedgerTransaction loose = expense(9, 1_000, "2026-12-11", null); loose.globalCategoryId = 70L;
+        List<LedgerTransaction> all = new ArrayList<>(d.transactions); all.add(loose); d.transactions = all;
+        OverviewState s = OverviewCalculator.compute(d, "UGX", DEC_1, DEC_31);
+        assertEquals(1, s.categories.size());
+        assertEquals(106_000, s.categories.get(0).total);
+        assertEquals(15_000, s.uncategorized);
+    }
+
     @Test public void spendingByCategoryAndUncategorized() {
         OverviewState s = OverviewCalculator.compute(data(), "UGX", DEC_1, DEC_31);
         assertEquals(1, s.categories.size());            // Rent has no spending: not listed

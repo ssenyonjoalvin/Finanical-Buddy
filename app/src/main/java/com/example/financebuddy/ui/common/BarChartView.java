@@ -56,7 +56,7 @@ public class BarChartView extends View {
         for (int i = 0; i < bars.size(); i++) {
             Bar b = bars.get(i);
             float cx = getPaddingLeft() + slot * i + slot / 2;
-            canvas.drawRoundRect(new RectF(cx - width / 2, top, cx + width / 2, bottom), radius, radius, track);
+            if (b.value <= 0) canvas.drawRoundRect(new RectF(cx - width / 2, bottom - 4 * density, cx + width / 2, bottom), 2 * density, 2 * density, track);   // nothing spent: a stub, so it can't read as a full bar
             float h = (bottom - top) * (b.value / (float) max);
             if (b.value > 0) canvas.drawRoundRect(new RectF(cx - width / 2, Math.min(bottom - h, bottom - width), cx + width / 2, bottom), radius, radius, bar);
             canvas.drawText(b.label, cx, bottom + labelBand - 6 * density, label);

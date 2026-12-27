@@ -74,11 +74,11 @@ public final class Kit {
         row.setPadding(0, dp(9), 0, dp(9)); row.setMinimumHeight(dp(60));
         row.addView(tile(icon, 42), new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout middle = new LinearLayout(ui.activity); middle.setOrientation(LinearLayout.VERTICAL); middle.setPadding(dp(12), 0, dp(8), 0);
-        TextView t = new TextView(ui.activity); t.setText(title); t.setTextSize(15); t.setTypeface(null, Typeface.BOLD); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView t = new TextView(ui.activity); t.setText(title); t.setTextSize(16); t.setTypeface(null, Typeface.BOLD); t.setSingleLine(); t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         middle.addView(t);
         if (subtitle != null && !subtitle.isEmpty()) { TextView s = new TextView(ui.activity); s.setText(subtitle); s.setTextSize(12); s.setTextColor(ui.muted()); s.setSingleLine(); s.setEllipsize(android.text.TextUtils.TruncateAt.END); middle.addView(s); }
         row.addView(middle, new LinearLayout.LayoutParams(0, -2, 1));
-        if (amount != null) { TextView a = new TextView(ui.activity); a.setText(amount); a.setTextSize(15); a.setTypeface(null, Typeface.BOLD); if (amountColor != 0) a.setTextColor(amountColor); row.addView(a); }
+        if (amount != null) { TextView a = new TextView(ui.activity); a.setText(amount); a.setTextSize(16); a.setTypeface(null, Typeface.BOLD); if (amountColor != 0) a.setTextColor(amountColor); row.addView(a); }
         row.setContentDescription(title + (subtitle == null || subtitle.isEmpty() ? "" : ", " + subtitle) + (amount == null ? "" : ", " + amount));
         if (onClick != null) {
             row.setClickable(true); row.setFocusable(true);
@@ -94,7 +94,7 @@ public final class Kit {
 
     /** A small grey day label inside a list ("Today", "15 Dec"). */
     public TextView dayLabel(LinearLayout parent, String text) {
-        TextView v = new TextView(ui.activity); v.setText(text); v.setTextSize(13); v.setTypeface(null, Typeface.BOLD); v.setTextColor(ui.muted());
+        TextView v = new TextView(ui.activity); v.setText(text); v.setTextSize(14); v.setTypeface(null, Typeface.BOLD); v.setTextColor(ui.muted());
         v.setPadding(0, dp(12), 0, dp(2));
         ViewCompat.setAccessibilityHeading(v, true);
         parent.addView(v); return v;
@@ -107,7 +107,7 @@ public final class Kit {
         MaterialButton b = new MaterialButton(ui.activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(null, Typeface.BOLD);
         b.setBackgroundTintList(ColorStateList.valueOf(c(R.color.fb_card_end))); b.setTextColor(c(R.color.fb_on_card));
-        b.setCornerRadius(dp(28)); b.setMinHeight(dp(56));
+        b.setCornerRadius(dp(Ui.PILL)); b.setMinHeight(dp(56));
         b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(0, dp(16), 0, 0);
         parent.addView(b, p); return b;
@@ -124,7 +124,7 @@ public final class Kit {
             int index = i;
             TextView o = new TextView(ui.activity); o.setText(options[i]); o.setTextSize(14); o.setGravity(Gravity.CENTER);
             o.setMinHeight(dp(48)); o.setPadding(dp(18), 0, dp(18), 0);
-            GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(dp(24));
+            GradientDrawable bg = new GradientDrawable(); bg.setCornerRadius(dp(Ui.PILL));
             bg.setColor(i == selected ? c(R.color.fb_card_end) : c(R.color.fb_surface));
             o.setBackground(bg);
             o.setTextColor(i == selected ? c(R.color.fb_on_card) : c(R.color.fb_text));
@@ -145,7 +145,7 @@ public final class Kit {
     public void sheet(String title, String[] labels, Runnable[] actions) {
         BottomSheetDialog dialog = new BottomSheetDialog(ui.activity);
         LinearLayout body = ui.column(20, 12);
-        TextView t = new TextView(ui.activity); t.setText(title); t.setTextSize(18); t.setTypeface(null, Typeface.BOLD); t.setPadding(0, dp(4), 0, dp(8));
+        TextView t = new TextView(ui.activity); t.setText(title); t.setTextSize(20); t.setTypeface(null, Typeface.BOLD); t.setPadding(0, dp(4), 0, dp(8));
         ViewCompat.setAccessibilityHeading(t, true);
         body.addView(t);
         for (int i = 0; i < labels.length; i++) {
@@ -158,7 +158,8 @@ public final class Kit {
             item.setOnClickListener(v -> { dialog.dismiss(); actions[index].run(); });
             body.addView(item, new LinearLayout.LayoutParams(-1, -2));
         }
-        dialog.setContentView(body);
+        androidx.core.widget.NestedScrollView scroll = new androidx.core.widget.NestedScrollView(ui.activity); scroll.addView(body);   // long lists (currencies) scroll
+        dialog.setContentView(scroll);
         dialog.show();
     }
 

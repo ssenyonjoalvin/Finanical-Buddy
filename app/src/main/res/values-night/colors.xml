@@ -20,4 +20,12 @@
     <color name="fb_text">#FFE7EEEA</color>
     <color name="fb_muted">#FFA9B8B2</color>
     <color name="fb_green">#FF74DDB0</color>
+    <color name="fb_primary">#FF74DDB0</color>
+    <color name="fb_on_primary">#FF00382A</color>
+    <color name="fb_secondary">#FF9ACBD7</color>
+    <color name="fb_field">#FF24302C</color>
+    <color name="fb_outline">#FF8C9A94</color>
+    <color name="fb_divider">#FF2B3833</color>
+    <color name="fb_inverse">#FFE1E9E5</color>
+    <color name="fb_on_inverse">#FF1A2420</color>
 </resources>

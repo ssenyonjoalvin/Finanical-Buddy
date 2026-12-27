@@ -10,24 +10,23 @@ import static org.junit.Assert.*;
 public class QuickPlanTest {
     @Test public void rowsBecomeItemsWithDefaults() {
         List<QuickPlan.Row> rows = Arrays.asList(
-                new QuickPlan.Row("Transport", "Boda to work", "5000", "7,000", "10000", "DAILY"),
+                new QuickPlan.Row("Transport", "Boda to work", "7,000", "DAILY"),
                 new QuickPlan.Row(),                                              // blank: dropped
-                new QuickPlan.Row("Food", "", "", "8000", "", "WEEKLY"));
+                new QuickPlan.Row("Food", "", "8000", "WEEKLY"));
         List<ScenarioItem> items = QuickPlan.items(rows, "UGX");
         assertEquals(2, items.size());
         assertEquals(7000, items.get(0).realisticMinor);
         assertEquals("Food", items.get(1).name);                                // name borrows the category
-        assertEquals(8000, items.get(1).bestMinor);                             // best and worst default to realistic
+        assertEquals(8000, items.get(1).bestMinor);                             // all three cases get the one amount
         assertEquals(8000, items.get(1).worstMinor);
         assertEquals("WEEKLY", items.get(1).frequency);
-        assertEquals(1250, QuickPlan.items(Collections.singletonList(new QuickPlan.Row("Coffee", "", "", "12.50", "", "DAILY")), "USD").get(0).realisticMinor);
+        assertEquals(1250, QuickPlan.items(Collections.singletonList(new QuickPlan.Row("Coffee", "", "12.50", "DAILY")), "USD").get(0).realisticMinor);
     }
 
     @Test public void badRowsNameTheRow() {
-        assertError("Row 2: enter the realistic amount", new QuickPlan.Row("A", "a", "", "1", "", "DAILY"), new QuickPlan.Row("B", "", "", "", "", "DAILY"));
-        assertError("Row 1: use best ≤ realistic ≤ worst", new QuickPlan.Row("A", "", "9", "5", "", "DAILY"));
-        assertError("Row 1: check the amount \"abc\"", new QuickPlan.Row("A", "", "", "abc", "", "DAILY"));
-        assertError("Row 1: check the amount \"1.5\"", new QuickPlan.Row("A", "", "", "1.5", "", "DAILY"));   // UGX has no cents
+        assertError("Row 2: enter the amount", new QuickPlan.Row("A", "a", "1", "DAILY"), new QuickPlan.Row("B", "", "", "DAILY"));
+        assertError("Row 1: check the amount \"abc\"", new QuickPlan.Row("A", "", "abc", "DAILY"));
+        assertError("Row 1: check the amount \"1.5\"", new QuickPlan.Row("A", "", "1.5", "DAILY"));   // UGX has no cents
     }
     private static void assertError(String message, QuickPlan.Row... rows) {
         try { QuickPlan.items(Arrays.asList(rows), "UGX"); fail(); }
@@ -55,7 +54,7 @@ public class QuickPlanTest {
         assertEquals(12, boda.count); assertEquals("DAILY", boda.frequency); assertEquals("Transport", boda.category);
         assertEquals(3000, boda.best); assertEquals(4100, boda.worst); assertEquals(3550, boda.realistic);
         assertEquals("Lunch", s.get(2).name); assertEquals(5000, s.get(2).realistic);
-        assertEquals("3550", boda.row("UGX").realistic);
+        assertEquals("3550", boda.row("UGX").amount);
         assertEquals(1, QuickPlan.fromHistory(all, "UGX", today, 1).size());
     }
 }

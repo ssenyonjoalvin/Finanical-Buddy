@@ -56,14 +56,17 @@ public class MainActivity extends AppCompatActivity {
         AppCompatDelegate.setDefaultNightMode(getPreferences(MODE_PRIVATE).getInt("theme",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM));
         if((getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES){app.GREEN=0xff74ddb0;app.RED=0xffffb4ab;app.ORANGE=0xffffc17d;}
         app.createScreens();
+        androidx.fragment.app.Fragment picker = getSupportFragmentManager().findFragmentByTag(com.example.financebuddy.ui.common.Fields.DATE_PICKER);
+        if (picker != null) getSupportFragmentManager().beginTransaction().remove(picker).commitNow();   // rotated while choosing: its field is gone
         // The view models outlive rotation: take their current data now, so a re-created form dialog
         // (FormDialog) finds its record before the first LiveData delivery.
         app.model = new ViewModelProvider(this).get(FinanceViewModel.class);
         app.scenarioModel = new ViewModelProvider(this).get(ScenarioViewModel.class);
         if (app.model.state.getValue() != null) app.data = app.model.state.getValue();
         app.currency = getPreferences(MODE_PRIVATE).getString("currency", "UGX");
-        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.homeChart=saved.getInt("homeChart",1);app.goalsSegment=saved.getInt("goalsSegment",0);app.scenarioId=saved.getLong("scenarioId",0);app.dailyId=saved.getLong("dailyId",0);app.payoffStrategy=saved.getInt("payoffStrategy",0);app.payoffExtra=saved.getString("payoffExtra","");}
+        if(saved!=null){app.currency=saved.getString("currency",app.currency);app.period=saved.getString("period","This month");app.query=saved.getString("query","");app.customStart=LocalDate.parse(saved.getString("customStart",app.customStart.toString()));app.customEnd=LocalDate.parse(saved.getString("customEnd",app.customEnd.toString()));app.planSegment=saved.getInt("planSegment",0);app.homeChart=saved.getInt("homeChart",1);app.homeDetails=saved.getBoolean("homeDetails");app.goalsReorder=saved.getBoolean("goalsReorder");app.goalsSegment=saved.getInt("goalsSegment",0);app.scenarioId=saved.getLong("scenarioId",0);app.payoffStrategy=saved.getInt("payoffStrategy",0);app.payoffExtra=saved.getString("payoffExtra","");}
         app.scenarioScreen = new ScenarioScreen(this, null, app.scenarioModel, app.currency);   // its column is set when the planner is shown
+        if (saved != null && saved.getString("spendingLog") != null) app.spendingLogScreen.restore(saved.getString("spendingLog"));
         if (saved != null) app.scenarioScreen.pageWindow = saved.getInt("scenarioWindow", 2);
         app.newScenario = new com.example.financebuddy.ui.planner.NewScenarioScreen(this, app.scenarioModel, () -> app.data.transactions, () -> app.common.currencies(), app.currency,
                 id -> { app.nav.popBackStack(); openScenario(id); });
@@ -74,6 +77,8 @@ public class MainActivity extends AppCompatActivity {
         // Navigation: one destination per screen; the bottom bar follows the current destination.
         app.nav = ((NavHostFragment) getSupportFragmentManager().findFragmentById(R.id.nav_host)).getNavController();
         NavigationUI.setupWithNavController(app.binding.navigation, app.nav);
+        // A tab can come back on a sub-page (Debts › Payoff plan). NavigationUI's own listener then leaves the old tab lit; always light the tapped one.
+        app.binding.navigation.setOnItemSelectedListener(item -> { NavigationUI.onNavDestinationSelected(item, app.nav); return true; });
         // Tapping the current tab again (e.g. More while on Debts) goes back to that tab's own screen.
         app.binding.navigation.setOnItemReselectedListener(item -> app.nav.popBackStack(item.getItemId(), false));
         app.nav.addOnDestinationChangedListener(new NavController.OnDestinationChangedListener() {
@@ -83,14 +88,14 @@ public class MainActivity extends AppCompatActivity {
                 last = destination.getId();
             }
         });
-        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(app.screen==11)app.newScenario.addRow();else if(app.screen==15)app.scenarioScreen.dailyAdd();else if(app.screen==0||app.screen==2||app.screen==18)com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
-        app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10 || app.screen >= 12) render(); });
+        app.binding.addButton.setOnClickListener(v -> { if(app.screen==7&&app.scenarioScreen!=null)app.scenarioScreen.createPlan();else if(app.screen==10)app.scenarioScreen.addItem();else if(Shell.addsExpense(app.screen))com.example.financebuddy.ui.main.QuickExpenseSheet.open(this);else app.activityScreen.quickAdd(); });
+        app.scenarioModel.changes.observe(this, ignored -> { if (app.content == null) return; if (app.screen == 0 || app.screen == 9 || app.screen == 21) scheduleRender(); else if (app.screen == 7) app.scenarioScreen.refresh(); else if (app.screen == 10 || app.screen >= 12) render(); });
         app.scenarioModel.message.observe(this, message -> { if (message != null) { app.common.toast(message); app.scenarioModel.message.setValue(null); } });
         app.model.state.observe(this, state -> { app.data = state; scheduleRender(); });
         ScheduledFinanceWorker.ensureScheduled(this);
         ScheduledFinanceWorker.runNow(this);
     }
-    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("homeChart",app.homeChart);saved.putInt("goalsSegment",app.goalsSegment);saved.putLong("scenarioId",app.scenarioId);saved.putLong("dailyId",app.dailyId);saved.putInt("payoffStrategy",app.payoffStrategy);saved.putString("payoffExtra",app.payoffExtra);saved.putInt("scenarioWindow",app.scenarioScreen.pageWindow);saved.putString("scenarioDraft",app.newScenario.draft.toJson());}
+    @Override protected void onSaveInstanceState(Bundle saved){super.onSaveInstanceState(saved);saved.putString("spendingLog",app.spendingLogScreen.save());saved.putString("currency",app.currency);saved.putString("period",app.period);saved.putString("query",app.query);saved.putString("customStart",app.customStart.toString());saved.putString("customEnd",app.customEnd.toString());saved.putInt("planSegment",app.planSegment);saved.putInt("homeChart",app.homeChart);saved.putBoolean("homeDetails",app.homeDetails);saved.putBoolean("goalsReorder",app.goalsReorder);saved.putInt("goalsSegment",app.goalsSegment);saved.putLong("scenarioId",app.scenarioId);saved.putInt("payoffStrategy",app.payoffStrategy);saved.putString("payoffExtra",app.payoffExtra);saved.putInt("scenarioWindow",app.scenarioScreen.pageWindow);saved.putString("scenarioDraft",app.newScenario.draft.toJson());}
 
     /** The state shared with the screens and FormDialog. */
     public Shell shell() { return app; }
@@ -112,8 +117,6 @@ public class MainActivity extends AppCompatActivity {
     public void openImport() { open(R.id.nav_import); }
     /** A statement file's text was read (the file picker, or a test): show its columns and lines. */
     public void loadStatement(String name, String text) { app.statementImport.loaded(name, text); }
-    /** S8: one day's checklist. */
-    public void openDaily(long id) { app.dailyId = id; open(R.id.nav_daily); }
     /** S2: a new, empty scenario form. */
     public void newScenario() { app.newScenario.reset(app.currency); open(R.id.nav_scenario_new); }
     /** Opens a screen; Back returns to the one before. */
@@ -127,6 +130,28 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable renderNow = this::render;
     /** Many tables report changes one after another (16 at startup): draw once after the burst. */
     private void scheduleRender() { main.removeCallbacks(renderNow); main.post(renderNow); }
+
+    /** The day the screens were drawn for. */
+    private java.time.LocalDate day = java.time.LocalDate.now();
+    /** Ticks once a minute while the app is on screen, so an app left open past midnight moves on by itself. */
+    private final android.content.BroadcastReceiver clock = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context, android.content.Intent intent) { checkDay(java.time.LocalDate.now()); }
+    };
+    @Override protected void onStart() {
+        super.onStart();
+        android.content.IntentFilter times = new android.content.IntentFilter(android.content.Intent.ACTION_TIME_TICK);
+        times.addAction(android.content.Intent.ACTION_TIME_CHANGED); times.addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(clock, times);   // only the system can send these
+        checkDay(java.time.LocalDate.now());   // reopened from the background on another day
+    }
+    @Override protected void onStop() { unregisterReceiver(clock); super.onStop(); }
+    /** A new day has its own checklist, nothing ticked. Only the screens that show "today" are redrawn, so no half-typed form is lost. */
+    public void checkDay(java.time.LocalDate today) {
+        if (today.equals(day)) return;
+        day = today;
+        app.dayChecklist.newDay();
+        if (app.content != null && (app.screen == 0 || app.screen == 9 || app.screen == 21)) scheduleRender();
+    }
     @Override protected void onDestroy() { main.removeCallbacks(renderNow); super.onDestroy(); }
 
     /**
@@ -136,23 +161,12 @@ public class MainActivity extends AppCompatActivity {
     private void planTools(LinearLayout content) {
         if (app.planSegment > 1) app.planSegment = 0;   // the old Daily half is now the Routine tab
         app.screen = app.planSegment == 0 ? 1 : 7;
-        app.homeWidgets.segmented(content, new String[]{"Budgets", "What-if"}, app.planSegment, i -> { app.planSegment = i; render(); });
+        app.homeWidgets.segmented(content, new String[]{"Budgets", "What-if"}, app.planSegment, i -> { app.planSegment = i; render(); app.syncAddButton(); });   // Budgets has no +, What-if does
         if (app.planSegment == 0) { app.budgetsScreen.budgets(); return; }
         LinearLayout planner = new LinearLayout(this); planner.setOrientation(LinearLayout.VERTICAL);
         content.addView(planner);
         app.scenarioScreen.setRoot(planner); app.scenarioScreen.render();
     }
-    /** The Routine tab (P1.7 turns it into routines with today's checklist); for now the saved daily checklists. */
-    private void routine(LinearLayout content) {
-        app.screen = 9;
-        TextView title = new TextView(this); title.setText("Routine"); title.setTextSize(24); title.setTypeface(null, android.graphics.Typeface.BOLD);
-        androidx.core.view.ViewCompat.setAccessibilityHeading(title, true); title.setPadding(0, app.common.dp(8), 0, 0); content.addView(title);
-        LinearLayout planner = new LinearLayout(this); planner.setOrientation(LinearLayout.VERTICAL);
-        content.addView(planner);
-        app.scenarioScreen.dailyList(planner);
-    }
-    /** Home's "Plan day": the Routine tab. */
-    public void planDay() { selectTab(R.id.nav_routine); }
     /** P1.2: decide what money is for; incomeId = the income just recorded, or null for money already free. */
     public void openAllocate(Long incomeId) { app.allocateScreen.start(incomeId); open(R.id.nav_allocate); }
     /** Home's gear: Settings. */
@@ -168,7 +182,7 @@ public class MainActivity extends AppCompatActivity {
         if (app.screen == 14) { app.scenarioScreen.proposePage(content, app.scenarioId); return; }   // likewise; only its preview redraws
         content.removeAllViews();
         try{switch (app.screen) { case 1: planTools(content); break; case 2: app.activityScreen.transactions(); break; case 3: app.goalsScreen.goals(); break; case 18: app.moneyScreen.money(); break;
-            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: planTools(content); break; case 9: routine(content); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 15: app.scenarioScreen.dailyPage(content, app.dailyId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break; case 8: app.walletsScreen.wallets(); break; default: app.overviewScreen.load(); }
+            case 4: app.moreScreen.more(); app.moreScreen.securityAndBackup(); break; case 5: app.debtsScreen.debts(); break; case 6: app.schedulesScreen.schedules(); break; case 7: planTools(content); break; case 9: app.dayChecklist.routine(); break; case 10: app.scenarioScreen.page(content, app.scenarioId); break; case 11: app.newScenario.show(content); break; case 12: app.scenarioScreen.comparePage(content); break; case 13: app.scenarioScreen.historyPage(content, app.scenarioId); break; case 16: app.payoff.page(content); break; case 17: app.statementImport.page(content); break; case 8: app.walletsScreen.wallets(); break; case 20: app.categoriesScreen.categories(); break; case 21: app.spendingLogScreen.log(); break; default: app.overviewScreen.load(); }
         }catch(ArithmeticException e){app.common.text(content,"These amounts exceed the supported calculation range. Review your records in Activity and correct the affected amounts.",16,true,app.RED);}
     }
     /** Read-only access for the Scenario Planner's cash-flow check (wallet balances, debts, goals). */

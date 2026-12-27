@@ -10,6 +10,7 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.ViewCompat;
 import com.example.financebuddy.data.ScenarioRepository;
+import com.example.financebuddy.ui.main.CategorySpinner;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.domain.FinanceMath;
 import com.example.financebuddy.domain.ScenarioEngine;
@@ -28,7 +29,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * S2: a new scenario on one screen — schedule, inline item rows and a live realistic total.
+ * S2: a new scenario on one screen — schedule, inline item rows and a live total.
  * Everything typed lives in {@link Draft}: the app redraws screens when data changes, so views are rebuilt
  * from the draft only when the screen itself is new (first open, rotation), never while typing.
  */
@@ -50,7 +51,7 @@ public final class NewScenarioScreen {
                 JSONObject o = new JSONObject().put("name", name).put("currency", currency).put("monthlyDays", monthlyDays)
                         .put("income", income).put("start", start).put("weekdays", weekdays);
                 JSONArray r = new JSONArray();
-                for (QuickPlan.Row row : rows) r.put(new JSONArray().put(row.category).put(row.name).put(row.best).put(row.realistic).put(row.worst).put(row.frequency));
+                for (QuickPlan.Row row : rows) r.put(new JSONArray().put(row.category).put(row.name).put(row.amount).put(row.frequency));
                 o.put("rows", r).put("accepted", new JSONArray(accepted));
                 return o.toString();
             } catch (JSONException e) { throw new IllegalStateException(e); }
@@ -65,7 +66,7 @@ public final class NewScenarioScreen {
                 JSONArray r = o.getJSONArray("rows");
                 for (int n = 0; n < r.length(); n++) {
                     JSONArray a = r.getJSONArray(n);
-                    d.rows.add(new QuickPlan.Row(a.getString(0), a.getString(1), a.getString(2), a.getString(3), a.getString(4), a.getString(5)));
+                    d.rows.add(new QuickPlan.Row(a.getString(0), a.getString(1), a.getString(2), a.getString(3)));
                 }
                 JSONArray acc = o.getJSONArray("accepted");
                 for (int n = 0; n < acc.length(); n++) d.accepted.add(acc.getString(n));
@@ -91,8 +92,6 @@ public final class NewScenarioScreen {
         ui = new Ui(activity); draft = new Draft(currency);
     }
 
-    /** The + button on this screen: another row. */
-    public void addRow() { if (rowsBox == null) return; QuickPlan.Row r = new QuickPlan.Row(); draft.rows.add(r); row(r).requestFocus(); }
     /** A fresh, empty draft (from "+ New"). */
     public void reset(String currency) { draft = new Draft(currency); source = 0; content = null; }
 
@@ -135,10 +134,10 @@ public final class NewScenarioScreen {
             days.addView(chip);
         }
         field(into, "Days per month (empty = all chosen days)", draft.monthlyDays, true, s -> draft.monthlyDays = s);
-        Button start = ui.plainButton(into, "Starts " + draft.start, () -> { });
+        Button start = ui.plainButton(into, "Starts " + shown(draft.start), () -> { });
         start.setOnClickListener(v -> {
             LocalDate d = parseOr(draft.start, LocalDate.now());
-            new DatePickerDialog(activity, (picker, y, m, day) -> { draft.start = LocalDate.of(y, m + 1, day).toString(); start.setText("Starts " + draft.start); update(); },
+            new DatePickerDialog(activity, (picker, y, m, day) -> { draft.start = LocalDate.of(y, m + 1, day).toString(); start.setText("Starts " + shown(draft.start)); update(); },
                     d.getYear(), d.getMonthValue() - 1, d.getDayOfMonth()).show();
         });
         field(into, "Expected monthly income (optional)", draft.income, true, s -> draft.income = s).setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -155,14 +154,15 @@ public final class NewScenarioScreen {
         suggestionsBox = new LinearLayout(activity); suggestionsBox.setOrientation(LinearLayout.VERTICAL); from.addView(suggestionsBox);
         if (source == 2) suggestions();
 
-        TextView items = ui.text(into, "Items (amount each time)", 20, 10, true, 0);
+        TextView items = ui.text(into, "Items", 20, 10, true, 0);
         ViewCompat.setAccessibilityHeading(items, true);
-        ui.text(into, "Only the realistic amount is needed; best and worst default to it.", 13, 2, false, ui.muted());
+        ui.text(into, "What you expect to pay each time. Your checklist shows later what it really costs.", 13, 2, false, ui.muted());
         rowsBox = new LinearLayout(activity); rowsBox.setOrientation(LinearLayout.VERTICAL); into.addView(rowsBox);
         for (QuickPlan.Row r : draft.rows) row(r);
-        ui.outlinedButton(into, "+ Add row", () -> { QuickPlan.Row r = new QuickPlan.Row(); draft.rows.add(r); row(r).requestFocus(); });
+        com.google.android.material.button.MaterialButton more = ui.outlinedButton(into, "+ Add row", () -> { QuickPlan.Row r = new QuickPlan.Row(); draft.rows.add(r); row(r).requestFocus(); });
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2); below.setMargins(0, ui.dp(12), 0, ui.dp(12)); more.setLayoutParams(below);
 
-        TextView live = ui.text(into, "Live total (realistic)", 20, 10, true, 0);
+        TextView live = ui.text(into, "Live total", 20, 10, true, 0);
         ViewCompat.setAccessibilityHeading(live, true);
         total = ui.text(into, "", 16, 4, false, 0);
         total.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -179,22 +179,21 @@ public final class NewScenarioScreen {
         e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinimumHeight(ui.dp(48));
         if (number) e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.addTextChangedListener(watch(s -> { onChange.accept(s); update(); }));
-        into.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        into.addView(e, new LinearLayout.LayoutParams(-1, -2)); ui.gap(e);
         return e;
     }
 
-    /** One inline row: category + name, best / realistic / worst, how often, remove. Returns its first field. */
-    private EditText row(QuickPlan.Row r) {
+    /** One inline row: category + name, amount, how often, remove. Returns its first field. */
+    private View row(QuickPlan.Row r) {
         LinearLayout box = ui.card(rowsBox);
         LinearLayout line1 = new LinearLayout(activity); box.addView(line1);
-        EditText category = small(line1, "Category", r.category, false, s -> r.category = s, 1);
-        small(line1, "Name (optional)", r.name, false, s -> r.name = s, 1);
-        LinearLayout line2 = new LinearLayout(activity); box.addView(line2);
-        small(line2, "Best", r.best, true, s -> r.best = s, 1);
-        EditText realistic = small(line2, "Realistic", r.realistic, true, s -> r.realistic = s, 1);
-        realistic.setTypeface(null, android.graphics.Typeface.BOLD);
-        small(line2, "Worst", r.worst, true, s -> r.worst = s, 1);
-        LinearLayout line3 = new LinearLayout(activity); line3.setGravity(Gravity.CENTER_VERTICAL); box.addView(line3);
+        CategorySpinner category = ui.spinner(line1, CategorySpinner.named((com.example.financebuddy.MainActivity) activity, "Category", r.category));
+        category.setContentDescription("Category"); category.setSaveEnabled(false);   // the draft keeps it
+        category.onChange(() -> { r.category = category.name(); update(); });
+        EditText name = small(line1, "Name (optional)", r.name, false, s -> r.name = s, 1);
+        LinearLayout line2 = new LinearLayout(activity); box.addView(line2); ui.gap(line2);
+        small(line2, "Amount", r.amount, true, s -> r.amount = s, 1).setTypeface(null, android.graphics.Typeface.BOLD);
+        LinearLayout line3 = new LinearLayout(activity); line3.setGravity(Gravity.CENTER_VERTICAL); box.addView(line3); ui.gap(line3);
         List<String> labels = new ArrayList<>();
         for (String f : FREQUENCIES) labels.add(PlannerText.frequency(f, 1));
         Spinner how = ui.spinner(line3, labels, PlannerText.frequency(r.frequency, 1));
@@ -206,17 +205,18 @@ public final class NewScenarioScreen {
         com.google.android.material.button.MaterialButton remove = ui.outlinedButton(line3, "Remove", () -> {
             draft.rows.remove(r); rowsBox.removeView((View) box.getParent()); update();
         });
-        remove.setContentDescription("Remove this row");
-        return category;
+        remove.setContentDescription("Remove this row"); ui.gap(remove);
+        return name;
     }
 
     private EditText small(LinearLayout line, String hint, String value, boolean number, java.util.function.Consumer<String> onChange, float weight) {
         EditText e = new EditText(activity); e.setMinimumHeight(ui.dp(48));
-        e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinimumHeight(ui.dp(48)); e.setTextSize(15);
+        e.setHint(hint); e.setText(value); e.setSaveEnabled(false); e.setMinimumHeight(ui.dp(48)); e.setTextSize(16);
         e.setInputType(number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         com.example.financebuddy.ui.common.A11y.label(e, hint);
         e.addTextChangedListener(watch(s -> { onChange.accept(s); update(); }));
         line.addView(e, new LinearLayout.LayoutParams(0, -2, weight));
+        if (line.getChildCount() > 1) ui.gap(e);
         return e;
     }
 
@@ -265,7 +265,7 @@ public final class NewScenarioScreen {
         for (QuickPlan.Suggestion s : all) if (!draft.accepted.contains(s.name.toLowerCase(Locale.ROOT))) open.add(s);
         if (all.isEmpty()) { ui.text(suggestionsBox, "No " + draft.currency + " expenses recorded in the last 30 days.", 14, 6, false, ui.muted()); return; }
         if (open.isEmpty()) { ui.text(suggestionsBox, "All suggestions added.", 14, 6, false, ui.muted()); return; }
-        ui.text(suggestionsBox, "From your " + draft.currency + " expenses since " + LocalDate.now().minusDays(29) + ". Add the ones that belong in this plan:", 14, 6, false, 0);
+        ui.text(suggestionsBox, "From your " + draft.currency + " expenses since " + shown(LocalDate.now().minusDays(29).toString()) + ". Add the ones that belong in this plan:", 14, 6, false, 0);
         for (QuickPlan.Suggestion s : open) {
             LinearLayout line = new LinearLayout(activity); line.setGravity(Gravity.CENTER_VERTICAL); suggestionsBox.addView(line);
             TextView t = ui.text(line, s.name + " · " + s.category + "\n" + s.count + "× · usually " + Money.bare(s.realistic, draft.currency)
@@ -338,5 +338,6 @@ public final class NewScenarioScreen {
         model.write(() -> id[0] = model.repository.create(p, items, in), () -> { draft = new Draft(p.currency); content = null; saved.accept(id[0]); });
     }
 
+    private static String shown(String iso) { return com.example.financebuddy.ui.common.Dates.day(iso); }
     private static LocalDate parseOr(String s, LocalDate fallback) { try { return LocalDate.parse(s); } catch (RuntimeException e) { return fallback; } }
 }

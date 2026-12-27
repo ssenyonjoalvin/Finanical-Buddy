@@ -40,14 +40,14 @@ public class PresetsDeviceTest {
         assertTrue(done.getAsBoolean());
     }
 
-    @Test public void onlyTheTickedStarterCategoriesAreAdded() throws Exception {
+    @Test public void onlyTheTickedCategoriesAreAdded() throws Exception {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         Budget b = new Budget(); b.name = "December"; b.currency = "UGX"; b.incomeMinor = 1_000_000;
         b.startDate = YearMonth.now().atDay(1).toString(); b.endDate = YearMonth.now().atEndOfMonth().toString();
         long id = finance.saveBudget(b);
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             Nav.planTools();
-            onView(withText("Add starter categories")).perform(scrollTo(), click());
+            onView(withText("Add several categories")).perform(scrollTo(), click());
             onView(withText("Transport")).perform(click());
             onView(withText("Airtime & data")).perform(click());
             onView(withText("Add")).perform(click());

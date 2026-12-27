@@ -77,32 +77,34 @@ public final class WalletsScreen extends AppScreen {
         if(app.data.transfers.isEmpty())text(box,"Moving money between wallets is neither income nor spending. Only its fee is an expense.",14,false,muted());
         int shown=0;
         for(Transfer t:app.data.transfers){if(shown++==20)break;boolean isVoid="VOID".equals(t.status);
-            String sub=t.date+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):"")+(t.notes.isEmpty()?"":" · "+t.notes)+(isVoid?" · void: "+t.voidReason:"");
+            String sub=com.example.financebuddy.ui.common.Dates.day(t.date)+(t.feeMinor>0?" · fee "+money(t.feeMinor,t.currency):"")+(t.notes.isEmpty()?"":" · "+t.notes)+(isVoid?" · void: "+t.voidReason:"");
             LinearLayout r=app.kit.row(box,new com.example.financebuddy.ui.common.Kit.Icon(com.example.financebuddy.R.drawable.ic_k_transfer,GREEN),walletName(t.fromAccountId)+" → "+walletName(t.toAccountId),sub,money(t.amountMinor,t.currency),isVoid?muted():0,
-                    isVoid?null:()->app.activityScreen.voidForm("transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));
+                    isVoid?null:()->app.activityScreen.voidForm(t.clientReference.startsWith("saving:")?"transfer, its fee and the saving":"transfer and its fee",reason->app.model.repository.voidTransfer(t.id,reason)));
             if(!isVoid)com.example.financebuddy.ui.common.A11y.onTap(r,"void this transfer");
         }
     }
     void walletMenu(Account a){boolean archived="ARCHIVED".equals(a.status);new MaterialAlertDialogBuilder(activity).setTitle(a.name).setItems(new String[]{"Edit wallet",archived?"Restore wallet":"Archive or delete wallet"},(d,w)->{if(w==0)walletForm(a);else if(archived)write(()->app.model.repository.restoreAccount(a.id));else confirm("Archive "+a.name+"?","A wallet with records is archived: its history stays and it takes no new entries. A wallet that was never used is deleted.",()->write(()->app.model.repository.archiveOrDeleteAccount(a.id)));}).show();}
     void walletForm(Account old){Form f=new Form();
-        EditText name=f.field("Name, e.g. MTN MoMo",old==null?"":old.name,false),code=f.field("Currency code",old==null?app.currency:old.currency,false);if(old!=null)code.setEnabled(false);
+        EditText name=f.field("Name, e.g. MTN MoMo",old==null?"":old.name,false),code=f.extraField("Currency code",old==null?app.currency:old.currency,false);if(old!=null)code.setEnabled(false);
         Spinner type=f.choice("Type",WALLET_TYPE_LABELS,walletType(old==null?Account.CASH:old.type));
-        EditText provider=f.field("Provider, e.g. MTN or Airtel (used to find your fee bands)",old==null?"":old.provider,false);
-        EditText opening=f.field("Opening balance: money already in it",old==null?"0":amount(old.openingBalanceMinor,old.currency),true),date=f.field("Opening date (YYYY-MM-DD)",old==null?LocalDate.now().toString():old.openingDate,false);
-        CheckBox liquid=new CheckBox(activity);liquid.setText("Counts as available cash");liquid.setChecked(old==null||old.liquid);f.body.addView(liquid);
-        f.note("Balance = opening balance + income − expenses − debt and savings payments ± transfers.");
-        f.show(old==null?"Add wallet":"Edit wallet",()->{Account a=old==null?new Account():detached(old);String c=currency(code);a.name=required(name);a.currency=c;a.type=WALLET_TYPES[type.getSelectedItemPosition()];a.provider=value(provider);a.openingBalanceMinor=minor(opening,c,true);a.openingDate=LocalDate.parse(value(date)).toString();a.liquid=liquid.isChecked();write(()->app.model.repository.saveAccount(a));});}
+        EditText provider=f.suggestField("Provider, e.g. MTN or Airtel",old==null?"":old.provider,com.example.financebuddy.data.WalletMath.providers(app.data.accounts,app.data.feeBands));
+        Runnable showProvider=()->f.setVisible(provider,!Account.CASH.equals(WALLET_TYPES[type.getSelectedItemPosition()]));   // cash has no provider
+        showProvider.run();type.setOnItemSelectedListener(new SimpleSelected(){public void selected(int p){showProvider.run();}});
+        EditText opening=f.field("Money already in it",old==null?"0":amount(old.openingBalanceMinor,old.currency),true),date=f.extraDate("Opening date",old==null?LocalDate.now().toString():old.openingDate);
+        CheckBox liquid=f.extraCheck("Counts as available cash",old==null||old.liquid);
+        f.note("Money already in it isn't counted as income.");
+        f.show(old==null?"Add wallet":"Edit wallet",()->{Account a=old==null?new Account():detached(old);String c=currency(code);a.name=required(name);a.currency=c;a.type=WALLET_TYPES[type.getSelectedItemPosition()];a.provider=Account.CASH.equals(a.type)?"":value(provider);a.openingBalanceMinor=minor(opening,c,true);a.openingDate=com.example.financebuddy.ui.common.Dates.parse(value(date)).toString();a.liquid=liquid.isChecked();write(()->app.model.repository.saveAccount(a));});}
     void transferForm(){
         List<Account> active=walletChoices(null);
         if(active.size()<2){new MaterialAlertDialogBuilder(activity).setTitle("Move money").setMessage("Add at least two wallets in the same currency first.").setPositiveButton("OK",null).show();return;}
         List<String> labels=walletLabels(active,null);Form f=new Form();
         Spinner from=f.choice("From",labels,labels.get(0)),to=f.choice("To",labels,labels.get(1));
-        EditText value=f.field("Amount","",true),fee=f.field("Fee (empty or 0 if none)","",true),date=f.field("Date (YYYY-MM-DD)",LocalDate.now().toString(),false),notes=f.field("Notes","",false);
+        EditText value=f.amountField("Amount",""),fee=f.field("Fee (empty or 0 if none)","",true),date=f.dateField("Date",LocalDate.now().toString()),notes=f.extraField("Notes","",false);
         TextView hint=text(f.body,"",12,false,muted());String[] filled={""};
         Runnable suggest=()->{try{Account a=active.get(from.getSelectedItemPosition()),b=active.get(to.getSelectedItemPosition());
             if(!Account.MOBILE_MONEY.equals(a.type)){hint.setText("");return;}
             String operation=Account.CASH.equals(b.type)?MobileMoneyFeeBand.WITHDRAW:MobileMoneyFeeBand.SEND,who=a.provider.isEmpty()?a.name:a.provider;
-            Optional<Long> found=com.example.financebuddy.data.WalletMath.suggestFee(app.data.feeBands,who,operation,a.currency,minor(value,a.currency,false),LocalDate.parse(value(date)));
+            Optional<Long> found=com.example.financebuddy.data.WalletMath.suggestFee(app.data.feeBands,who,operation,a.currency,minor(value,a.currency,false),com.example.financebuddy.ui.common.Dates.parse(value(date)));
             if(found.isPresent()){String shown=amount(found.get(),a.currency);if(value(fee).isEmpty()||value(fee).equals(filled[0])){fee.setText(shown);filled[0]=shown;}hint.setText("Fee filled from your "+who+" "+operation.toLowerCase(Locale.ROOT)+" band. Change it if your receipt differs.");}
             else hint.setText("No "+who+" "+operation.toLowerCase(Locale.ROOT)+" band covers this amount. Enter the fee from your receipt, or add bands under Mobile money fees.");
         }catch(RuntimeException e){hint.setText("");}};
@@ -116,14 +118,14 @@ public final class WalletsScreen extends AppScreen {
     void feeBands(){
         StringBuilder list=new StringBuilder("Enter the fees from your provider's current tariff. The app ships none, because tariffs change and differ by provider.\n\n");
         if(app.data.feeBands.isEmpty())list.append("No bands yet.");
-        for(MobileMoneyFeeBand b:app.data.feeBands)list.append(b.provider).append(" · ").append(b.operation.toLowerCase(Locale.ROOT)).append(" · ").append(money(b.minAmountMinor,b.currency)).append("–").append(money(b.maxAmountMinor,b.currency)).append(": fee ").append(money(b.feeMinor,b.currency)).append(" (from ").append(b.effectiveFrom).append(")\n");
+        for(MobileMoneyFeeBand b:app.data.feeBands)list.append(b.provider).append(" · ").append(b.operation.toLowerCase(Locale.ROOT)).append(" · ").append(money(b.minAmountMinor,b.currency)).append("–").append(money(b.maxAmountMinor,b.currency)).append(": fee ").append(money(b.feeMinor,b.currency)).append(" (from ").append(com.example.financebuddy.ui.common.Dates.day(b.effectiveFrom)).append(")\n");
         MaterialAlertDialogBuilder dialog=new MaterialAlertDialogBuilder(activity).setTitle("Mobile money fees").setMessage(list.toString()).setPositiveButton("Add band",(d,w)->feeBandForm()).setNegativeButton("Close",null);
         if(!app.data.feeBands.isEmpty())dialog.setNeutralButton("Remove a band",(d,w)->{String[] items=new String[app.data.feeBands.size()];for(int n=0;n<items.length;n++){MobileMoneyFeeBand b=app.data.feeBands.get(n);items[n]=b.provider+" "+b.operation.toLowerCase(Locale.ROOT)+" "+money(b.minAmountMinor,b.currency)+"–"+money(b.maxAmountMinor,b.currency);}
             new MaterialAlertDialogBuilder(activity).setTitle("Remove which band?").setItems(items,(x,n)->{MobileMoneyFeeBand b=app.data.feeBands.get(n);write(()->app.model.repository.deleteFeeBand(b));}).show();});
         dialog.show();
     }
     void feeBandForm(){Form f=new Form();
-        EditText provider=f.field("Provider, e.g. MTN","",false);Spinner operation=f.choice("Operation",FEE_OPERATIONS,MobileMoneyFeeBand.SEND);
-        EditText code=f.field("Currency code",app.currency,false),min=f.field("From amount","",true),max=f.field("To amount","",true),fee=f.field("Fee","",true),from=f.field("Effective from (YYYY-MM-DD)",LocalDate.now().withDayOfMonth(1).toString(),false);
-        f.show("Add fee band",()->{MobileMoneyFeeBand b=new MobileMoneyFeeBand();String c=currency(code);b.provider=required(provider);b.operation=operation.getSelectedItem().toString();b.currency=c;b.minAmountMinor=minor(min,c,true);b.maxAmountMinor=minor(max,c,false);b.feeMinor=minor(fee,c,true);b.effectiveFrom=LocalDate.parse(value(from)).toString();write(()->app.model.repository.saveFeeBand(b));});}
+        EditText provider=f.suggestField("Provider, e.g. MTN","",com.example.financebuddy.data.WalletMath.providers(app.data.accounts,app.data.feeBands));Spinner operation=f.choice("Operation",FEE_OPERATIONS,MobileMoneyFeeBand.SEND);
+        EditText code=f.extraField("Currency code",app.currency,false),min=f.field("From amount","",true),max=f.field("To amount","",true),fee=f.field("Fee","",true),from=f.dateField("Effective from",LocalDate.now().withDayOfMonth(1).toString());
+        f.show("Add fee band",()->{MobileMoneyFeeBand b=new MobileMoneyFeeBand();String c=currency(code);b.provider=required(provider);b.operation=operation.getSelectedItem().toString();b.currency=c;b.minAmountMinor=minor(min,c,true);b.maxAmountMinor=minor(max,c,false);b.feeMinor=minor(fee,c,true);b.effectiveFrom=com.example.financebuddy.ui.common.Dates.parse(value(from)).toString();write(()->app.model.repository.saveFeeBand(b));});}
 }

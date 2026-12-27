@@ -1,19 +1,92 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <!-- Light and dark share this theme: only the colour resources differ (values-night/colors.xml). -->
     <style name="Theme.FinanceBuddy" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#167354</item>
-        <item name="colorSecondary">#407B8A</item>
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="colorPrimary">@color/fb_primary</item>
+        <item name="colorOnPrimary">@color/fb_on_primary</item>
+        <item name="colorPrimaryContainer">@color/fb_tint</item>
+        <item name="colorOnPrimaryContainer">@color/fb_on_tint</item>
+        <item name="colorSecondary">@color/fb_secondary</item>
+        <item name="colorOnSecondary">@color/fb_on_primary</item>
+        <item name="colorSecondaryContainer">@color/fb_tint</item>
+        <item name="colorOnSecondaryContainer">@color/fb_on_tint</item>
+        <item name="colorTertiaryContainer">@color/fb_tint</item>
+        <item name="colorOnTertiaryContainer">@color/fb_on_tint</item>
         <item name="android:colorBackground">@color/fb_ground</item>
         <item name="android:windowBackground">@color/fb_ground</item>
         <item name="colorSurface">@color/fb_surface</item>
         <item name="colorOnSurface">@color/fb_text</item>
+        <item name="colorSurfaceVariant">@color/fb_field</item>
+        <item name="colorOnSurfaceVariant">@color/fb_muted</item>
+        <item name="colorSurfaceContainerLowest">@color/fb_surface</item>
+        <item name="colorSurfaceContainerLow">@color/fb_surface</item>
+        <item name="colorSurfaceContainer">@color/fb_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/fb_surface</item>
+        <item name="colorSurfaceContainerHighest">@color/fb_field</item>
+        <item name="android:checkboxStyle">@style/Widget.FinanceBuddy.CheckBox</item>
+        <item name="elevationOverlayEnabled">false</item> <!-- raised surfaces stay white instead of turning green -->
+        <item name="colorOutline">@color/fb_outline</item>
+        <item name="colorOutlineVariant">@color/fb_divider</item>
+        <item name="colorSurfaceInverse">@color/fb_inverse</item>
+        <item name="colorOnSurfaceInverse">@color/fb_on_inverse</item>
         <item name="android:textColorSecondary">@color/fb_muted</item>
-        <item name="colorSecondaryContainer">@color/fb_tint</item>
-        <item name="colorOnSecondaryContainer">@color/fb_on_tint</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
         <item name="android:statusBarColor">@color/fb_ground</item>
+        <item name="android:textViewStyle">@style/Widget.FinanceBuddy.TextView</item>
+        <item name="android:editTextStyle">@style/Widget.FinanceBuddy.EditText</item>
+        <item name="textInputFilledStyle">@style/Widget.FinanceBuddy.Field</item>
+    </style>
+
+    <!-- Text created in code: the brand's text colour, not Material's grey-purple -->
+    <style name="TextAppearance.FinanceBuddy.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">@color/fb_text</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="Widget.FinanceBuddy.TextView" parent="Widget.MaterialComponents.TextView">
+        <item name="android:textAppearance">@style/TextAppearance.FinanceBuddy.Body</item>
+    </style>
+
+    <!-- Every input is the same soft filled box: label inside at the top, no underline, green tint while focused -->
+    <style name="Widget.FinanceBuddy.Field" parent="Widget.Material3.TextInputLayout.FilledBox">
+        <item name="boxBackgroundColor">@color/fb_field_state</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxStrokeWidthFocused">0dp</item>
+        <item name="boxCornerRadiusTopStart">@dimen/fb_radius_field</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/fb_radius_field</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/fb_radius_field</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/fb_radius_field</item>
+        <item name="android:textColorHint">@color/fb_muted</item>
+        <item name="hintTextColor">@color/fb_on_tint</item>
+        <item name="endIconTint">@color/fb_on_tint</item>
+    </style>
+    <!-- Plain inputs created in code (search, planner rows) -->
+    <style name="Widget.FinanceBuddy.EditText" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/fb_field_box</item>
+        <item name="android:textColor">@color/fb_text</item>
+        <item name="android:textColorHint">@color/fb_muted</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+    </style>
+
+    <!-- Form dialogs: a clear title and one filled Save button -->
+    <style name="ThemeOverlay.FinanceBuddy.Form" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="materialAlertDialogTitleTextStyle">@style/MaterialAlertDialog.FinanceBuddy.Title</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.FinanceBuddy.FormSave</item>
+    </style>
+    <style name="MaterialAlertDialog.FinanceBuddy.Title" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/fb_text</item>
+    </style>
+    <style name="Widget.FinanceBuddy.FormSave" parent="Widget.Material3.Button">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">104dp</item>
+        <item name="android:layout_marginStart">8dp</item>
     </style>
     <!-- UI refresh: the + button is a rounded square -->
     <style name="ShapeAppearance.FinanceBuddy.Fab" parent="">
@@ -23,5 +96,11 @@
     <!-- Bottom tabs: 11sp so "Goals &amp; Debts" fits a fifth of a 360 dp screen -->
     <style name="TextAppearance.FinanceBuddy.TabLabel" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:textSize">11sp</item>
+    </style>
+    <!-- Tick boxes: full 48dp touch height, even with one line of text. -->
+    <style name="Widget.FinanceBuddy.CheckBox" parent="@android:style/Widget.Material.CompoundButton.CheckBox">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/fb_text</item>
     </style>
 </resources>

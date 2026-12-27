@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Corner sizes: cards, fields and small tiles, pills. Nothing else. (Ui.CARD, FIELD and PILL are the same values for code.) -->
+<resources>
+    <dimen name="fb_radius_card">20dp</dimen>
+    <dimen name="fb_radius_field">14dp</dimen>
+</resources>

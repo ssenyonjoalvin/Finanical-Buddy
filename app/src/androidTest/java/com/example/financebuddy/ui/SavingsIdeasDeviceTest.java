@@ -22,7 +22,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeFalse;
 
-/** 4.5: a savings idea from the plan's own best case, tried in the what-if sheet without changing the plan. */
+/** 4.5: a savings idea from the least really paid on the checklist, tried in the what-if sheet without changing the plan. */
 @RunWith(AndroidJUnit4.class)
 public class SavingsIdeasDeviceTest {
     @Test public void tryItOpensTheWhatIfSheetWithTheCutAndSavesNothing() {
@@ -34,7 +34,9 @@ public class SavingsIdeasDeviceTest {
         plan.startDate = LocalDate.now().withDayOfMonth(1).toString(); plan.weekdays = 127;
         plan.id = plans.savePlan(plan);
         ScenarioItem taxi = new ScenarioItem(); taxi.scenarioId = plan.id; taxi.name = "Taxi"; taxi.category = "Transport";
-        taxi.bestMinor = 8_000; taxi.realisticMinor = 10_000; taxi.worstMinor = 14_000; plans.saveItem(taxi);
+        taxi.bestMinor = taxi.realisticMinor = taxi.worstMinor = 10_000; plans.saveItem(taxi);
+        finance.dailyScenarios().tick(new com.example.financebuddy.data.DailyScenarioRepository.Line(plan.id, LocalDate.now().toString(),
+                plans.dao.activeItems(plan.id).get(0).id, null), 8_000, new com.example.financebuddy.data.DailyScenarioRepository.Choice());
         long revision = plans.dao.latestRevision(plan.id);
         int days = LocalDate.now().lengthOfMonth();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {

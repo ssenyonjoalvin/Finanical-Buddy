@@ -57,7 +57,7 @@ public class WalletScreenDeviceTest {
         assumeFalse("Device credential prompts need manual testing", AppSecurity.isEnabled(context));
         try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
             onView(Nav.tab(R.id.nav_money)).perform(click());
-            onView(withText("Wallets & transfers")).perform(scrollTo(), click());
+            onView(withContentDescription("Wallets & transfers: Wallets")).perform(scrollTo(), click());
             shown(ugx(500_000));
             shown(ugx(20_000));
             shown("Free to use · UGX");

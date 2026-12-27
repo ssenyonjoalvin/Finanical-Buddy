@@ -89,7 +89,7 @@ public class MigrationTest {
 
     // ---- v5: wallets, income sources, void, audit ----------------------------------------------------
     private static final androidx.room.migration.Migration[] ALL = {FinanceDatabase.MIGRATION_1_2, FinanceDatabase.MIGRATION_2_3,
-            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8, SchemaV9.MIGRATION_8_9};
+            FinanceDatabase.MIGRATION_3_4, SchemaV5.MIGRATION_4_5, SchemaV6.MIGRATION_5_6, SchemaV7.MIGRATION_6_7, SchemaV8.MIGRATION_7_8, SchemaV9.MIGRATION_8_9, SchemaV10.MIGRATION_9_10};
 
     @Test public void migrate4To5CreatesWalletsAndKeepsEveryTotal() throws Exception {
         try (SupportSQLiteDatabase db = helper.createDatabase(DB, 3)) { seedVersion1(db); seedVersion2(db); }
@@ -316,6 +316,32 @@ public class MigrationTest {
         try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 9, true, ALL)) {
             assertVersion1DataIntact(db);
             assertEquals(150000, longValue(db, "SELECT SUM(amountMinor) FROM reservations WHERE goalId = 1"));
+            assertForeignKeysValid(db);
+        }
+    }
+
+    /** v10: every budget's names join one list; nothing is removed and every link and amount stays. */
+    @Test public void migrate9To10JoinsCategoriesIntoOneList() throws Exception {
+        try (SupportSQLiteDatabase db = helper.createDatabase(DB, 1)) {
+            seedVersion1(db);
+            db.execSQL("INSERT INTO budget_categories VALUES (3,1,1,2,' transport ',5000,0,'FIXED','ACTIVE')");   // the same name in another budget
+        }
+        java.util.Map<Long, Long> before;
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 9, true, ALL)) { before = walletBalances(db, false); }
+        try (SupportSQLiteDatabase db = helper.runMigrationsAndValidate(DB, 10, true, SchemaV10.MIGRATION_9_10)) {
+            assertEquals(3, count(db, "budget_categories"));
+            assertEquals(4, count(db, "ledger_transactions"));
+            assertEquals(before, walletBalances(db, false));
+            assertEquals("12 starters (Transport is one of them) + Food", Categories.STARTERS.size() + 1, count(db, "categories"));
+            long transport = longValue(db, "SELECT id FROM categories WHERE nameKey = 'transport'"), food = longValue(db, "SELECT id FROM categories WHERE nameKey = 'food'");
+            assertEquals(2, longValue(db, "SELECT COUNT(*) FROM budget_categories WHERE globalCategoryId = " + transport));
+            assertEquals(transport, longValue(db, "SELECT globalCategoryId FROM ledger_transactions WHERE id = 1"));
+            assertEquals(food, longValue(db, "SELECT globalCategoryId FROM ledger_transactions WHERE id = 2"));
+            assertEquals(2, longValue(db, "SELECT categoryId FROM ledger_transactions WHERE id = 2"));
+            assertEquals(2, longValue(db, "SELECT COUNT(*) FROM ledger_transactions WHERE globalCategoryId IS NULL"));   // the two uncategorised ones
+            assertEquals(transport, longValue(db, "SELECT globalCategoryId FROM recurring_transactions WHERE id = 1"));
+            assertEquals(1500000, sum(db, "income", "UGX"));
+            assertEquals(61500, sum(db, "ledger_transactions", "UGX"));
             assertForeignKeysValid(db);
         }
     }

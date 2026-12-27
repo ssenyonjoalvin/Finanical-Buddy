@@ -27,8 +27,6 @@ public final class Shell {
     public int planSegment = 0, goalsSegment = 0;
     /** The scenario shown on screen 10 (S3). */
     public long scenarioId;
-    /** The daily session shown on screen 15 (S8). */
-    public long dailyId;
     /** Debts' payoff plan (4.5): 0 snowball, 1 avalanche; the extra amount as typed. */
     public int payoffStrategy;
     public String payoffExtra = "";
@@ -45,7 +43,8 @@ public final class Shell {
     public StatementImportScreen statementImport;
     /** Home spending chart: 0 week, 1 month, 2 year. */
     public int homeChart = 1;
-    /** Set by Home's "Plan day": open the daily sessions once the planner is on screen. */
+    /** Home: charts and insights shown. Goals: the drag-to-reorder list shown. */
+    public boolean homeDetails, goalsReorder;
     /** The visible screen's column (from its ScreenFragment); null between screens. */
     public android.widget.LinearLayout content;
     public androidx.navigation.NavController nav;
@@ -65,6 +64,12 @@ public final class Shell {
     public DebtsScreen debtsScreen;
     public WalletsScreen walletsScreen;
     public SchedulesScreen schedulesScreen;
+    /** Settings › Categories (screen 20). */
+    public CategoriesScreen categoriesScreen;
+    /** Past spending per day, week or month (screen 21). */
+    public SpendingLogScreen spendingLogScreen;
+    /** The day's spending to tick, on Home and Routine. */
+    public DayChecklist dayChecklist;
     /** Refocus P1.1: the Money tab. */
     public MoneyScreen moneyScreen;
     /** P1.2: decide what new money is for. */
@@ -74,6 +79,25 @@ public final class Shell {
     /** UI refresh kit: icons, rows, pills, the main button, sheets, steps, motion. */
     public final com.example.financebuddy.ui.common.Kit kit;
     public Shell(MainActivity host) { this.host = host; ui = new Ui(host); homeWidgets = new com.example.financebuddy.ui.common.HomeWidgets(ui); kit = new com.example.financebuddy.ui.common.Kit(ui); }
+
+    /**
+     * Whether the floating + belongs on a screen. Screens that list one kind of thing have their own labelled add
+     * button at the top (Budgets 1, Goals 3, Debts 5, Bills 6, Wallets 8, Categories 20), so + would only repeat it.
+     * Pages for filling in or deciding one thing (new plan 11, which has "+ Add row", proposal 14, payoff plan 16, Allocate 19) have none: + would cover their own buttons.
+     */
+    static boolean showsAddButton(int screen) {
+        switch (screen) { case 1: case 3: case 5: case 6: case 8: case 11: case 14: case 16: case 19: case 20: return false; default: return true; }
+    }
+    /** Shows or hides + for the current screen. Every place that brings + back must use this, never show() directly. */
+    public void syncAddButton() {
+        if (!showsAddButton(screen)) { binding.addButton.hide(); return; }
+        boolean expense = addsExpense(screen);
+        binding.addButton.setText(expense ? "Expense" : "Add");
+        binding.addButton.setContentDescription(expense ? "Record an expense" : "Add");
+        binding.addButton.show();
+    }
+    /** Home, Activity, Routine, Money and the spending log: + goes straight to the quick expense sheet, and says so. */
+    public static boolean addsExpense(int screen) { return screen == 0 || screen == 2 || screen == 9 || screen == 18 || screen == 21; }
 
     /** Call once, after the colours are final. */
     public void createScreens() {
@@ -90,5 +114,8 @@ public final class Shell {
         statementImport = new StatementImportScreen(this);
         walletsScreen = new WalletsScreen(this);
         schedulesScreen = new SchedulesScreen(this);
+        categoriesScreen = new CategoriesScreen(this);
+        dayChecklist = new DayChecklist(this);
+        spendingLogScreen = new SpendingLogScreen(this);
     }
 }

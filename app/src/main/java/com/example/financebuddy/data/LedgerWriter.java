@@ -53,11 +53,12 @@ final class LedgerWriter {
         t.accountId = resolveAccount(db, t.accountId, before == null ? null : before.accountId, t.currency, t.paymentMethod);
         Account account = db.dao().getAccount(t.accountId);
         t.paymentMethod = paymentMethodFor(account);
-        boolean categoryChanged = before == null || !java.util.Objects.equals(before.categoryId, t.categoryId);
-        if (categoryChanged) {
-            BudgetCategory category = t.categoryId == null ? null : db.dao().getCategory(t.categoryId);
-            t.categoryNameSnapshot = category == null ? "" : category.name;
-        }
+        BudgetCategory line = t.categoryId == null ? null : db.dao().getCategory(t.categoryId);
+        if (line != null) t.globalCategoryId = Categories.ofLine(db, line);   // the limit decides the category, so the two never disagree
+        Category category = t.globalCategoryId == null ? null : db.dao().getGlobalCategory(t.globalCategoryId);
+        if (t.globalCategoryId != null && category == null) throw new IllegalArgumentException("Category no longer exists");
+        boolean categoryChanged = before == null || !java.util.Objects.equals(before.categoryId, t.categoryId) || !java.util.Objects.equals(before.globalCategoryId, t.globalCategoryId);
+        if (categoryChanged) t.categoryNameSnapshot = category != null ? category.name : line != null ? line.name : "";
     }
 
     static long insertExpense(FinanceDatabase db, LedgerTransaction t) {

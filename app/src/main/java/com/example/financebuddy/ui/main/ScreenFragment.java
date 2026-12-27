@@ -23,15 +23,16 @@ public class ScreenFragment extends Fragment {
         content = view.findViewById(R.id.content);
         // The + button hides while scrolling down so it never covers the rows being read; it returns on the way up.
         view.findViewById(R.id.scroll).setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
-            com.google.android.material.floatingactionbutton.FloatingActionButton add = ((MainActivity) requireActivity()).shell().binding.addButton;
-            if (y > oldY + 4) add.hide(); else if (y < oldY - 4 || y == 0) add.show();
+            Shell app = ((MainActivity) requireActivity()).shell();
+            if (y > oldY + 4) app.binding.addButton.hide(); else if (y < oldY - 4 || y == 0) app.syncAddButton();
         });
+        if (requireArguments().getInt("screen") == 21) ((MainActivity) requireActivity()).shell().spendingLogScreen.handleBack(getViewLifecycleOwner());
         return view;
     }
     @Override public void onStart() {
         super.onStart();
-        ((MainActivity) requireActivity()).shell().binding.addButton.show();
         ((MainActivity) requireActivity()).show(requireArguments().getInt("screen"), content);
+        ((MainActivity) requireActivity()).shell().syncAddButton();   // after show(): it reads the screen just drawn
     }
     @Override public void onDestroyView() {
         ((MainActivity) requireActivity()).hide(content);

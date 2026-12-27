@@ -45,17 +45,29 @@ public class NavigationBackTest {
             pressBack();
             onView(withText("Plan tools")).check(matches(isDisplayed()));
             pressBack();
-            onView(withText("Your money, in focus")).check(matches(isDisplayed()));
+            onView(withContentDescription("Settings")).check(matches(isDisplayed()));
         }
     }
 
     @Test public void tappingMoneyAgainLeavesTheSubScreen() {
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             onView(tab(R.id.nav_money)).perform(click());
-            onView(withText("Wallets & transfers")).perform(scrollTo(), click());
+            onView(withContentDescription("Wallets & transfers: Wallets")).perform(scrollTo(), click());
             onView(withText("Move money")).check(matches(isDisplayed()));
             onView(tab(R.id.nav_money)).perform(click());
-            onView(withText("Wallets & transfers")).check(matches(isDisplayed()));
+            onView(withContentDescription("Wallets & transfers: Wallets")).check(matches(isDisplayed()));
+        }
+    }
+
+    /** Money was left on Wallets: coming back shows Wallets again, with Money (not Goals) lit. */
+    @Test public void returningToATabOnASubPageLightsThatTab() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            onView(tab(R.id.nav_money)).perform(click());
+            onView(withContentDescription("Wallets & transfers: Wallets")).perform(scrollTo(), click());
+            onView(tab(R.id.nav_goals)).perform(click());
+            onView(tab(R.id.nav_money)).perform(click());
+            onView(withText("Move money")).check(matches(isDisplayed()));
+            scenario.onActivity(a -> org.junit.Assert.assertEquals(R.id.nav_money, ((com.google.android.material.bottomnavigation.BottomNavigationView) a.findViewById(R.id.navigation)).getSelectedItemId()));
         }
     }
 

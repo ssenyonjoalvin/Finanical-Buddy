@@ -30,13 +30,14 @@ public final class OverviewCalculator {
         for (Budget b : data.budgets) if (b.currency.equals(currency) && b.status.equals("ACTIVE")) active.add(b);
 
         List<OverviewState.CategoryTotal> categories = new ArrayList<>();
-        for (BudgetCategory c : data.categories) {
-            long total = 0;
-            for (LedgerTransaction t : data.transactions) if (t.categoryId != null && t.categoryId == c.id && in(t.currency, t.date, currency, from, to)) total = Math.addExact(total, t.amountMinor);
-            if (total > 0) categories.add(new OverviewState.CategoryTotal(c.name, total));
-        }
+        Map<String, Long> byCategory = new LinkedHashMap<>();   // the same category in two budgets is one line
         long uncategorized = 0;
-        for (LedgerTransaction t : data.transactions) if (t.categoryId == null && in(t.currency, t.date, currency, from, to)) uncategorized = Math.addExact(uncategorized, t.amountMinor);
+        for (LedgerTransaction t : data.transactions) {
+            if (!in(t.currency, t.date, currency, from, to)) continue;
+            if (t.categoryId == null && t.globalCategoryId == null) uncategorized = Math.addExact(uncategorized, t.amountMinor);
+            else byCategory.merge(data.categoryName(t), t.amountMinor, Math::addExact);
+        }
+        for (Map.Entry<String, Long> e : byCategory.entrySet()) if (e.getValue() > 0) categories.add(new OverviewState.CategoryTotal(e.getKey(), e.getValue()));
 
         List<OverviewState.CategoryAlert> alerts = new ArrayList<>();
         for (Budget raw : active) for (BudgetCategory c : data.categories) if (c.budgetId == raw.id) {
@@ -55,8 +56,6 @@ public final class OverviewCalculator {
         for (LedgerTransaction t : data.transactions) if (t.currency.equals(currency) && t.date.compareTo(ps) >= 0 && t.date.compareTo(pe) <= 0) priorExpenses = Math.addExact(priorExpenses, t.amountMinor);
 
         List<OverviewState.RecentEntry> recent = new ArrayList<>();
-        Map<Long, String> categoryNames = new HashMap<>();
-        for (BudgetCategory c : data.categories) categoryNames.put(c.id, c.name);
         List<Object> rows = new ArrayList<>();
         for (LedgerTransaction t : data.transactions) if (in(t.currency, t.date, currency, from, to)) rows.add(t);
         for (Income i : data.income) if (in(i.currency, i.date, currency, from, to)) rows.add(i);
@@ -64,7 +63,7 @@ public final class OverviewCalculator {
         for (Object row : rows.subList(0, Math.min(4, rows.size()))) {
             if (row instanceof LedgerTransaction) {
                 LedgerTransaction t = (LedgerTransaction) row;
-                String category = t.categoryId == null ? "Uncategorized" : categoryNames.getOrDefault(t.categoryId, "Uncategorized");
+                String category = data.categoryName(t);
                 recent.add(new OverviewState.RecentEntry(false, t.id, t.description.trim().isEmpty() ? category : t.description.trim(), category, when(t.date, today), t.amountMinor));
             } else {
                 Income i = (Income) row;
@@ -95,9 +94,14 @@ public final class OverviewCalculator {
                 topCategories(categories, uncategorized, expenses), others(categories, uncategorized, expenses), share(others(categories, uncategorized, expenses), expenses));
         if (hasWallets) {   // v9: money reserved inside liquid wallets is not free to use
             Map<Long, Long> reserved = com.example.financebuddy.data.WalletMath.reserved(data.reservations);
+            Map<Long, Long> balances = com.example.financebuddy.data.WalletMath.balances(data.accounts, data.income, data.transactions, data.payments, data.transfers);
+            result.freeCash = com.example.financebuddy.data.CashFlowInputs.free(data.accounts, balances, reserved, currency);
             for (Account a : data.accounts)
-                if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency))
-                    result.reservedCash = Math.addExact(result.reservedCash, Math.max(0, reserved.getOrDefault(a.id, 0L)));
+                if (a.liquid && "ACTIVE".equals(a.status) && a.currency.equals(currency)) {
+                    long wanted = Math.max(0, reserved.getOrDefault(a.id, 0L)), held = com.example.financebuddy.data.WalletMath.held(balances.getOrDefault(a.id, a.openingBalanceMinor), wanted);
+                    result.reservedCash = Math.addExact(result.reservedCash, held);
+                    result.reservedShort = Math.addExact(result.reservedShort, wanted - held);
+                }
         }
         return result;
     }

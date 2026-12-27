@@ -41,22 +41,19 @@ public class ExpenseChecksTest {
         return d;
     }
 
-    @Test public void chipsComeFromBudgetsThatFitTheDateMostRecentlyUsedFirst() {
-        List<String> labels = new ArrayList<>();
-        for (ExpenseChecks.Choice c : ExpenseChecks.categories(data(), "UGX", "2026-12-16", 8)) labels.add(c.label + "/" + c.budget.id);
-        // Transport used Dec 10, Food Dec 8, then unused by name; November, archived budget/category and USD left out;
-        // "Food" is in two budgets, so both get the budget name
-        assertEquals(Arrays.asList("Transport/1", "Food · December/1", "Airtime/1", "Food · Side business/2"), labels);
+    private static Category global(long id, String name, String status) {
+        Category c = new Category(); c.id = id; c.name = name; c.nameKey = name.toLowerCase(Locale.ROOT); c.status = status; return c;
     }
 
-    @Test public void chipsAreCapped() {
-        assertEquals(2, ExpenseChecks.categories(data(), "UGX", "2026-12-16", 2).size());
-    }
-
-    @Test public void anUncategorizedExpenseJoinsABudgetOnlyWhenOneFits() {
-        assertNull("two December budgets: do not guess", ExpenseChecks.onlyBudget(data(), "UGX", "2026-12-16"));
-        assertEquals(3, ExpenseChecks.onlyBudget(data(), "UGX", "2026-11-20").id);
-        assertNull(ExpenseChecks.onlyBudget(data(), "UGX", "2027-01-02"));
+    @Test public void theDropDownOffersRecentCategoriesFirstWithoutABudget() {
+        FinanceViewModel.State d = new FinanceViewModel.State();
+        d.globalCategories = List.of(global(1, "Airtime", "ACTIVE"), global(2, "Food", "ACTIVE"), global(3, "Gym", "ARCHIVED"), global(4, "Boda", "ACTIVE"), global(5, "Transport", "ACTIVE"));
+        LedgerTransaction a = spent(1, null, null, 5, "2026-12-08", null), b = spent(2, null, null, 5, "2026-12-10", null), c = spent(3, null, null, 5, "2026-12-01", null);
+        a.globalCategoryId = 2L; b.globalCategoryId = 5L; c.globalCategoryId = 5L;
+        d.transactions = List.of(a, b, c);
+        List<String> names = new ArrayList<>();
+        for (Category x : ExpenseChecks.categoryChoices(d)) names.add(x.name);
+        assertEquals(Arrays.asList("Transport", "Food", "Airtime", "Boda"), names);
     }
 
     @Test public void defaultWalletIsTheOneUsedLast() {

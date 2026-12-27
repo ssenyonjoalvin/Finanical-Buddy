@@ -13,6 +13,7 @@ import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.lifecycle.ViewModelProvider;
+import com.example.financebuddy.data.Categories;
 import com.example.financebuddy.data.entity.*;
 import com.example.financebuddy.databinding.ActivityMainBinding;
 import com.example.financebuddy.ui.FinanceViewModel;
@@ -95,14 +96,14 @@ public final class BudgetsScreen extends AppScreen {
         LinearLayout head=new LinearLayout(activity);head.setGravity(android.view.Gravity.CENTER_VERTICAL);head.setPadding(0,dp(12),0,0);app.content.addView(head);
         LinearLayout names=new LinearLayout(activity);names.setOrientation(LinearLayout.VERTICAL);head.addView(names,new LinearLayout.LayoutParams(0,-2,1));
         TextView n=new TextView(activity);n.setText(b.name);n.setTextSize(20);n.setTypeface(null,android.graphics.Typeface.BOLD);names.addView(n);
-        String meta=(b.status.equals("ACTIVE")?"":b.status.charAt(0)+b.status.substring(1).toLowerCase(Locale.ROOT)+" · ")+(raw.repeats?"Repeats "+raw.period.toLowerCase(Locale.ROOT):b.startDate+" to "+b.endDate)+(b.description.isEmpty()?"":" · "+b.description);
+        String meta=(b.status.equals("ACTIVE")?"":b.status.charAt(0)+b.status.substring(1).toLowerCase(Locale.ROOT)+" · ")+(raw.repeats?"Repeats "+raw.period.toLowerCase(Locale.ROOT):b.startDate+" to "+com.example.financebuddy.ui.common.Dates.day(b.endDate))+(b.description.isEmpty()?"":" · "+b.description);
         TextView m=new TextView(activity);m.setText(meta);m.setTextSize(12);m.setTextColor(muted());names.addView(m);
         ImageButton more=new ImageButton(activity);more.setImageResource(com.example.financebuddy.R.drawable.ic_k_more);more.setImageTintList(android.content.res.ColorStateList.valueOf(app.homeWidgets.color(com.example.financebuddy.R.color.fb_text)));
         android.graphics.drawable.GradientDrawable mbg=new android.graphics.drawable.GradientDrawable();mbg.setShape(android.graphics.drawable.GradientDrawable.OVAL);mbg.setColor(app.homeWidgets.color(com.example.financebuddy.R.color.fb_surface));more.setBackground(mbg);
         more.setContentDescription("Budget options");more.setOnClickListener(v->budgetSheet(raw,p,row));head.addView(more,new LinearLayout.LayoutParams(dp(48),dp(48)));
         if(raw.repeats)periodBar(app.content,raw,p,row,true);
         LinearLayout hero=app.homeWidgets.gradientCard(app.content);hero.setTag(b.currency);
-        TextView cap=new TextView(activity);cap.setText(left<0?"Over the plan by":"Left to spend");cap.setTextSize(13);cap.setTextColor(app.homeWidgets.onCardMuted());hero.addView(cap);
+        TextView cap=new TextView(activity);cap.setText(left<0?"Over the plan by":"Left to spend");cap.setTextSize(14);cap.setTextColor(app.homeWidgets.onCardMuted());hero.addView(cap);
         TextView big=new TextView(activity);big.setTextSize(32);big.setTypeface(null,android.graphics.Typeface.BOLD);big.setTextColor(app.homeWidgets.onCard());hero.addView(big);
         final String cur=b.currency;app.kit.countUp(big,Math.abs(left),v->money(v,cur));
         com.google.android.material.progressindicator.LinearProgressIndicator bar=new com.google.android.material.progressindicator.LinearProgressIndicator(activity);
@@ -111,8 +112,8 @@ public final class BudgetsScreen extends AppScreen {
         com.example.financebuddy.ui.common.A11y.progress(bar,b.name+" spending of planned income",percent(expenses,b.incomeMinor),expenses>b.incomeMinor);
         LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(10));bp.setMargins(0,dp(10),0,dp(8));hero.addView(bar,bp);
         LinearLayout foot=new LinearLayout(activity);hero.addView(foot);
-        TextView sp=new TextView(activity);sp.setText(money(expenses,b.currency)+" spent");sp.setTextSize(13);sp.setTextColor(app.homeWidgets.onCard());foot.addView(sp,new LinearLayout.LayoutParams(0,-2,1));
-        TextView of=new TextView(activity);of.setText("of "+money(b.incomeMinor,b.currency));of.setTextSize(13);of.setTextColor(app.homeWidgets.onCardMuted());foot.addView(of);
+        TextView sp=new TextView(activity);sp.setText(money(expenses,b.currency)+" spent");sp.setTextSize(14);sp.setTextColor(app.homeWidgets.onCard());foot.addView(sp,new LinearLayout.LayoutParams(0,-2,1));
+        TextView of=new TextView(activity);of.setText("of "+money(b.incomeMinor,b.currency));of.setTextSize(14);of.setTextColor(app.homeWidgets.onCardMuted());foot.addView(of);
         TextView extra=new TextView(activity);extra.setText("Income recorded "+money(in,b.currency)+(reserved>0?" · reserved "+money(reserved,b.currency):""));extra.setTextSize(12);extra.setTextColor(app.homeWidgets.onCardMuted());extra.setPadding(0,dp(6),0,0);hero.addView(extra);
         LinearLayout cats=card();cats.setTag(b.currency);
         LinearLayout ch=new LinearLayout(activity);ch.setGravity(android.view.Gravity.CENTER_VERTICAL);cats.addView(ch);
@@ -130,7 +131,7 @@ public final class BudgetsScreen extends AppScreen {
             progress(cats,spent,limit,c.name+" spent of limit");app.kit.rise(r,order++);
         }
         if(!any)text(cats,"No categories yet.",14,false,muted());
-        if(!b.status.equals("ARCHIVED")){List<String> have=new ArrayList<>();for(BudgetCategory c:app.data.categories)if(c.budgetId==b.id)have.add(c.name);List<String> missing=com.example.financebuddy.ui.planner.Presets.missingStarters(have);if(!missing.isEmpty())button(cats,"Add starter categories",()->starterCategories(raw,missing));}
+        if(!b.status.equals("ARCHIVED")){List<Category> missing=unlimited(raw);if(missing.size()>1)button(cats,"Add several categories",()->severalCategories(raw,missing));}
     }
     /** Everything else about a budget, in one sheet. */
     private void budgetSheet(Budget raw,com.example.financebuddy.domain.BudgetPeriods.Period p,BudgetPeriod row){
@@ -153,7 +154,7 @@ public final class BudgetsScreen extends AppScreen {
         int offset=app.periodOffsets.getOrDefault(raw.id,0);
         ImageButton back=new ImageButton(activity);back.setImageResource(com.example.financebuddy.R.drawable.ic_k_back);back.setBackground(null);back.setContentDescription("Previous period");back.setEnabled(p.index>0);back.setAlpha(p.index>0?1f:0.35f);
         back.setOnClickListener(v->{app.periodOffsets.put(raw.id,offset-1);app.host.render();});nav.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        TextView label=new TextView(activity);label.setText(periodLabel(p)+"\n"+when+(closed?" · closed":row!=null?" · own plan":""));label.setGravity(android.view.Gravity.CENTER);label.setTextSize(13);
+        TextView label=new TextView(activity);label.setText(periodLabel(p)+"\n"+when+(closed?" · closed":row!=null?" · own plan":""));label.setGravity(android.view.Gravity.CENTER);label.setTextSize(14);
         label.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);nav.addView(label,new LinearLayout.LayoutParams(0,-2,1));
         ImageButton next=new ImageButton(activity);next.setImageResource(com.example.financebuddy.R.drawable.ic_k_chevron);next.setBackground(null);next.setContentDescription("Next period");next.setEnabled(offset<12);next.setAlpha(offset<12?1f:0.35f);
         next.setOnClickListener(v->{app.periodOffsets.put(raw.id,offset+1);app.host.render();});nav.addView(next,new LinearLayout.LayoutParams(dp(48),dp(48)));
@@ -168,7 +169,7 @@ public final class BudgetsScreen extends AppScreen {
         half(acts,"Trend · last 6 periods",()->trend(raw));
     }
     private void half(LinearLayout row,String label,Runnable action){
-        com.google.android.material.button.MaterialButton b=app.ui.outlinedButton(row,label,action);b.setTextSize(13);
+        com.google.android.material.button.MaterialButton b=app.ui.outlinedButton(row,label,action);b.setTextSize(14);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(row.getChildCount()>1?dp(8):0,dp(8),0,0);b.setLayoutParams(lp);
     }
     /** One period's own plan. A limit equal to what the budget's rule gives is not stored, so it keeps following the budget. */
@@ -191,7 +192,7 @@ public final class BudgetsScreen extends AppScreen {
     private void trend(Budget raw){
         LinearLayout body=app.ui.column(20,8);
         List<com.example.financebuddy.domain.BudgetPeriods.Period> periods=com.example.financebuddy.domain.BudgetPeriods.lastUpTo(raw.period,LocalDate.parse(raw.startDate),LocalDate.parse(raw.endDate),LocalDate.now(),6);
-        if(periods.isEmpty()){text(body,"This budget starts on "+raw.startDate+".",14,false,0);app.ui.showClosable("Planned vs actual",body);return;}
+        if(periods.isEmpty()){text(body,"This budget starts on "+com.example.financebuddy.ui.common.Dates.day(raw.startDate)+".",14,false,0);app.ui.showClosable("Planned vs actual",body);return;}
         long[] planned=new long[periods.size()],actual=new long[periods.size()];long max=1;
         for(int i=0;i<periods.size();i++){
             com.example.financebuddy.domain.BudgetPeriods.Period p=periods.get(i);
@@ -224,12 +225,12 @@ public final class BudgetsScreen extends AppScreen {
     }
     public void budgetForm(Budget old){
         if(old!=null&&old.status.equals("ARCHIVED")){toast("Restore this budget before editing.");return;}
-        Form f=new Form();EditText name=f.field("Budget name",old==null?"":old.name,false),description=f.field("Description",old==null?"":old.description,false),code=f.field("Currency code",old==null?app.currency:old.currency,false);
+        Form f=new Form();EditText name=f.field("Budget name",old==null?"":old.name,false),description=f.extraField("Description",old==null?"":old.description,false),code=f.extraField("Currency code",old==null?app.currency:old.currency,false);
         Spinner period=f.choice("Period",Arrays.asList("WEEKLY","MONTHLY","QUARTERLY","YEARLY","CUSTOM"),old==null?"MONTHLY":old.period);
-        EditText start=f.field("Start date (YYYY-MM-DD)",old==null?LocalDate.now().withDayOfMonth(1).toString():old.startDate,false),end=f.field("End date (YYYY-MM-DD)",old==null?LocalDate.now().with(TemporalAdjusters.lastDayOfMonth()).toString():old.endDate,false);
+        EditText start=f.dateField("Start date",old==null?LocalDate.now().withDayOfMonth(1).toString():old.startDate),end=f.dateField("End date",old==null?LocalDate.now().with(TemporalAdjusters.lastDayOfMonth()).toString():old.endDate);
         EditText income=f.field("Planned income",old==null?"":amount(old.incomeMinor,old.currency),true),savings=f.field("Savings allocation",old==null?"0":amount(old.savingsAllocationMinor,old.currency),true),debt=f.field("Debt allocation",old==null?"0":amount(old.debtAllocationMinor,old.currency),true);
-        Spinner status=f.choice("Status",Arrays.asList("ACTIVE","COMPLETED"),old==null?"ACTIVE":old.status);
-        CheckBox repeats=new CheckBox(activity);repeats.setText("Repeats every period, following the calendar (the end date then comes from the period)");repeats.setChecked(old!=null&&old.repeats);f.body.addView(repeats);
+        Spinner status=f.extraChoice("Status",Arrays.asList("ACTIVE","COMPLETED"),old==null?"ACTIVE":old.status);
+        CheckBox repeats=new CheckBox(activity);repeats.setText("Repeats every period (the end date then follows the calendar)");repeats.setChecked(old!=null&&old.repeats);f.body.addView(repeats);
         f.show(old==null?"Create budget":"Edit budget",()->{
             String c=currency(code);String n=required(name);LocalDate a=date(start),z=date(end);if(z.isBefore(a))throw new IllegalArgumentException("End date must follow start date");
             if(old!=null&&!c.equals(old.currency))throw new IllegalArgumentException("Create a new budget to use a different currency and preserve history");
@@ -239,18 +240,24 @@ public final class BudgetsScreen extends AppScreen {
             b.name=n;b.description=value(description);b.currency=c;b.period=period.getSelectedItem().toString();b.startDate=a.toString();b.endDate=z.toString();b.incomeMinor=inc;b.savingsAllocationMinor=sav;b.debtAllocationMinor=deb;b.status=status.getSelectedItem().toString();b.repeats=rep;b.updatedAt=System.currentTimeMillis();write(()->{if(old==null)app.model.repository.saveBudget(b);else app.model.repository.saveBudget(b);});
         });
     }
-    /** 4.5: opt-in starter categories; nothing is ticked until the user chooses. They start at 0 for the user to allocate. */
-    void starterCategories(Budget b,List<String> names){
-        boolean[] chosen=new boolean[names.size()];
-        new MaterialAlertDialogBuilder(activity).setTitle("Add starter categories").setMultiChoiceItems(names.toArray(new String[0]),chosen,(d,w,on)->chosen[w]=on)
-            .setPositiveButton("Add",(d,w)->{List<BudgetCategory> add=new ArrayList<>();for(int i=0;i<names.size();i++)if(chosen[i]){BudgetCategory c=new BudgetCategory();c.budgetId=b.id;c.name=names.get(i);c.allocationType="FIXED";c.limitMinor=0;add.add(c);}
+    /** Categories in use that have no limit in this budget yet. */
+    private List<Category> unlimited(Budget b){
+        List<Category> result=new ArrayList<>();
+        for(Category c:app.data.globalCategories)if(Category.ACTIVE.equals(c.status)&&Categories.line(app.data.categories,b.id,c.id,null)==null)result.add(c);
+        return result;
+    }
+    /** Nothing is ticked until the user chooses. The limits start at 0 for the user to allocate. */
+    void severalCategories(Budget b,List<Category> from){
+        boolean[] chosen=new boolean[from.size()];String[] names=new String[from.size()];for(int i=0;i<names.length;i++)names[i]=from.get(i).name;
+        new MaterialAlertDialogBuilder(activity).setTitle("Add categories").setMultiChoiceItems(names,chosen,(d,w,on)->chosen[w]=on)
+            .setPositiveButton("Add",(d,w)->{List<BudgetCategory> add=new ArrayList<>();for(int i=0;i<names.length;i++)if(chosen[i]){BudgetCategory c=new BudgetCategory();c.budgetId=b.id;c.globalCategoryId=from.get(i).id;c.name=names[i];add.add(c);}
                 if(add.isEmpty())return;write(()->{for(BudgetCategory c:add)app.model.repository.saveCategory(c);});})
             .setNegativeButton("Cancel",null).show();
     }
-    void categoryMenu(Budget b,BudgetCategory c){new MaterialAlertDialogBuilder(activity).setTitle(c.name).setItems(new String[]{"Edit allocation","Delete category"},(d,w)->{if(b.status.equals("ARCHIVED")){toast("Restore this budget before editing categories.");return;}if(w==0)categoryForm(b,c);else confirm("Delete category?","Only categories with no expenses or schedules can be deleted, so past reports never change.",()->write(()->app.model.repository.deleteUnusedCategory(c.id)));}).show();}
-    void categoryForm(Budget b,BudgetCategory old){Form f=new Form();EditText name=f.field("Category name",old==null?"":old.name,false);Spinner type=f.choice("Allocation",Arrays.asList("FIXED","PERCENTAGE"),old==null?"FIXED":old.allocationType);EditText limit=f.field("Amount, or percentage of planned income",old==null?"":old.allocationType.equals("PERCENTAGE")?BigDecimal.valueOf(old.allocationPercentBasisPoints,2).toPlainString():amount(old.limitMinor,b.currency),true);
-        f.show(old==null?"Add category":"Edit category",()->{String n=required(name);boolean percentage=type.getSelectedItem().toString().equals("PERCENTAGE");int basis=0;long fixed=0;if(percentage){basis=new BigDecimal(required(limit)).movePointRight(2).intValueExact();if(basis<0||basis>10000)throw new IllegalArgumentException("Percentage must be between 0 and 100");}else fixed=minor(limit,b.currency,true);long allocation=percentage?percentage(b.incomeMinor,basis):fixed;long total=add(add(b.savingsAllocationMinor,b.debtAllocationMinor),allocation);for(BudgetCategory c:app.data.categories)if(c.budgetId==b.id&&(old==null||c.id!=old.id)){if(c.name.equalsIgnoreCase(n))throw new IllegalArgumentException("This category already exists");total=add(total,categoryLimit(c,b));}if(total>b.incomeMinor)throw new IllegalArgumentException("Allocations exceed planned income. Reduce another category or increase income first.");BudgetCategory c=old==null?new BudgetCategory():detached(old);c.budgetId=b.id;c.name=n;c.allocationType=type.getSelectedItem().toString();c.limitMinor=fixed;c.allocationPercentBasisPoints=basis;c.updatedAt=System.currentTimeMillis();write(()->{if(old==null)app.model.repository.saveCategory(c);else app.model.repository.saveCategory(c);});});}
-    void duplicate(Budget b){Form f=new Form();EditText name=f.field("New budget name",b.name+" copy",false),start=f.field("Start date (YYYY-MM-DD)",LocalDate.now().withDayOfMonth(1).toString(),false),end=f.field("End date (YYYY-MM-DD)",LocalDate.now().with(TemporalAdjusters.lastDayOfMonth()).toString(),false);f.show("Duplicate plan",()->{String n=required(name);LocalDate a=date(start),z=date(end);if(z.isBefore(a))throw new IllegalArgumentException("Invalid date range");write(()->app.model.repository.duplicateBudget(b.id,n,a.toString(),z.toString()));});}
+    void categoryMenu(Budget b,BudgetCategory c){new MaterialAlertDialogBuilder(activity).setTitle(c.name).setItems(new String[]{"Edit limit","Remove from this budget"},(d,w)->{if(b.status.equals("ARCHIVED")){toast("Restore this budget before editing categories.");return;}if(w==0)categoryForm(b,c);else confirm("Remove "+c.name+" from this budget?","Only a limit with no expenses or bills can be removed, so past reports never change. The category stays in your list.",()->write(()->app.model.repository.deleteUnusedCategory(c.id)));}).show();}
+    void categoryForm(Budget b,BudgetCategory old){Form f=new Form();CategorySpinner category=old!=null?null:f.add("Category",new CategorySpinner(app,"Choose a category",(Long)null));Spinner type=f.choice("Allocation",Arrays.asList("FIXED","PERCENTAGE"),old==null?"FIXED":old.allocationType);EditText limit=f.field("Amount, or percentage of planned income",old==null?"":old.allocationType.equals("PERCENTAGE")?BigDecimal.valueOf(old.allocationPercentBasisPoints,2).toPlainString():amount(old.limitMinor,b.currency),true);
+        f.show(old==null?"Add category":"Limit for "+old.name,()->{Long global=old==null?category.categoryId():old.globalCategoryId;String n=old==null?category.requiredName():old.name;boolean percentage=type.getSelectedItem().toString().equals("PERCENTAGE");int basis=0;long fixed=0;if(percentage){basis=new BigDecimal(required(limit)).movePointRight(2).intValueExact();if(basis<0||basis>10000)throw new IllegalArgumentException("Percentage must be between 0 and 100");}else fixed=minor(limit,b.currency,true);long allocation=percentage?percentage(b.incomeMinor,basis):fixed;long total=add(add(b.savingsAllocationMinor,b.debtAllocationMinor),allocation);for(BudgetCategory c:app.data.categories)if(c.budgetId==b.id&&(old==null||c.id!=old.id)){if(Categories.key(c.name).equals(Categories.key(n)))throw new IllegalArgumentException(n+" already has a limit in this budget");total=add(total,categoryLimit(c,b));}if(total>b.incomeMinor)throw new IllegalArgumentException("Allocations exceed planned income. Reduce another category or increase income first.");BudgetCategory c=old==null?new BudgetCategory():detached(old);c.budgetId=b.id;c.name=n;c.globalCategoryId=global;c.allocationType=type.getSelectedItem().toString();c.limitMinor=fixed;c.allocationPercentBasisPoints=basis;c.updatedAt=System.currentTimeMillis();write(()->{if(old==null)app.model.repository.saveCategory(c);else app.model.repository.saveCategory(c);});});}
+    void duplicate(Budget b){Form f=new Form();EditText name=f.field("New budget name",b.name+" copy",false),start=f.dateField("Start date",LocalDate.now().withDayOfMonth(1).toString()),end=f.dateField("End date",LocalDate.now().with(TemporalAdjusters.lastDayOfMonth()).toString());f.show("Duplicate plan",()->{String n=required(name);LocalDate a=date(start),z=date(end);if(z.isBefore(a))throw new IllegalArgumentException("Invalid date range");write(()->app.model.repository.duplicateBudget(b.id,n,a.toString(),z.toString()));});}
     void compare(Budget b){List<Budget> options=new ArrayList<>();for(Budget x:app.data.budgets)if(x.id!=b.id&&x.currency.equals(b.currency))options.add(x);if(options.isEmpty()){toast("Create another budget in "+b.currency+" to compare.");return;}String[] names=new String[options.size()];for(int i=0;i<names.length;i++)names[i]=options.get(i).name;new MaterialAlertDialogBuilder(activity).setTitle("Compare "+b.name+" with").setItems(names,(d,w)->{Budget x=options.get(w);new MaterialAlertDialogBuilder(activity).setTitle("Plan comparison · "+b.currency).setMessage(b.name+"\nPlanned: "+money(b.incomeMinor,b.currency)+"\nActual spending: "+money(budgetExpenses(b),b.currency)+"\n\n"+x.name+"\nPlanned: "+money(x.incomeMinor,x.currency)+"\nActual spending: "+money(budgetExpenses(x),x.currency)+"\n\nActual spending difference: "+money(budgetExpenses(b)-budgetExpenses(x),b.currency)).setPositiveButton("Done",null).show();}).show();}
 
 }

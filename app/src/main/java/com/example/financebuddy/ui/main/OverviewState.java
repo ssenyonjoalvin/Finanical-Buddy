@@ -73,6 +73,10 @@ public final class OverviewState {
     public final long walletCash;
     /** v9: of walletCash, how much is reserved for goals and other purposes (not free to use). */
     public long reservedCash;
+    /** v9: what can be spent from those wallets, and how much of the reservations no wallet has money for. */
+    public long freeCash, reservedShort;
+    /** What the period did to the wallets: income less spending and debt payments. Saving for a goal stays in the wallet, so it isn't an outflow. */
+    public final long netChange;
     /** Null unless the period is this month to date and income has been recorded. */
     public final SafeToSpend safeToSpend;
     public final LocalDate start, end;
@@ -101,6 +105,7 @@ public final class OverviewState {
         this.topGoals = Collections.unmodifiableList(topGoals);
         this.currency = currency; this.hasWallets = hasWallets; this.walletCash = walletCash; this.safeToSpend = safeToSpend; this.start = start; this.end = end;
         this.income = income; this.expenses = expenses; this.savingsFlow = savingsFlow; this.debtFlow = debtFlow; this.available = available;
+        this.netChange = Math.subtractExact(Math.subtractExact(income, expenses), debtFlow);
         this.uncategorized = uncategorized; this.saved = saved; this.debt = debt;
         this.priorStart = priorStart; this.priorEnd = priorEnd; this.priorExpenses = priorExpenses;
         this.categories = Collections.unmodifiableList(categories); this.alerts = Collections.unmodifiableList(alerts);

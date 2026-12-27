@@ -50,16 +50,28 @@ public abstract class AppScreen {
     protected final int GREEN, RED, ORANGE;
     protected AppScreen(Shell app) { this.app = app; activity = app.host; GREEN = app.GREEN; RED = app.RED; ORANGE = app.ORANGE; }
 
+    static final List<String> PERIODS=Arrays.asList("This week","This month","Last month","Last three months","Custom range");
+    /** The period and currency as two small pills, with the dates they cover. Each opens a sheet of choices. */
     public void filters() {
-        LinearLayout row=new LinearLayout(activity); row.setOrientation(LinearLayout.HORIZONTAL); app.content.addView(row);
-        Spinner p=spinner(row,Arrays.asList("This week","This month","Last month","Last three months","Custom range"),app.period);
-        Spinner c=spinner(row,currencies(),app.currency);
-        p.setOnItemSelectedListener(new SimpleSelected(){public void selected(int pos){String next=p.getSelectedItem().toString();if(!next.equals(app.period)){app.period=next;if(next.equals("Custom range"))dateRange();else activity.render();}}});
-        c.setOnItemSelectedListener(new SimpleSelected(){public void selected(int pos){String next=c.getSelectedItem().toString();if(!next.equals(app.currency)){app.currency=next;activity.getPreferences(MODE_PRIVATE).edit().putString("currency",app.currency).apply();activity.render();}}});
-        text(app.content,rangeStart()+" — "+rangeEnd()+" · "+app.currency,12,false,muted());
+        LinearLayout row=new LinearLayout(activity); row.setGravity(android.view.Gravity.CENTER_VERTICAL); row.setPadding(0,dp(12),0,0); app.content.addView(row);
+        filterPill(row,"Period",app.period,PERIODS,next->{app.period=next;if(next.equals("Custom range"))dateRange();else activity.render();});
+        currencyPill(row);
+        TextView range=new TextView(activity);range.setText(com.example.financebuddy.ui.common.Dates.range(rangeStart(),rangeEnd()));range.setTextSize(12);range.setTextColor(muted());range.setGravity(android.view.Gravity.END);
+        row.addView(range,new LinearLayout.LayoutParams(0,-2,1));
+    }
+    void currencyPill(LinearLayout row){
+        filterPill(row,"Currency",app.currency,currencies(),next->{app.currency=next;activity.getPreferences(MODE_PRIVATE).edit().putString("currency",next).apply();activity.render();});
+    }
+    private void filterPill(LinearLayout row,String name,String chosen,List<String> options,java.util.function.Consumer<String> onChoose){
+        TextView pill=new TextView(activity);pill.setText(chosen+"  ▾");pill.setTextSize(14);pill.setGravity(android.view.Gravity.CENTER);pill.setMinHeight(dp(48));pill.setPadding(dp(16),0,dp(16),0);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setCornerRadius(dp(com.example.financebuddy.ui.common.Ui.PILL));bg.setColor(app.homeWidgets.color(com.example.financebuddy.R.color.fb_surface));pill.setBackground(bg);
+        pill.setContentDescription(name+", "+chosen);com.example.financebuddy.ui.common.A11y.onTap(pill,"change");
+        Runnable[] actions=new Runnable[options.size()];for(int n=0;n<actions.length;n++){String option=options.get(n);actions[n]=()->{if(!option.equals(chosen)||option.equals("Custom range"))onChoose.accept(option);};}
+        pill.setOnClickListener(v->app.kit.sheet(name,options.toArray(new String[0]),actions));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,0,dp(8),0);row.addView(pill,p);
     }
     public List<String> currencies(){Set<String> codes=new TreeSet<>();codes.add(app.currency);codes.add("UGX");codes.add("USD");codes.add("KES");codes.add("EUR");codes.add("GBP");for(Budget b:app.data.budgets)codes.add(b.currency);for(Income i:app.data.income)codes.add(i.currency);for(LedgerTransaction t:app.data.transactions)codes.add(t.currency);for(Debt d:app.data.debts)codes.add(d.currency);for(SavingsGoal g:app.data.goals)codes.add(g.currency);return new ArrayList<>(codes);}
-    public void dateRange(){Form f=new Form();EditText start=f.field("Start date (YYYY-MM-DD)",app.customStart.toString(),false),end=f.field("End date (YYYY-MM-DD)",app.customEnd.toString(),false);f.show("Select dates",()->{LocalDate a=date(start),b=date(end);if(b.isBefore(a))throw new IllegalArgumentException("End date must follow start date");app.customStart=a;app.customEnd=b;activity.render();});}
+    public void dateRange(){Form f=new Form();EditText start=f.dateField("Start date",app.customStart.toString()),end=f.dateField("End date",app.customEnd.toString());f.show("Select dates",()->{LocalDate a=date(start),b=date(end);if(b.isBefore(a))throw new IllegalArgumentException("End date must follow start date");app.customStart=a;app.customEnd=b;activity.render();});}
     public LocalDate rangeStart(){LocalDate now=LocalDate.now();switch(app.period){case "This week":return now.minusDays(now.getDayOfWeek().getValue()-1);case "Last month":return now.minusMonths(1).withDayOfMonth(1);case "Last three months":return now.minusMonths(2).withDayOfMonth(1);case "Custom range":return app.customStart;default:return now.withDayOfMonth(1);}}
     public LocalDate rangeEnd(){LocalDate now=LocalDate.now();if(app.period.equals("Last month"))return now.minusMonths(1).with(TemporalAdjusters.lastDayOfMonth());if(app.period.equals("Custom range"))return app.customEnd;return now;}
     public boolean matches(String c,String date){return app.currency.equals(c)&&date.compareTo(rangeStart().toString())>=0&&date.compareTo(rangeEnd().toString())<=0;}
@@ -77,7 +89,6 @@ public abstract class AppScreen {
     public int percent(long a,long b){return b<=0?0:BigDecimal.valueOf(a).multiply(BigDecimal.valueOf(100)).divide(BigDecimal.valueOf(b),0,RoundingMode.HALF_UP).min(BigDecimal.valueOf(Integer.MAX_VALUE)).max(BigDecimal.valueOf(Integer.MIN_VALUE)).intValue();}
     public long ceil(long value,long divisor){return value/divisor+(value%divisor==0?0:1);}
     public String budgetName(Long id){if(id!=null)for(Budget b:app.data.budgets)if(b.id==id)return b.name;return "No budget";}
-    public String categoryName(Long id){if(id!=null)for(BudgetCategory c:app.data.categories)if(c.id==id)return c.name;return "Uncategorized";}
     public String goalName(long id){for(SavingsGoal g:app.data.goals)if(g.id==id)return g.name;return "Savings";}
     public String debtName(long id){for(Debt d:app.data.debts)if(d.id==id)return d.creditor;return "Debt";}
     public List<Budget> editableBudgets(Long old){List<Budget> result=new ArrayList<>();for(Budget b:app.data.budgets)if(!b.status.equals("ARCHIVED")||Objects.equals(old,b.id))result.add(b);return result;}
@@ -85,12 +96,12 @@ public abstract class AppScreen {
     public String selectedBudget(Long id,List<Budget> budgets){if(id!=null)for(Budget b:budgets)if(b.id==id)return b.name+" · "+b.currency;return "No budget";}
     public String value(EditText field){return field.getText().toString().trim();}
     public String required(EditText field){String s=value(field);if(s.isEmpty())throw new IllegalArgumentException("Please complete all required fields");return s;}
-    public LocalDate date(EditText field){try{return LocalDate.parse(required(field));}catch(Exception e){throw new IllegalArgumentException("Use a valid date in YYYY-MM-DD format");}}
+    public LocalDate date(EditText field){try{return com.example.financebuddy.ui.common.Dates.parse(required(field));}catch(Exception e){throw new IllegalArgumentException("Choose a valid date");}}
     public LocalDate actualDate(EditText field){LocalDate date=date(field);if(date.isAfter(LocalDate.now()))throw new IllegalArgumentException("Recorded financial activity cannot be future-dated. Use a recurring schedule for future activity.");return date;}
     public String currency(EditText field){String c=required(field).toUpperCase(Locale.ROOT);try{Currency value=Currency.getInstance(c);if(value.getDefaultFractionDigits()<0)throw new IllegalArgumentException();return c;}catch(Exception e){throw new IllegalArgumentException("Enter a valid currency code, such as UGX, USD or KES");}}
     public long minor(EditText field,String c,boolean zero){try{long amount=FinanceMath.parseMoney(required(field),c);if(amount<0||(!zero&&amount==0))throw new IllegalArgumentException();return amount;}catch(Exception e){throw new IllegalArgumentException("Enter a "+(zero?"non-negative":"positive")+" amount using "+Currency.getInstance(c).getDefaultFractionDigits()+" decimal places for "+c);}}
     public String amount(long minor,String c){return BigDecimal.valueOf(minor,Currency.getInstance(c).getDefaultFractionDigits()).toPlainString();}
-    public String money(long minor,String c){java.text.NumberFormat format=java.text.NumberFormat.getNumberInstance();int digits=Currency.getInstance(c).getDefaultFractionDigits();format.setMinimumFractionDigits(digits);format.setMaximumFractionDigits(digits);return c+" "+format.format(BigDecimal.valueOf(minor,digits));}
+    public String money(long minor,String c){java.text.NumberFormat format=java.text.NumberFormat.getNumberInstance();int digits=Currency.getInstance(c).getDefaultFractionDigits();format.setMinimumFractionDigits(digits);format.setMaximumFractionDigits(digits);return (minor<0?"−":"")+c+" "+format.format(BigDecimal.valueOf(minor,digits).abs());}
     public void write(Runnable operation){app.model.repository.execute(()->{try{operation.run();activity.runOnUiThread(()->toast("Saved"));}catch(Exception e){activity.runOnUiThread(()->toast(e.getMessage()==null?"Unable to save this record":e.getMessage()));}});}
     public void writeSchedule(Runnable operation){write(()->{operation.run();ScheduledFinanceWorker.ensureScheduled(activity);ScheduledFinanceWorker.runNow(activity);});}
     public void requestNotifications(){if(android.os.Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},819);}
@@ -115,14 +126,14 @@ public abstract class AppScreen {
     public Spinner spinner(LinearLayout parent,List<String> labels,String selected){return app.ui.spinner(parent,labels,selected);}
     public void confirm(String title,String message,Runnable action){app.ui.confirm(title,message,"Continue",action);}
     /** UI refresh: one headline only; the old slogan subtitles are dropped (kept as a parameter until each screen is redone). */
-    public void heading(String title,String subtitle){TextView t=text(app.content,title,24,true,0);t.setPadding(0,dp(4),0,dp(8));}
-    public void section(String title){TextView view=text(app.content,title,20,true,0);view.setPadding(0,dp(20),0,dp(8));}
+    public void heading(String title,String subtitle){TextView t=text(app.content,title,24,true,0);t.setPadding(0,0,0,dp(8));}
+    public void section(String title){TextView view=text(app.content,title,20,true,0);view.setPadding(0,dp(24),0,0);}
     public LinearLayout card(){return card(app.content);}
-    public void stat(LinearLayout parent,String label,long value,int color){LinearLayout row=new LinearLayout(activity);row.setGravity(android.view.Gravity.CENTER_VERTICAL);TextView left=new TextView(activity);left.setText(label);left.setTextSize(13);row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView right=new TextView(activity);right.setText(money(value,currencyFor(parent)));right.setTextSize(14);right.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)right.setTextColor(color);row.addView(right);row.setPadding(0,dp(7),0,dp(7));parent.addView(row);}
+    public void stat(LinearLayout parent,String label,long value,int color){LinearLayout row=new LinearLayout(activity);row.setGravity(android.view.Gravity.CENTER_VERTICAL);TextView left=new TextView(activity);left.setText(label);left.setTextSize(14);row.addView(left,new LinearLayout.LayoutParams(0,-2,1));TextView right=new TextView(activity);right.setText(money(value,currencyFor(parent)));right.setTextSize(14);right.setTypeface(null,android.graphics.Typeface.BOLD);if(color!=0)right.setTextColor(color);row.addView(right);row.setPadding(0,dp(7),0,dp(7));parent.addView(row);}
     public String currencyFor(LinearLayout parent){Object tag=parent.getTag();return tag instanceof String?(String)tag:app.currency;}
     public void progress(LinearLayout parent,long value,long total){progress(parent,value,total,"");}
     /** {@code label} names what the bar measures, so TalkBack reads "Food spent of limit, 75%" (4.6). */
-    public void progress(LinearLayout parent,long value,long total,String label){LinearProgressIndicator bar=new LinearProgressIndicator(activity);bar.setMax(100);bar.setProgress(Math.max(0,Math.min(100,percent(value,total))));com.example.financebuddy.ui.common.A11y.progress(bar,label,percent(value,total),total>0&&value>total);bar.setIndicatorColor(total>0&&value>total?RED:GREEN);bar.setTrackThickness(dp(8));bar.setTrackCornerRadius(dp(4));if(app.kit.motion()){bar.setProgress(0);int target=Math.max(0,Math.min(100,percent(value,total)));bar.post(()->bar.setProgressCompat(target,true));}LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(10));p.setMargins(0,dp(8),0,dp(8));parent.addView(bar,p);}
+    public void progress(LinearLayout parent,long value,long total,String label){LinearProgressIndicator bar=new LinearProgressIndicator(activity);bar.setMax(100);bar.setProgress(Math.max(0,Math.min(100,percent(value,total))));com.example.financebuddy.ui.common.A11y.progress(bar,label,percent(value,total),total>0&&value>total);bar.setIndicatorColor(total>0&&value>total?RED:GREEN);bar.setTrackThickness(dp(8));bar.setTrackCornerRadius(dp(4));bar.setTrackStopIndicatorSize(0);bar.setIndicatorTrackGapSize(0);if(app.kit.motion()){bar.setProgress(0);int target=Math.max(0,Math.min(100,percent(value,total)));bar.post(()->bar.setProgressCompat(target,true));}LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(10));p.setMargins(0,dp(8),0,dp(8));parent.addView(bar,p);}
     public void bar(LinearLayout parent,String label,long value,long max,int color){text(parent,label+" · "+money(value,app.currency),14,true,color);progress(parent,value,max,label);}
     public void empty(String title,String subtitle,String action,Runnable run){LinearLayout box=card();text(box,title,20,true,0);text(box,subtitle,14,false,muted());button(box,action,run);}
     abstract static class SimpleSelected implements AdapterView.OnItemSelectedListener{public void onItemSelected(AdapterView<?> a,View v,int position,long id){selected(position);}public void onNothingSelected(AdapterView<?> a){}public abstract void selected(int position);}
